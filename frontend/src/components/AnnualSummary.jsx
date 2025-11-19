@@ -94,6 +94,27 @@ const AnnualSummary = ({ year }) => {
         <div className="summary-card">
           <h3>Total Expenses</h3>
           <div className="big-number">${formatAmount(summary.totalExpenses)}</div>
+          <div className="expense-breakdown">
+            <span className="fixed-label">Fixed: ${formatAmount(summary.totalFixedExpenses || 0)}</span>
+            <span className="separator"> + </span>
+            <span className="variable-label">Variable: ${formatAmount(summary.totalVariableExpenses || 0)}</span>
+          </div>
+        </div>
+
+        <div className="summary-card income-card">
+          <h3>Total Income</h3>
+          <div className="big-number positive">${formatAmount(summary.totalIncome || 0)}</div>
+          <div className="sub-text">From all sources</div>
+        </div>
+
+        <div className="summary-card net-income-card">
+          <h3>Net Income</h3>
+          <div className={`big-number ${summary.netIncome > 0 ? 'positive' : summary.netIncome < 0 ? 'negative' : 'neutral'}`}>
+            ${formatAmount(Math.abs(summary.netIncome || 0))}
+          </div>
+          <div className="sub-text">
+            {summary.netIncome > 0 ? 'Surplus' : summary.netIncome < 0 ? 'Deficit' : 'Break Even'}
+          </div>
         </div>
 
         <div className="summary-card">
@@ -124,22 +145,56 @@ const AnnualSummary = ({ year }) => {
 
       <div className="summary-section">
         <h3>Monthly Breakdown</h3>
+        <div className="chart-legend">
+          <div className="legend-item">
+            <div className="legend-color fixed-color"></div>
+            <span>Fixed Expenses</span>
+          </div>
+          <div className="legend-item">
+            <div className="legend-color variable-color"></div>
+            <span>Variable Expenses</span>
+          </div>
+        </div>
         <div className="monthly-chart">
-          {summary.monthlyTotals && summary.monthlyTotals.map((month) => (
-            <div key={month.month} className="month-bar-container">
-              <div className="month-label">{getMonthName(month.month)}</div>
-              <div className="bar-wrapper">
-                <div 
-                  className="month-bar" 
-                  style={{ 
-                    width: `${(month.total / summary.highestMonth.total) * 100}%` 
-                  }}
-                >
-                  <span className="bar-value">${formatAmount(month.total)}</span>
+          {summary.monthlyTotals && summary.monthlyTotals.map((month) => {
+            const maxMonthTotal = summary.highestMonth?.total || 1;
+            const fixedWidth = maxMonthTotal > 0 ? ((month.fixedExpenses || 0) / maxMonthTotal) * 100 : 0;
+            const variableWidth = maxMonthTotal > 0 ? ((month.variableExpenses || 0) / maxMonthTotal) * 100 : 0;
+            
+            return (
+              <div key={month.month} className="month-bar-container">
+                <div className="month-label">{getMonthName(month.month)}</div>
+                <div className="bar-wrapper">
+                  {(month.fixedExpenses || 0) > 0 && (
+                    <div 
+                      className="month-bar fixed-expense-bar"
+                      style={{ width: `${fixedWidth}%` }}
+                      title={`Fixed: ${formatAmount(month.fixedExpenses || 0)}`}
+                    >
+                      <span className="bar-value">${formatAmount(month.fixedExpenses)}</span>
+                    </div>
+                  )}
+                  {(month.variableExpenses || 0) > 0 && (
+                    <div 
+                      className="month-bar variable-expense-bar"
+                      style={{ 
+                        width: `${variableWidth}%`,
+                        marginLeft: (month.fixedExpenses || 0) > 0 ? '2px' : '0'
+                      }}
+                      title={`Variable: ${formatAmount(month.variableExpenses || 0)}`}
+                    >
+                      <span className="bar-value">${formatAmount(month.variableExpenses)}</span>
+                    </div>
+                  )}
+                  {month.total === 0 && (
+                    <div className="empty-bar">
+                      <span className="bar-value">$0.00</span>
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -243,7 +298,7 @@ const AnnualSummary = ({ year }) => {
                             style={{ 
                               width: `${medicalWidth}%` 
                             }}
-                            title={`Medical: $${formatAmount(medicalTotal)}`}
+                            title={`Medical: ${formatAmount(medicalTotal)}`}
                           >
                             <span className="bar-value">${formatAmount(medicalTotal)}</span>
                           </div>
@@ -255,7 +310,7 @@ const AnnualSummary = ({ year }) => {
                               width: `${donationWidth}%`,
                               marginLeft: medicalTotal > 0 ? '2px' : '0'
                             }}
-                            title={`Donations: $${formatAmount(donationTotal)}`}
+                            title={`Donations: ${formatAmount(donationTotal)}`}
                           >
                             <span className="bar-value">${formatAmount(donationTotal)}</span>
                           </div>

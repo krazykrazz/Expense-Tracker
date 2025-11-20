@@ -1,0 +1,249 @@
+/* Import shared chart styles */
+@import '../styles/charts.css';
+
+.tax-deductible {
+  padding: 20px;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.tax-deductible h2 {
+  margin-top: 0;
+  margin-bottom: 20px;
+  color: #333;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.tax-deductible h3 {
+  margin-top: 0;
+  margin-bottom: 15px;
+  color: #555;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.tax-summary-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 15px;
+  margin-bottom: 30px;
+}
+
+.summary-card {
+  background: white;
+  padding: 20px;
+  border-radius: 6px;
+  border: 1px solid #e0e0e0;
+  text-align: center;
+}
+
+.summary-card h3 {
+  font-size: 14px;
+  color: #666;
+  margin-bottom: 10px;
+  font-weight: 500;
+}
+
+.big-number {
+  font-size: 2rem;
+  font-weight: 700;
+  color: #0ea5e9;
+  margin-bottom: 5px;
+}
+
+.tax-card {
+  background: white;
+  border: 1px solid #86efac;
+}
+
+.tax-monthly-breakdown {
+  margin-top: 25px;
+  padding: 20px;
+  background: white;
+  border-radius: 6px;
+  border: 1px solid #bbf7d0;
+}
+
+.tax-monthly-breakdown h4 {
+  margin-top: 0;
+  margin-bottom: 15px;
+  color: #166534;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+/* Chart styles moved to shared charts.css */
+
+/* Component-specific override for tax legend */
+.tax-legend {
+  background: white;
+  border: 1px solid #d1fae5;
+}
+
+/* Tax Deductible Detailed Expense Lists */
+.tax-details {
+  margin-top: 25px;
+  padding-top: 20px;
+  border-top: 1px solid #bbf7d0;
+}
+
+.tax-category {
+  margin-bottom: 25px;
+}
+
+.tax-category:last-child {
+  margin-bottom: 0;
+}
+
+.tax-category-header {
+  margin-top: 0;
+  margin-bottom: 15px;
+  color: #166534;
+  font-size: 1rem;
+  font-weight: 600;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #86efac;
+}
+
+.tax-category-header-collapsible {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  padding: 15px;
+  background: white;
+  border: 1px solid #86efac;
+  border-radius: 6px;
+  margin-bottom: 15px;
+  transition: background-color 0.2s ease;
+}
+
+.tax-category-header-collapsible:hover {
+  background: #f0fdf4;
+}
+
+.tax-category-header-collapsible .tax-category-header {
+  margin: 0;
+  padding: 0;
+  border: none;
+  flex: 1;
+}
+
+.collapse-toggle {
+  background: none;
+  border: none;
+  color: #166534;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 5px 10px;
+  transition: transform 0.2s ease;
+}
+
+.collapse-toggle:hover {
+  transform: scale(1.2);
+}
+
+.tax-expense-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tax-expense-item {
+  display: grid;
+  grid-template-columns: 120px 1fr auto;
+  gap: 15px;
+  align-items: start;
+  padding: 12px 15px;
+  background: white;
+  border: 1px solid #d1fae5;
+  border-radius: 4px;
+  transition: box-shadow 0.2s ease;
+}
+
+.tax-expense-item:hover {
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.tax-expense-date {
+  font-size: 13px;
+  font-weight: 600;
+  color: #166534;
+  white-space: nowrap;
+}
+
+.tax-expense-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tax-expense-place {
+  font-size: 14px;
+  font-weight: 600;
+  color: #333;
+}
+
+.tax-expense-notes {
+  font-size: 13px;
+  color: #666;
+  font-style: italic;
+}
+
+.tax-expense-amount {
+  font-size: 16px;
+  font-weight: 700;
+  color: #16a34a;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .tax-deductible {
+    padding: 15px;
+  }
+
+  .tax-summary-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .big-number {
+    font-size: 1.5rem;
+  }
+
+  .month-bar-container {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+
+  .month-label {
+    min-width: auto;
+    text-align: center;
+  }
+
+  /* Responsive chart styles moved to shared charts.css */
+
+  .tax-expense-item {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .tax-expense-date {
+    font-size: 12px;
+  }
+
+  .tax-expense-place {
+    font-size: 13px;
+  }
+
+  .tax-expense-notes {
+    font-size: 12px;
+  }
+
+  .tax-expense-amount {
+    font-size: 15px;
+    text-align: left;
+  }
+}

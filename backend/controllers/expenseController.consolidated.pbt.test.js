@@ -1,39 +1,184 @@
 /**
- * Property-Based Tests for Insurance Claim Status Filtering
- * Feature: medical-insurance-tracking
- * Property 9: Claim Status Filtering
+ * Consolidated Property-Based Tests for Expense Controller
+ * Merged from: expenseController.pbt.test.js, expenseController.insurance.pbt.test.js
  * 
- * Using fast-check library for property-based testing
- * 
- * **Validates: Requirements 6.5, 7.4**
+ * Features: expanded-expense-categories, personal-care-category, medical-insurance-tracking
+  *
+ * @invariant Category Validation: For any string input, the expense controller accepts it as a category if and only if it appears in the approved CATEGORIES list; insurance claim status fields accept only valid enum values. Randomization tests the full input space beyond hand-picked examples, catching edge cases in validation logic.
  */
 
 const fc = require('fast-check');
-const { pbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { CATEGORIES } = require('../utils/categories');
+const { isValid: isValidCategory } = require('../utils/categories');
+
+// ============================================================================
+// Category Validation Tests (from expenseController.pbt.test.js)
+// ============================================================================
+
+describe('Category Validation - Property-Based Tests', () => {
+  /**
+   * Feature: expanded-expense-categories, Property 9: Category validation
+   * Validates: Requirements 5.1, 5.3, 5.4
+   */
+  test('Property 9: Category validation - valid categories accepted, invalid rejected', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...CATEGORIES),
+        (category) => {
+          const isValid = isValidCategory(category);
+          expect(isValid).toBe(true);
+          expect(CATEGORIES.includes(category)).toBe(true);
+          return true;
+        }
+      ),
+      dbPbtOptions()
+    );
+
+    const invalidCategoryArbitrary = fc.string({ minLength: 1, maxLength: 50 })
+      .filter(str => !CATEGORIES.includes(str) && str.trim().length > 0);
+
+    fc.assert(
+      fc.property(
+        invalidCategoryArbitrary,
+        (category) => {
+          const isValid = isValidCategory(category);
+          expect(isValid).toBe(false);
+          expect(CATEGORIES.includes(category)).toBe(false);
+          return true;
+        }
+      ),
+      dbPbtOptions()
+    );
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...CATEGORIES),
+        (category) => {
+          const uppercase = category.toUpperCase();
+          if (uppercase !== category && !CATEGORIES.includes(uppercase)) {
+            expect(isValidCategory(uppercase)).toBe(false);
+          }
+          const lowercase = category.toLowerCase();
+          if (lowercase !== category && !CATEGORIES.includes(lowercase)) {
+            expect(isValidCategory(lowercase)).toBe(false);
+          }
+          return true;
+        }
+      ),
+      dbPbtOptions()
+    );
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...CATEGORIES),
+        (category) => {
+          const withLeadingSpace = ' ' + category;
+          const withTrailingSpace = category + ' ';
+          const withBothSpaces = ' ' + category + ' ';
+          if (!CATEGORIES.includes(withLeadingSpace)) {
+            expect(isValidCategory(withLeadingSpace)).toBe(false);
+          }
+          if (!CATEGORIES.includes(withTrailingSpace)) {
+            expect(isValidCategory(withTrailingSpace)).toBe(false);
+          }
+          if (!CATEGORIES.includes(withBothSpaces)) {
+            expect(isValidCategory(withBothSpaces)).toBe(false);
+          }
+          return true;
+        }
+      ),
+      dbPbtOptions()
+    );
+
+    expect(isValidCategory('')).toBe(false);
+    expect(isValidCategory(null)).toBe(false);
+    expect(isValidCategory(undefined)).toBe(false);
+  });
+
+  test('Property: Category validation matches categories module', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 0, maxLength: 100 }),
+        (category) => {
+          const isValidInModule = isValidCategory(category);
+          if (isValidInModule) {
+            expect(CATEGORIES.includes(category)).toBe(true);
+          }
+          if (CATEGORIES.includes(category)) {
+            expect(isValidInModule).toBe(true);
+          }
+          return true;
+        }
+      ),
+      dbPbtOptions()
+    );
+  });
+
+  test('Property: Legacy "Food" category is rejected', () => {
+    expect(CATEGORIES.includes('Food')).toBe(false);
+    expect(isValidCategory('Food')).toBe(false);
+    expect(CATEGORIES.includes('Dining Out')).toBe(true);
+    expect(isValidCategory('Dining Out')).toBe(true);
+  });
+
+  /**
+   * Feature: personal-care-category, Property 6: Personal Care category validation
+   * Validates: Requirements 4.1, 4.2
+   */
+  test('Property 6: Personal Care is a valid category', () => {
+    expect(CATEGORIES.includes('Personal Care')).toBe(true);
+    expect(isValidCategory('Personal Care')).toBe(true);
+    
+    fc.assert(
+      fc.property(
+        fc.array(fc.constant('Personal Care'), { minLength: 1, maxLength: 100 }),
+        (categories) => {
+          const allValid = categories.every(cat => isValidCategory(cat));
+          expect(allValid).toBe(true);
+          const allInList = categories.every(cat => CATEGORIES.includes(cat));
+          expect(allInList).toBe(true);
+          return true;
+        }
+      ),
+      dbPbtOptions()
+    );
+    
+    const personalCareIndex = CATEGORIES.indexOf('Personal Care');
+    const insuranceIndex = CATEGORIES.indexOf('Insurance');
+    const petCareIndex = CATEGORIES.indexOf('Pet Care');
+    
+    expect(personalCareIndex).toBeGreaterThan(-1);
+    expect(insuranceIndex).toBeGreaterThan(-1);
+    expect(petCareIndex).toBeGreaterThan(-1);
+    expect(personalCareIndex).toBeGreaterThan(insuranceIndex);
+    expect(personalCareIndex).toBeLessThan(petCareIndex);
+  });
+});
+
+// ============================================================================
+// Insurance Claim Status Filtering Tests (from expenseController.insurance.pbt.test.js)
+// ============================================================================
+
 const expenseRepository = require('../repositories/expenseRepository');
 const expenseService = require('../services/expenseService');
 const { getDatabase } = require('../database/db');
 
-// Valid claim statuses
 const VALID_CLAIM_STATUSES = ['not_claimed', 'in_progress', 'paid', 'denied'];
 
-// Generate unique test prefix for each test run
 const generateTestPrefix = () => `PBT_FILTER_${Date.now()}_${Math.random().toString(36).substring(7)}_`;
 
-// Test data generators
 const claimStatusArb = fc.constantFrom(...VALID_CLAIM_STATUSES);
 
-// Helper to safely format date to ISO string
 const safeFormatDate = (d) => {
   try {
-    // Ensure we have a valid date
     const date = new Date(d);
     if (isNaN(date.getTime())) {
-      return '2024-06-15'; // Fallback to a valid date
+      return '2024-06-15';
     }
     return date.toISOString().split('T')[0];
   } catch {
-    return '2024-06-15'; // Fallback to a valid date
+    return '2024-06-15';
   }
 };
 
@@ -69,7 +214,6 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
 
   beforeAll(async () => {
     db = await getDatabase();
-    // Clean up any leftover test data from previous runs
     await new Promise((resolve, reject) => {
       db.run(`DELETE FROM expenses WHERE place LIKE 'PBT_FILTER_%'`, [], (err) => {
         if (err) reject(err);
@@ -79,7 +223,6 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
   });
 
   afterEach(async () => {
-    // Clean up expenses created during each test
     if (createdExpenseIds.length > 0) {
       const placeholders = createdExpenseIds.map(() => '?').join(',');
       await new Promise((resolve, reject) => {
@@ -93,7 +236,6 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
   });
 
   afterAll(async () => {
-    // Final cleanup of any remaining test data
     await new Promise((resolve, reject) => {
       db.run(`DELETE FROM expenses WHERE place LIKE 'PBT_FILTER_%'`, [], (err) => {
         if (err) reject(err);
@@ -105,10 +247,6 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
   describe('Property 9: Claim Status Filtering', () => {
     /**
      * **Validates: Requirements 6.5, 7.4**
-     * 
-     * For any claim status filter value, filtering expenses by that status 
-     * SHALL return only expenses where claim_status matches the filter value,
-     * and the count of filtered results SHALL be less than or equal to the total count.
      */
     test('filtering by claim status should return only expenses with matching status', async () => {
       const testPrefix = generateTestPrefix();
@@ -116,19 +254,16 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
       
       await fc.assert(
         fc.asyncProperty(
-          // Generate a list of expenses with various claim statuses
           fc.array(
             fc.tuple(medicalExpenseArb, insuranceDataArb),
             { minLength: 3, maxLength: 10 }
           ),
-          // Generate a status to filter by
           claimStatusArb,
           async (expenseDataList, filterStatus) => {
             const year = 2024;
             const createdExpenses = [];
 
             try {
-              // Create expenses with different claim statuses
               for (const [expenseData, insuranceData] of expenseDataList) {
                 const fullExpenseData = {
                   ...expenseData,
@@ -143,32 +278,26 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
                 createdExpenseIds.push(expense.id);
               }
 
-              // Filter expenses by the selected status
               const filteredExpenses = await expenseRepository.getExpensesByClaimStatus(year, filterStatus);
 
-              // Property 1: All filtered expenses should have the matching claim status
               const allMatchStatus = filteredExpenses.every(exp => exp.claimStatus === filterStatus);
               expect(allMatchStatus).toBe(true);
 
-              // Property 2: Count of filtered results should match expected count
               const expectedCount = createdExpenses.filter(exp => 
                 exp.claim_status === filterStatus
               ).length;
               
-              // Filter to only our test expenses (those with our unique prefix)
               const ourFilteredExpenses = filteredExpenses.filter(exp => 
                 exp.place === testPrefix
               );
               
               expect(ourFilteredExpenses.length).toBe(expectedCount);
 
-              // Property 3: No expense with a different status should be in the results
               const noWrongStatus = ourFilteredExpenses.every(exp => exp.claimStatus === filterStatus);
               expect(noWrongStatus).toBe(true);
 
               return true;
             } finally {
-              // Cleanup created expenses immediately
               for (const expense of createdExpenses) {
                 await new Promise((resolve) => {
                   db.run(`DELETE FROM expenses WHERE id = ?`, [expense.id], () => resolve());
@@ -178,7 +307,7 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
             }
           }
         ),
-        pbtOptions({ timeout: 30000 })
+        dbPbtOptions({ timeout: 30000 })
       );
     });
 
@@ -188,7 +317,6 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
       
       await fc.assert(
         fc.asyncProperty(
-          // Generate expenses with mixed statuses
           fc.array(
             fc.tuple(medicalExpenseArb, insuranceDataArb),
             { minLength: 5, maxLength: 15 }
@@ -198,7 +326,6 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
             const createdExpenses = [];
 
             try {
-              // Create all expenses
               for (const [expenseData, insuranceData] of expenseDataList) {
                 const fullExpenseData = {
                   ...expenseData,
@@ -213,24 +340,18 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
                 createdExpenseIds.push(expense.id);
               }
 
-              // Get total count of our test expenses
               const totalCreated = createdExpenses.length;
 
-              // For each status, verify filtered count <= total
               for (const status of VALID_CLAIM_STATUSES) {
                 const filteredExpenses = await expenseRepository.getExpensesByClaimStatus(year, status);
-                
-                // Filter to only our test expenses
                 const ourFilteredExpenses = filteredExpenses.filter(exp => 
                   exp.place === testPrefix
                 );
-
                 expect(ourFilteredExpenses.length).toBeLessThanOrEqual(totalCreated);
               }
 
               return true;
             } finally {
-              // Cleanup created expenses immediately
               for (const expense of createdExpenses) {
                 await new Promise((resolve) => {
                   db.run(`DELETE FROM expenses WHERE id = ?`, [expense.id], () => resolve());
@@ -240,7 +361,7 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
             }
           }
         ),
-        pbtOptions({ timeout: 30000 })
+        dbPbtOptions({ timeout: 30000 })
       );
     });
 
@@ -250,7 +371,6 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
       
       await fc.assert(
         fc.asyncProperty(
-          // Generate expenses with mixed statuses
           fc.array(
             fc.tuple(medicalExpenseArb, insuranceDataArb),
             { minLength: 4, maxLength: 12 }
@@ -260,7 +380,6 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
             const createdExpenses = [];
 
             try {
-              // Create all expenses
               for (const [expenseData, insuranceData] of expenseDataList) {
                 const fullExpenseData = {
                   ...expenseData,
@@ -275,28 +394,21 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
                 createdExpenseIds.push(expense.id);
               }
 
-              // Get total count of our test expenses
               const totalCreated = createdExpenses.length;
 
-              // Sum filtered counts across all statuses
               let totalFiltered = 0;
               for (const status of VALID_CLAIM_STATUSES) {
                 const filteredExpenses = await expenseRepository.getExpensesByClaimStatus(year, status);
-                
-                // Filter to only our test expenses
                 const ourFilteredExpenses = filteredExpenses.filter(exp => 
                   exp.place === testPrefix
                 );
-
                 totalFiltered += ourFilteredExpenses.length;
               }
 
-              // Sum of all filtered counts should equal total created
               expect(totalFiltered).toBe(totalCreated);
 
               return true;
             } finally {
-              // Cleanup created expenses immediately
               for (const expense of createdExpenses) {
                 await new Promise((resolve) => {
                   db.run(`DELETE FROM expenses WHERE id = ?`, [expense.id], () => resolve());
@@ -306,7 +418,7 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
             }
           }
         ),
-        pbtOptions({ timeout: 30000 })
+        dbPbtOptions({ timeout: 30000 })
       );
     });
 
@@ -316,14 +428,8 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
           claimStatusArb,
           async (filterStatus) => {
             const year = 2024;
-
-            // Get filtered expenses
             const filteredExpenses = await expenseRepository.getExpensesByClaimStatus(year, filterStatus);
 
-            // All filtered expenses should be:
-            // 1. Medical expenses (type = 'Tax - Medical')
-            // 2. Insurance eligible
-            // 3. Have the matching claim status
             for (const expense of filteredExpenses) {
               expect(expense.type).toBe('Tax - Medical');
               expect(expense.insuranceEligible).toBe(true);
@@ -333,7 +439,7 @@ describe('ExpenseController Insurance Property-Based Tests', () => {
             return true;
           }
         ),
-        pbtOptions({ timeout: 15000 })
+        dbPbtOptions({ timeout: 15000 })
       );
     });
   });

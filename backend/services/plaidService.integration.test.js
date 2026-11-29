@@ -17,6 +17,7 @@ const { getDatabase } = require('../database/db');
 const activityLogService = require('./activityLogService');
 const plaidConfig = require('../config/plaid');
 const plaidService = require('./plaidService');
+const plaidFileImportRepository = require('../repositories/plaidFileImportRepository');
 
 const ENV_KEYS = ['PLAID_CLIENT_ID', 'PLAID_SECRET', 'PLAID_ENV', 'PLAID_TOKEN_KEY'];
 const savedEnv = {};
@@ -83,14 +84,38 @@ describe('plaidService', () => {
       const previous = process.env.PLAID_SECRET;
       delete process.env.PLAID_SECRET;
       try {
-        expect(await plaidService.getStatus()).toEqual({ enabled: false, source: 'env' });
+        expect(await plaidService.getStatus()).toEqual({ enabled: false, source: 'env', fileAccounts: 0, toReview: 0 });
+      } finally {
+        process.env.PLAID_SECRET = previous;
+      }
+    });
+
+    test('without Plaid keys, status still reports file-imported payment methods and the Inbox count (spec 2.9)', async () => {
+      const previous = process.env.PLAID_SECRET;
+      delete process.env.PLAID_SECRET;
+      try {
+        const account = await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type, payment_method_id, source) VALUES (NULL, 'file:pm:4', 'RBC VISA', 'credit', 4, 'file')");
+        await run("INSERT INTO plaid_transactions (transaction_id, plaid_account_id, amount, date, name) VALUES ('file:x', ?, 12, '2026-11-01', 'X')", [account]);
+        expect(await plaidService.getStatus()).toEqual({ enabled: false, source: 'env', fileAccounts: 1, toReview: 1 });
+      } finally {
+        process.env.PLAID_SECRET = previous;
+      }
+    });
+
+    test('a file account whose card was deleted no longer counts (its payment method is cleared)', async () => {
+      const previous = process.env.PLAID_SECRET;
+      delete process.env.PLAID_SECRET;
+      try {
+        await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type, payment_method_id, source) VALUES (NULL, 'file:pm:77', 'Gone VISA', 'credit', NULL, 'file')");
+        expect(await plaidService.getStatus()).toMatchObject({ enabled: false, fileAccounts: 0 });
+        expect(await plaidFileImportRepository.listFileAccounts()).toEqual([]);
       } finally {
         process.env.PLAID_SECRET = previous;
       }
     });
 
     test('sandbox has no Trial counter', async () => {
-      expect(await plaidService.getStatus()).toEqual({ enabled: true, source: 'env', environment: 'sandbox', trial: null, toReview: 0, needsAttention: [], staleData: [] });
+      expect(await plaidService.getStatus()).toEqual({ enabled: true, source: 'env', environment: 'sandbox', trial: null, toReview: 0, fileAccounts: 0, needsAttention: [], staleData: [] });
     });
 
     test('toReview counts what the Inbox lists: new rows on mapped accounts and dropped pending charges, nothing else', async () => {
@@ -1280,6 +1305,30 @@ describe('plaidService', () => {
       const item = await connect();
       await expect(plaidService.updateAccountMapping(99999, 2)).rejects.toMatchObject({ statusCode: 404 });
       await expect(plaidService.updateAccountMapping(item.accounts[0].id, 99999)).rejects.toMatchObject({ statusCode: 400 });
+    });
+
+    test('a payment method imported from files before its bank connected hands its rows to the Plaid account (spec 2.9)', async () => {
+      const item = await connect();
+      const accountId = item.accounts[0].id;
+      const fileAccount = await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type, payment_method_id, source) VALUES (NULL, 'file:pm:4', 'Credit Card', 'credit', 4, 'file')");
+      await run("INSERT INTO plaid_transactions (transaction_id, plaid_account_id, amount, date, name) VALUES ('file:one', ?, 12, '2026-11-01', 'X')", [fileAccount]);
+      activityLogService.logEvent.mockClear();
+
+      await plaidService.updateAccountMapping(accountId, 4);
+
+      expect(await all("SELECT id FROM plaid_accounts WHERE source = 'file'")).toEqual([]);
+      expect(await all("SELECT plaid_account_id AS accountId FROM plaid_transactions WHERE transaction_id = 'file:one'")).toEqual([{ accountId }]);
+      expect(activityLogService.logEvent).toHaveBeenCalledWith(
+        'plaid_account_updated', 'plaid_account', accountId,
+        expect.stringMatching(/^1 imported file transaction of .* moved to bank account/), expect.objectContaining({ moved: 1 })
+      );
+    });
+
+    test('the stand-in account of a file-only payment method is not a bank account to map or link', async () => {
+      const fileAccount = await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type, payment_method_id, source) VALUES (NULL, 'file:pm:4', 'Credit Card', 'credit', 4, 'file')");
+
+      await expect(plaidService.updateAccountMapping(fileAccount, 2)).rejects.toMatchObject({ statusCode: 404 });
+      await expect(plaidService.linkAccountInvestment(fileAccount, null)).rejects.toMatchObject({ statusCode: 404 });
     });
   });
 

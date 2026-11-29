@@ -2,6 +2,7 @@ const { Products } = require('plaid/legacy');
 const plaidConfig = require('../config/plaid');
 const plaidRepository = require('../repositories/plaidRepository');
 const plaidBucketRepository = require('../repositories/plaidBucketRepository');
+const plaidFileImportRepository = require('../repositories/plaidFileImportRepository');
 const paymentMethodRepository = require('../repositories/paymentMethodRepository');
 const investmentRepository = require('../repositories/investmentRepository');
 const settingsRepository = require('../repositories/settingsRepository');
@@ -32,25 +33,29 @@ class PlaidService {
   }
 
   /**
-   * @returns {Promise<{enabled: boolean, environment?: string, trial?: {limit: number, used: number}|null,
+   * @returns {Promise<{enabled: boolean, fileAccounts: number, environment?: string, trial?: {limit: number, used: number}|null,
    *   toReview?: number,
    *   needsAttention?: Array<{id: number, institutionName: string, status: string}>,
    *   staleData?: Array<{id: number, institutionName: string, bankUpdatedAt: string, institutionStatus: (string|null)}>}>}
    *   toReview is the number of rows waiting in the Inbox, for the header badge; needsAttention lists the banks
    *   the user has to act on (log in again, or removed at the bank), for the header
-   *   dot and main-screen banner; staleData the banks Plaid has had no new data from for hours (amber header dot)
+   *   dot and main-screen banner; staleData the banks Plaid has had no new data from for hours (amber header dot).
+   *   Without Plaid keys, fileAccounts (payment methods imported from files only, spec 2.9) and toReview are
+   *   still sent, so the Inbox stays reachable.
    */
   async getStatus() {
     const config = plaidConfig.getPlaidConfig();
     if (!config.enabled) {
-      return { enabled: false, source: config.source };
+      const [fileAccounts, toReview] = await Promise.all([plaidRepository.countFileAccounts(), plaidRepository.countToReview()]);
+      return { enabled: false, source: config.source, fileAccounts, toReview };
     }
-    const [trial, items, toReview] = await Promise.all([
+    const [trial, items, toReview, fileAccounts] = await Promise.all([
       config.environment === 'production'
         ? this._productionItemsCreated().then(used => ({ limit: plaidConfig.TRIAL_ITEM_LIMIT, used }))
         : null,
       plaidRepository.findAllItems(),
-      plaidRepository.countToReview()
+      plaidRepository.countToReview(),
+      plaidRepository.countFileAccounts()
     ]);
     const current = items
       .filter(item => item.environment === config.environment)
@@ -64,7 +69,7 @@ class PlaidService {
         id: item.id, institutionName: item.institutionName, bankUpdatedAt: item.bankUpdatedAt,
         institutionStatus: item.institutionStatus || null
       }));
-    return { enabled: true, source: config.source, environment: config.environment, trial, toReview, needsAttention, staleData };
+    return { enabled: true, source: config.source, environment: config.environment, trial, toReview, fileAccounts, needsAttention, staleData };
   }
 
   /**
@@ -263,7 +268,7 @@ class PlaidService {
    */
   async updateAccountMapping(accountId, paymentMethodId) {
     const account = await plaidRepository.findAccountById(accountId);
-    if (!account) {
+    if (!account || account.source === 'file') {
       throw fail('Bank account not found', 404);
     }
 
@@ -278,6 +283,19 @@ class PlaidService {
     }
 
     const updated = await plaidRepository.updateAccountPaymentMethod(accountId, mappedId);
+    if (mappedId !== null) {
+      // Imported from files before this bank could connect (spec 2.9): its rows move here, for Plaid to take over
+      const moved = await plaidFileImportRepository.adoptFileAccount(mappedId, account.id);
+      if (moved > 0) {
+        await activityLogService.logEvent(
+          'plaid_account_updated',
+          'plaid_account',
+          account.id,
+          `${moved} imported file transaction${moved === 1 ? '' : 's'} of ${paymentMethod.display_name} moved to bank account ${label(account)}`,
+          { accountName: account.name, mask: account.mask, paymentMethodId: mappedId, moved }
+        );
+      }
+    }
     if ((account.paymentMethodId ?? null) !== mappedId) {
       // A card and a chequing account classify the same row differently (Inbox tabs)
       await plaidBucketRepository.classify(null, 'pt.plaid_account_id = ?', [account.id]);
@@ -298,7 +316,7 @@ class PlaidService {
    */
   async linkAccountInvestment(accountId, investmentId) {
     const account = await plaidRepository.findAccountById(accountId);
-    if (!account) {
+    if (!account || account.source === 'file') {
       throw fail('Bank account not found', 404);
     }
 

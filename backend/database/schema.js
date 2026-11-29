@@ -362,9 +362,11 @@ const TABLE_STATEMENTS = [
 
   // plaid_accounts — bank accounts under a Plaid item, mapped to a payment method for import, or (investment
   // accounts) linked to an investment so its balance shows next to it (spec 4.1a). At most one of the two.
+  // source 'file' (spec 2.9): the stand-in account of a payment method whose bank can't connect through Plaid and
+  // is imported from files only: no item, account_id 'file:pm:<payment method id>'.
   `CREATE TABLE IF NOT EXISTS plaid_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    plaid_item_id INTEGER NOT NULL,
+    plaid_item_id INTEGER,
     account_id TEXT NOT NULL UNIQUE,
     name TEXT,
     mask TEXT,
@@ -379,6 +381,8 @@ const TABLE_STATEMENTS = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     investment_id INTEGER,
+    source TEXT NOT NULL DEFAULT 'plaid' CHECK(source IN ('plaid', 'file')),
+    CHECK(source = 'file' OR plaid_item_id IS NOT NULL),
     FOREIGN KEY (plaid_item_id) REFERENCES plaid_items(id) ON DELETE CASCADE,
     FOREIGN KEY (payment_method_id) REFERENCES payment_methods(id) ON DELETE SET NULL,
     FOREIGN KEY (investment_id) REFERENCES investments(id) ON DELETE SET NULL

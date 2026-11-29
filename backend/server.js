@@ -46,6 +46,7 @@ const loanPaymentBankCheckService = require('./services/loanPaymentBankCheckServ
 const plaidRetentionService = require('./services/plaidRetentionService');
 const versionCheckService = require('./services/versionCheckService');
 const logger = require('./config/logger');
+const { BANK_FILE_IMPORT_PATH, BANK_FILE_IMPORT_LIMIT } = require('./config/requestLimits');
 const { errorHandler } = require('./middleware/errorHandler');
 const { requestContextMiddleware } = require('./utils/requestContext');
 const { createGracefulShutdown } = require('./utils/gracefulShutdown');
@@ -151,8 +152,8 @@ app.use(cors(corsOptions));
 app.use(cookieParser());
 
 // Body parsers
-// Bank file import posts a whole CSV export as JSON; allow more than the 100 kB default on that route only
-app.use(/^\/api\/plaid\/accounts\/\d+\/import-file$/, bodyParser.json({ limit: '2mb' }));
+// Bank file import posts a whole CSV export as JSON; allow more than the 100 kB default on those routes only
+app.use(BANK_FILE_IMPORT_PATH, bodyParser.json({ limit: BANK_FILE_IMPORT_LIMIT }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 

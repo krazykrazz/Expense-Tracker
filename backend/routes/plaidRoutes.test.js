@@ -60,12 +60,7 @@ describe('plaid routes', () => {
     ['post', '/api/plaid/link-token'],
     ['get', '/api/plaid/items'],
     ['post', '/api/plaid/sync'],
-    ['get', '/api/plaid/inbox'],
-    ['post', '/api/plaid/inbox/1/ignore'],
-    ['post', '/api/plaid/inbox/1/card-payment'],
-    ['get', '/api/plaid/inbox/1/insurance-candidates'],
-    ['get', '/api/plaid/inbox/1/reimbursement-candidates'],
-    ['get', '/api/plaid/transactions/1/split-candidates'],
+    ['post', '/api/plaid/accounts/1/import-file'],
   ])('%s %s returns 503 when disabled', async (method, url) => {
     isEnabled.mockReturnValue(false);
 
@@ -73,6 +68,42 @@ describe('plaid routes', () => {
 
     expect(res.status).toBe(503);
     expect(res.body.error).toMatch(/Settings → Bank Import/);
+  });
+
+  describe('the Inbox and file imports never contact Plaid (available while disabled, spec 2.9)', () => {
+    beforeEach(() => isEnabled.mockReturnValue(false));
+
+    test.each([
+      ['get', '/api/plaid/inbox'],
+      ['post', '/api/plaid/inbox/1/ignore'],
+      ['post', '/api/plaid/inbox/1/card-payment'],
+      ['get', '/api/plaid/inbox/1/insurance-candidates'],
+      ['get', '/api/plaid/inbox/1/reimbursement-candidates'],
+      ['get', '/api/plaid/transactions/1/split-candidates'],
+      ['get', '/api/plaid/file-accounts'],
+      ['post', '/api/plaid/payment-methods/1/import-file']
+    ])('%s %s is not blocked', async (method, url) => {
+      const res = await request(app)[method](url);
+
+      expect(res.status).not.toBe(503);
+    });
+
+    test('POST /payment-methods/:id/import-file passes the CSV, from date and dry-run flag', async () => {
+      plaidFileImportService.importFileForPaymentMethod.mockResolvedValue({ added: 2 });
+
+      const res = await request(app).post('/api/plaid/payment-methods/9/import-file').send({ csv: 'a,b', fromDate: '2026-10-03', dryRun: true });
+
+      expect(res.status).toBe(200);
+      expect(plaidFileImportService.importFileForPaymentMethod).toHaveBeenCalledWith(9, { csv: 'a,b', fromDate: '2026-10-03', dryRun: true });
+    });
+
+    test('GET /file-accounts lists the payment methods imported from files only', async () => {
+      plaidFileImportService.listFileAccounts.mockResolvedValue([{ id: 1, name: 'RBC VISA' }]);
+
+      const res = await request(app).get('/api/plaid/file-accounts');
+
+      expect(res.body).toEqual({ accounts: [{ id: 1, name: 'RBC VISA' }] });
+    });
   });
 
   describe('settings (available while disabled)', () => {

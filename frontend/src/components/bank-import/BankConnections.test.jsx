@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import BankConnections from './BankConnections';
 import * as plaidApi from '../../services/plaidApi';
 import { getPaymentMethods } from '../../services/paymentMethodApi';
 import { getAllInvestments } from '../../services/investmentApi';
+import { usePlaidLink } from 'react-plaid-link';
 
 const plaidLink = { open: vi.fn(), ready: false };
 
@@ -21,6 +22,8 @@ vi.mock('../../services/plaidApi', () => ({
   mapBankAccount: vi.fn(),
   linkBankAccountInvestment: vi.fn(),
   importBankFile: vi.fn(),
+  importPaymentMethodFile: vi.fn(),
+  getFileAccounts: vi.fn(),
   syncBanks: vi.fn(),
   getPlaidStatus: vi.fn(),
   getAutoSyncSettings: vi.fn(),
@@ -47,6 +50,7 @@ describe('BankConnections', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     plaidApi.getBankConnections.mockResolvedValue({ items: [item] });
+    plaidApi.getFileAccounts.mockResolvedValue({ accounts: [] });
     plaidApi.getAutoSyncSettings.mockResolvedValue({ enabled: true, intervalMinutes: 30, startHour: 6, endHour: 23 });
     getPaymentMethods.mockResolvedValue([
       { id: 1, display_name: 'Cash', type: 'cash' },
@@ -137,7 +141,8 @@ describe('BankConnections', () => {
 
       expect([...select.options].map(o => o.textContent)).toEqual(["Don't link", 'Kevin Managed RRSP (RRSP)', 'Melissa TFSA (TFSA)']);
       expect(screen.queryByLabelText('Payment method for RRSP')).not.toBeInTheDocument();
-      expect(screen.queryAllByRole('button', { name: 'Import file' })).toHaveLength(0);
+      const bank = screen.getByText('Test Bank').closest('section');
+      expect(within(bank).queryAllByRole('button', { name: 'Import file' })).toHaveLength(0);
       fireEvent.change(select, { target: { value: '10' } });
 
       await waitFor(() => expect(plaidApi.linkBankAccountInvestment).toHaveBeenCalledWith(1, 10));
@@ -308,12 +313,53 @@ describe('BankConnections', () => {
 
     render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />);
 
-    const buttons = await screen.findAllByRole('button', { name: 'Import file' });
+    const bank = (await screen.findByText('Test Bank')).closest('section');
+    const buttons = within(bank).getAllByRole('button', { name: 'Import file' });
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]);
     expect(screen.getByTestId('bank-file-import')).toHaveTextContent('Import a file into Chequing ••1234');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByTestId('bank-file-import')).not.toBeInTheDocument();
+  });
+
+  describe('bank files without Plaid (spec 2.9)', () => {
+    it('offers a card no Plaid account imports into, and opens the import panel for that payment method', async () => {
+      plaidApi.getBankConnections.mockResolvedValue({ items: [{ ...item, accounts: [{ ...item.accounts[0], paymentMethodId: 2 }] }] });
+
+      render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />);
+
+      const section = await screen.findByTestId('file-imports');
+      fireEvent.change(within(section).getByLabelText('Card to import a bank file into'), { target: { value: '4' } });
+      fireEvent.click(within(section).getByRole('button', { name: 'Import file' }));
+      expect(screen.getAllByTestId('bank-file-import')).toHaveLength(1);
+      expect(within(section).getByTestId('bank-file-import')).toHaveTextContent('Import a file into Visa');
+      fireEvent.click(within(section).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByTestId('bank-file-import')).not.toBeInTheDocument();
+    });
+
+    it('does not offer a card that a Plaid account already imports into', async () => {
+      plaidApi.getBankConnections.mockResolvedValue({ items: [{ ...item, accounts: [{ ...item.accounts[0], type: 'credit', paymentMethodId: 4 }] }] });
+
+      render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />);
+
+      await screen.findByText('Test Bank');
+      expect(screen.queryByTestId('file-imports')).not.toBeInTheDocument();
+    });
+
+    it('works without Plaid keys: no bank calls, a note instead of the connect buttons, and the cards imported from files', async () => {
+      plaidApi.getFileAccounts.mockResolvedValue({ accounts: [{ id: 3, name: 'RBC VISA', mask: '1234', paymentMethodId: 4, rowCount: 12 }] });
+
+      render(<BankConnections status={{ enabled: false, fileAccounts: 1 }} onStatusChange={vi.fn()} />);
+
+      const section = await screen.findByTestId('file-imports');
+      expect(section).toHaveTextContent('RBC VISA ••1234');
+      expect(section).toHaveTextContent('12 imported transactions');
+      expect(screen.getByTestId('plaid-not-configured')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Connect a bank' })).not.toBeInTheDocument();
+      expect(plaidApi.getBankConnections).not.toHaveBeenCalled();
+      // usePlaidLink loads Plaid's script from its CDN whenever it runs: it must not run without Plaid keys
+      expect(usePlaidLink).not.toHaveBeenCalled();
+    });
   });
 
   it('shows the update time without a status line when Plaid reports the bank healthy', async () => {

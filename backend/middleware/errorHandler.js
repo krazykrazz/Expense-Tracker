@@ -4,21 +4,34 @@
  */
 const logger = require('../config/logger');
 
+const GENERIC_MESSAGE = 'Internal server error';
+
+/**
+ * The message a client may see. 4xx messages are user-actionable and always shown. A 5xx message is shown only in
+ * development or when the error says it is meant for the user (`expose`, set by `fail()` in utils/httpError, e.g.
+ * Plaid's "log in again" 502 or a missing encryption key); anything else could be an internal exception text.
+ */
+function clientMessage(err, statusCode) {
+  const visible = statusCode < 500 || err.expose === true || process.env.NODE_ENV === 'development';
+  return visible ? (err.message || GENERIC_MESSAGE) : GENERIC_MESSAGE;
+}
+
 const errorHandler = (err, req, res, next) => {
-  // Log error for debugging
+  // Determine status code
+  const statusCode = err.statusCode || err.status || 500;
+
+  // The full error is always logged, whatever the client is told
   logger.error('Error occurred:', {
     message: err.message,
-    stack: process.env.NODE_ENV === 'development' ? err.stack : undefined,
+    stack: err.stack,
+    statusCode,
     path: req.path,
     method: req.method
   });
-  
-  // Determine status code
-  const statusCode = err.statusCode || err.status || 500;
-  
+
   // Send response
   res.status(statusCode).json({
-    error: err.message || 'Internal server error',
+    error: clientMessage(err, statusCode),
     ...(process.env.NODE_ENV === 'development' && { 
       stack: err.stack,
       details: err.details 

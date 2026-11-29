@@ -6,9 +6,10 @@ applyTo: "backend/**/*.js"
 
 ## Error Handling
 
-- Current state: every controller wraps its body in `try/catch` and sends `res.status(...).json({ error })` itself. No controller uses `asyncHandler` yet; migrating them is tracked as R9 in `specs/codebase-quality-remediation/spec.md` (one controller per PR).
+- Current state: most controllers still wrap their body in `try/catch` and send `res.status(...).json({ error })` themselves. `plaidController`, `budgetPlanController` and `notificationController` use `asyncHandler`; migrating the rest is tracked as R9 in `specs/codebase-quality-remediation/spec.md` (one controller per PR).
 - When editing an existing controller, follow its existing pattern unless the change is that controller's R9 migration. New controllers use `asyncHandler` from `backend/middleware/errorHandler.js` and let errors reach `errorHandler` (registered last in `server.js`).
-- Services throw errors with `error.statusCode` set (400 validation, 404 not found, 409 conflict). Honour `error.statusCode` instead of hard-coding 500.
+- Services throw errors with `error.statusCode` set (400 validation, 404 not found, 409 conflict): use `fail(message, statusCode)` from `backend/utils/httpError.js`. Honour `error.statusCode` instead of hard-coding 500.
+- What `errorHandler` tells the client: a 4xx always gets the specific message. A 5xx gets `Internal server error` outside development, unless the error is marked `expose: true`, which `fail()` does (use it for a 5xx the user can act on, e.g. a missing encryption key or Plaid's "log in again"). A bare `Error` or an unexpected throw is therefore a generic 500; the full error and stack are always logged.
 - Never send stack traces to clients outside `NODE_ENV=development`.
 
 ```javascript

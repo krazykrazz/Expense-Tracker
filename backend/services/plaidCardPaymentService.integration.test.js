@@ -455,6 +455,15 @@ describe('plaidCardPaymentService', () => {
 
       expect(await plaidCardPaymentService.autoLink()).toEqual([]);
     });
+
+    test('still runs without Plaid keys when a card is imported from files (spec 2.9)', async () => {
+      require('../config/plaid').isEnabled.mockReturnValueOnce(false);
+      await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type, payment_method_id, source) VALUES (NULL, 'file:pm:99', 'RBC VISA', 'credit', ?, 'file')", [spareCard]);
+      await stageCibcDebit();
+      await creditCardPaymentService.recordPayment({ payment_method_id: cibcMc, amount: 4104.59, payment_date: '2026-10-29' });
+
+      expect(await plaidCardPaymentService.autoLink()).toHaveLength(1);
+    });
   });
 
   describe('request shapes', () => {

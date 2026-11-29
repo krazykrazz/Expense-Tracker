@@ -1,3 +1,5 @@
+> **Archived 2026-11-29, not built** (owner: not enough value for now; revisit if weekend due dates become a problem). `payment_due_date` was never added to `credit_card_billing_cycles`; the reminder still derives the due date from the card's `payment_due_day`. If it is picked up again, merge `requirements.md` and `design.md` into one `spec.md` first.
+
 # Requirements Document
 
 ## Introduction

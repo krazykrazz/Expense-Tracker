@@ -30,14 +30,14 @@ class PlaidRetentionService {
   }
 
   /**
-   * Delete ignored rows past the retention period. Does nothing while Plaid isn't configured (principle 1: no
-   * background jobs without it). Never throws.
+   * Delete ignored rows past the retention period. Does nothing while Plaid isn't configured and no card is imported
+   * from files (principle 1: no background jobs without either). Never throws.
    * @param {string} [today] YYYY-MM-DD in the business timezone
    * @returns {Promise<{skipped?: string, deleted?: number}>}
    */
   async run(today = getTodayString()) {
-    if (!plaidConfig.isEnabled()) return { skipped: 'plaid_disabled' };
     try {
+      if (!plaidConfig.isEnabled() && (await plaidRepository.countFileAccounts()) === 0) return { skipped: 'plaid_disabled' };
       const months = await this.getRetentionMonths();
       const cutoff = monthsBefore(today, months);
       const deleted = await plaidRepository.deleteIgnoredBefore(cutoff);

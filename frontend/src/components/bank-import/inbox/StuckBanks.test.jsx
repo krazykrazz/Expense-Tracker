@@ -4,7 +4,8 @@ import StuckBanks from './StuckBanks';
 
 const reconnect = vi.fn();
 const loginAgain = vi.fn();
-vi.mock('../connections/usePlaidLinkFlow', () => ({ usePlaidLinkFlow: () => ({ reconnect, loginAgain }) }));
+const linkFlow = vi.fn(() => ({ reconnect, loginAgain }));
+vi.mock('../connections/usePlaidLinkFlow', () => ({ usePlaidLinkFlow: (...args) => linkFlow(...args) }));
 vi.mock('../../../services/plaidApi', () => ({ getPlaidStatus: vi.fn() }));
 
 const bank = (overrides = {}) => ({ id: 1, institutionName: 'CIBC', bankUpdatedAt: null, ...overrides });
@@ -13,8 +14,15 @@ describe('StuckBanks', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('shows nothing when every bank is current', () => {
-    const { container } = render(<StuckBanks status={{ needsAttention: [], staleData: [] }} onReload={vi.fn()} />);
+    const { container } = render(<StuckBanks status={{ enabled: true, needsAttention: [], staleData: [] }} onReload={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('without Plaid it renders nothing and never starts the Plaid Link flow (its hook loads Plaid\'s script)', () => {
+    const { container } = render(<StuckBanks status={{ enabled: false, fileAccounts: 1, toReview: 2 }} onReload={vi.fn()} />);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(linkFlow).not.toHaveBeenCalled();
   });
 
   it('offers the fix for each stuck bank, listing a bank once', () => {
@@ -22,6 +30,7 @@ describe('StuckBanks', () => {
     render(
       <StuckBanks
         status={{
+          enabled: true,
           needsAttention: [bank({ id: 2, institutionName: 'Tangerine', status: 'needs_login' }), bank({ id: 3, institutionName: 'Old Bank', status: 'gone' })],
           staleData: [bank(), bank({ id: 2, institutionName: 'Tangerine' })]
         }}

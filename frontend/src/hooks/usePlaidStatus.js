@@ -41,8 +41,11 @@ export function usePlaidStatus() {
   return [status, setStatus, reload];
 }
 
-/** Rows waiting in the Inbox (To review); 0 without Plaid. */
-export const inboxToReviewCount = (status) => (status && status.enabled && status.toReview > 0 ? status.toReview : 0);
+/** Rows waiting in the Inbox (To review); also without Plaid keys when cards are imported from files only. */
+export const inboxToReviewCount = (status) => (status && status.toReview > 0 ? status.toReview : 0);
+
+/** True when the Bank Import entry should show without Plaid keys: some card is imported from files only (spec 2.9). */
+export const hasFileOnlyAccounts = (status) => Boolean(status && !status.enabled && status.fileAccounts > 0);
 
 /** Banks the user has to act on (log in again, or removed at the bank); empty without Plaid. */
 export const banksNeedingAttention = (status) => (status && status.enabled && status.needsAttention) || [];

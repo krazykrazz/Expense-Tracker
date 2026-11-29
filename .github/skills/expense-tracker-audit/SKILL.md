@@ -211,7 +211,41 @@ Past confirmed-true patterns on THIS repo:
     it: the expense stayed tagged **Entered by hand**, pre-selected, and accepted a second same-amount
     deposit without lowering anything. Pool now subtracts `Σ amount`. For any "already accounted for"
     shortcut, test applying a SECOND bank row to the same target.
+  - **A second route for the same large payload needs its own body limit** (found 2026-11-28, 2.9):
+    `server.js` gave only `/api/plaid/accounts/:id/import-file` the 2 MB JSON limit, so the new
+    `/payment-methods/:id/import-file` answered 413 for any real CSV (default is 100 kB) while every
+    unit/integration test passed (they post tiny bodies through the router, not `server.js`). The pattern
+    now lives in `config/requestLimits.js` with a test that posts 500 kB to each route. When adding an
+    endpoint that takes a big body (file import, restore, bulk), grep `server.js` for `limit:` first.
+  - **`usePlaidLink` loads Plaid's CDN script whenever the hook runs**, token or not (`useScript` is
+    unconditional in react-plaid-link). Any component that calls `usePlaidLinkFlow` (BankConnections,
+    StuckBanks) contacts Plaid just by rendering. That was invisible while the Bank Import modal only
+    opened with keys; letting the Inbox/Connections open without keys (2.9) made it real. Hooks can't be
+    conditional: split into a wrapper that renders the Plaid component only when `status.enabled`, and
+    assert `usePlaidLink` was not called.
+  - **"Plaid off" guards written for the old world** (found 2026-11-28): after file-only accounts existed,
+    `plaidCardPaymentService.autoLink` and `plaidRetentionService.run` still returned early on
+    `!isEnabled()` although neither calls Plaid. When a feature starts working without Plaid, grep every
+    `isEnabled()` / `getPlaidConfig().enabled` guard and decide per caller whether it guards a Plaid
+    *call* (keep) or just "is there any bank data" (widen with `plaidRepository.countFileAccounts()`).
+  - **Making an FK nullable by table rebuild changes every INNER JOIN through it**: `plaid_accounts.plaid_item_id`
+    became nullable for file accounts, so queries joining `plaid_items` silently drop them. Audit each join:
+    the balance check / cycle check / auto payment logger dropping file accounts is intended;
+    `findAccountForImport` needed a LEFT JOIN. Also decide what `ON DELETE SET NULL` leaves behind (a file
+    account whose payment method was deleted kept counting; count/list now require `payment_method_id IS NOT NULL`).
+  - **`DATE_RE` only checks shape, not the calendar** (`2026-17-11` passes). A format that converts another
+    notation (RBC `M/D/YYYY`) must validate the real date and return the raw text so the row is refused;
+    otherwise a day-first export imports rows with impossible dates. Unknown column conventions (RBC
+    `USD$`-only rows) must refuse with a message that says what to do, not "isn't a transaction (date ...)".
+  - Known limit left by 2.9: a file account keeps the card's last four digits from its first file and there is
+    no way to change them, so a reissued card refuses its new files (documented in the spec).
 Past confirmed-false patterns (subagent hallucinations on THIS repo):
+- "`findCreditCards().connected` counts a file-only card as bank-connected" — TRUE but harmless: `connected`
+  only drives a hint ("its credit links when it arrives"), and the credit does arrive via the file import
+  and `autoLink`. Check what a flag drives before calling it a bug.
+- Backend test failures in `backupService.activityLog.integration.test.js` when run with
+  `npm test -- --testPathPatterns ...`: environmental, they fail on a clean tree too. Backup suites need
+  `npm run test:backup:ci` (SKIP_TEST_DB); `test:unit:parallel` excludes them. Compare against `git stash` first.
 - "Duplicate `findById()` in `loanPaymentRepository.js`" — FALSE, there is only
   one `findById()` (line 98). The two methods at lines 47/68 are `findByLoan` and
   `findByLoanOrdered` (different methods). Always verify method names.

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
 import Icon from '../shared/Icon';
 import ErrorBoundary from '../shared/ErrorBoundary';
 import { syncBanksIfStale, OPEN_BANK_IMPORT_EVENT } from '../../services/plaidApi';
-import { usePlaidStatus, banksNeedingAttention, banksWithStaleData, inboxToReviewCount } from '../../hooks/usePlaidStatus';
+import { usePlaidStatus, banksNeedingAttention, banksWithStaleData, inboxToReviewCount, hasFileOnlyAccounts } from '../../hooks/usePlaidStatus';
 import { useExpenseContext } from '../../contexts/ExpenseContext';
 import './BankImport.css';
 
@@ -17,7 +17,8 @@ const MAX_BADGE_COUNT = 99;
 
 /**
  * Header entry point for Plaid bank import. Renders nothing until Plaid is configured
- * (Settings → Bank Import, or PLAID_* environment variables), and re-checks when settings change.
+ * (Settings → Bank Import, or PLAID_* environment variables), unless some card is imported from files only
+ * (spec 2.9): then the Inbox and file import stay reachable without Plaid. Re-checks when settings change.
  * - Starts an automatic sync of stale banks when the app is opened, when the tab becomes visible again and
  *   when the modal opens, so nobody has to know about Sync now.
  * - Shows the number of Inbox rows waiting for review as a badge; it follows syncs, Inbox decisions and expense
@@ -31,7 +32,8 @@ const BankImportButton = () => {
   const [inboxView, setInboxView] = useState(null);
   const { refreshExpenses, refreshTrigger, currentMonthExpenseCount } = useExpenseContext();
   const lastCheckRef = useRef(0);
-  const enabled = Boolean(status && status.enabled);
+  const plaidEnabled = Boolean(status && status.enabled);
+  const enabled = plaidEnabled || hasFileOnlyAccounts(status);
   const attention = banksNeedingAttention(status);
   const toReview = inboxToReviewCount(status);
   // Not updating at Plaid: shown in amber, and only when nothing needs the user (red wins)
@@ -55,14 +57,14 @@ const BankImportButton = () => {
   }, [refreshTrigger, currentMonthExpenseCount, enabled, reloadStatus]);
 
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!plaidEnabled) return undefined;
     syncIfStale(true);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') syncIfStale();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [enabled, syncIfStale]);
+  }, [plaidEnabled, syncIfStale]);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -89,7 +91,7 @@ const BankImportButton = () => {
       <button
         className="header-icon-button bank-import-header-button"
         onClick={() => {
-          syncIfStale(true);
+          if (plaidEnabled) syncIfStale(true);
           setInboxView(null);
           setOpenTab(attention.length > 0 ? 'connections' : 'inbox');
         }}

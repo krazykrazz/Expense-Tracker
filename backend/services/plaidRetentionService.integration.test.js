@@ -94,6 +94,14 @@ describe('plaidRetentionService', () => {
     expect(await remaining()).toEqual(['ignored-old']);
   });
 
+  test('still cleans up without Plaid keys once a card is imported from files (spec 2.9)', async () => {
+    plaidConfig.isEnabled.mockReturnValue(false);
+    await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type, payment_method_id, source) VALUES (NULL, 'file:pm:4', 'RBC VISA', 'credit', 4, 'file')");
+    await stage('ignored-old', { status: 'ignored', date: '2026-08-01' });
+
+    expect(await plaidRetentionService.run(TODAY)).toEqual({ deleted: 1 });
+  });
+
   test.each([
     ['2026-03-31', 1, '2026-02-28'],
     ['2026-01-15', 2, '2025-11-15'],

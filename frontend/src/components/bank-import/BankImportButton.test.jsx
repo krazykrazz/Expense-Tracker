@@ -41,6 +41,17 @@ describe('BankImportButton', () => {
     expect(syncBanksIfStale).not.toHaveBeenCalled();
   });
 
+  it('stays visible without Plaid keys once a card is imported from files, with its Inbox count and no syncing (spec 2.9)', async () => {
+    getPlaidStatus.mockResolvedValue({ enabled: false, fileAccounts: 1, toReview: 3 });
+
+    render(<BankImportButton />);
+
+    expect(await screen.findByRole('button', { name: 'Bank import: 3 to review' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Bank import: 3 to review' }));
+    expect(await screen.findByTestId('bank-import-modal')).toHaveTextContent('inbox');
+    expect(syncBanksIfStale).not.toHaveBeenCalled();
+  });
+
   it('stays hidden when the status request fails', async () => {
     getPlaidStatus.mockRejectedValue(new Error('offline'));
 

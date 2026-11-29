@@ -146,6 +146,23 @@ export const importBankFile = (accountId, { csv, fromDate, dryRun = false }) =>
     dryRun ? 'preview bank file' : 'import bank file'
   ));
 
+/**
+ * Import (or with `dryRun`, preview) a bank CSV into a payment method that has no Plaid connection (spec 2.9).
+ * Same result as {@link importBankFile}.
+ * @param {number} paymentMethodId
+ * @param {{csv: string, fromDate?: string, dryRun?: boolean}} options
+ */
+export const importPaymentMethodFile = (paymentMethodId, { csv, fromDate, dryRun = false }) =>
+  call('importing bank file', () => apiPost(
+    API_ENDPOINTS.PLAID_PAYMENT_METHOD_IMPORT_FILE(paymentMethodId),
+    { csv, fromDate: fromDate || undefined, dryRun },
+    dryRun ? 'preview bank file' : 'import bank file'
+  ));
+
+/** Payment methods imported from files only, with their staged row counts. @returns {Promise<{accounts: Array}>} */
+export const getFileAccounts = (options = {}) =>
+  call('fetching file-imported accounts', () => apiGet(API_ENDPOINTS.PLAID_FILE_ACCOUNTS, 'fetch file-imported accounts', options));
+
 /** @returns {Promise<{results: Array, totals: {added: number, updated: number, removed: number}}>} */
 export const syncBanks = () =>
   call('syncing banks', () => apiPost(API_ENDPOINTS.PLAID_SYNC, {}, 'sync banks'));

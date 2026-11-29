@@ -63,12 +63,13 @@ Phase 1 (the PoC) is archived at [`specs/archive/plaid-integration/spec.md`](../
 - **Correction (owner was told otherwise):** before this PR a Plaid sync did **not** sort the production Shoppers row out: a settled Plaid row that names its pending version replaces it in place and never looks for a file row.
 - **Not changed:** the production Shoppers file row (id 167) was staged before this rule; it clears when Plaid settles the pending charge after this is deployed, or by ignoring it.
 
-**Next (2026-11-27):** 4.1b for investments is built and waits for the release (loans wait for a loan account reachable through Plaid). 2.9 bank files without a Plaid connection (RBC; needs a sample file and Q17), 3.9 leftover (Add as split; splitting a pending charge is built in the workflow polish PR, after the owner's Nov 25 Costco charge, $536.71 = $325.51 + $211.20, had to wait for it to settle), 3.3 contributions and Phase 5 are next. 3.4 shipped in 1.33.0. The old 3.4 "Record loan payment" for a bank row with no fixed expense was dropped: on production every active loan (Green Homes, Pine Mortgage, Pine HELOC) has a fixed expense linked to it, `autoPaymentLoggerService` logs the payment on the due day (31 of the 49 payments) and no staged bank row carries Plaid's `LOAN_PAYMENTS` category. 3.2 is verified in production: the Oct 30 WS VISA and CIBC MC payments are recorded from the card credits with their chequing debits linked. Still to see in real use: a card refund through **Apply to an expense** (3.6), a deposit that **lowers** the out-of-pocket amount (3.8; the part-payment path of 1.32.2 is new and unused until the Nov 24 $75.00 e-Transfer is applied) and, with 2.9 and 3.3, the unbuilt items above.
+**Next (2026-11-27):** 4.1b for investments is built and waits for the release (loans wait for a loan account reachable through Plaid). 2.9 bank files without a Plaid connection is built for RBC Visa (this PR; RBC chequing waits for a sample), 3.9 leftover (Add as split; splitting a pending charge is built in the workflow polish PR, after the owner's Nov 25 Costco charge, $536.71 = $325.51 + $211.20, had to wait for it to settle), 3.3 contributions and Phase 5 (5.3 bulk actions first, per the 2026-11-28 audit) are next. 3.4 shipped in 1.33.0. The old 3.4 "Record loan payment" for a bank row with no fixed expense was dropped: on production every active loan (Green Homes, Pine Mortgage, Pine HELOC) has a fixed expense linked to it, `autoPaymentLoggerService` logs the payment on the due day (31 of the 49 payments) and no staged bank row carries Plaid's `LOAN_PAYMENTS` category. 3.2 is verified in production: the Oct 30 WS VISA and CIBC MC payments are recorded from the card credits with their chequing debits linked. Still to see in real use: a card refund through **Apply to an expense** (3.6), a deposit that **lowers** the out-of-pocket amount (3.8; the part-payment path of 1.32.2 is new and unused until the Nov 24 $75.00 e-Transfer is applied) and, with 2.9 and 3.3, the unbuilt items above.
 
 **Order changes:**
 - **2026-11-03:** card balance reconciliation is the biggest day-to-day problem, so 4.2 was built before the rest of Phase 2. It only needed balance capture from 2.1, done as its own migration `plaid_account_balances_v1`; the transaction columns of 2.1 still come in `plaid_capture_v1`.
 - **2026-11-04 → 06:** Plaid outages at Wealthsimple and CIBC's login-only updates (see [Production findings](#production-findings-2026-11-03--07)) pulled in 2.6, 2.7 and 2.8 ahead of the rest of Phase 2.
 - **2026-11-07:** 3.2 needs to recognise card payments. Plaid's category columns (2.1) and `kindFor` (3.1) were pulled forward as their own PR, ahead of the rest of 2.1 and 3.1.
+- **2026-11-28:** the [Phase 5 audit](#phase-5-audit-of-production-data-2026-11-28) shows place history already suggests the right category for most rows, so Phase 5 is reordered: 5.3 first, 5.2 narrowed to learned rules with scoping, 5.1 a tiebreaker only.
 
 ## Guiding principles
 
@@ -426,7 +427,7 @@ Planned now, because Phase 3 adds five more inbox actions and three more link ta
 - **File import** (`planFileImport`, one DB transaction in `applyFileImport`): same key → unchanged / update; else paired existing row (Plaid or older file row) → merged (counted `updated` if anything changed, else `alreadyFromBank` / `unchanged`); else insert. A settle on a row linked to an expense produces a settlement (`applySettlements`: amount, card posted date).
 - **Takeover:** `applySyncBatch` → `_takeOverFileRow` (`plaidSyncRepository`): a new Plaid transaction that is the same transaction as an unclaimed file row on the account takes it over via `mergePlaidIntoFileRow`. Counted as `fromFile` (and `updated`). Plaid pending for an already settled row is ignored (one-way).
 - **Default start date:** the first date Plaid sent for the account (older history is already in the tracker), else 30 days back. Verified on production data: WS card 51/51 and chequing 39/39 rows already from Plaid paired exactly (dates 0-1 day apart); the leftovers were exactly the transactions missing since the outage. CIBC: the file settled Shoppers (pending at Plaid) keeping Plaid's purchase date.
-- **API/UI:** `POST /accounts/:id/import-file { csv, fromDate?, dryRun? }` (JSON, 2 MB limit on that route only); Connections → Import file (mapped accounts) with a preview; Inbox "From file" tag; `plaid_file_imported` event. In the card balance check an added/matched row that exists only in a file is a `from_file` cause (Plaid's balance doesn't include it yet); unreviewed or ignored file rows aren't causes. The check warns when the bank's balance is stale (`utils/plaidFreshness.js`, shared with `connectionStatus`).
+- **API/UI:** `POST /accounts/:id/import-file { csv, fromDate?, dryRun? }` (JSON, 2 MB limit on that route and on 2.9's `/payment-methods/:id/import-file` only: `config/requestLimits.js`); Connections → Import file (mapped accounts) with a preview; Inbox "From file" tag; `plaid_file_imported` event. In the card balance check an added/matched row that exists only in a file is a `from_file` cause (Plaid's balance doesn't include it yet); unreviewed or ignored file rows aren't causes. The check warns when the bank's balance is stale (`utils/plaidFreshness.js`, shared with `connectionStatus`).
 - **Validation (1.21.4):** a row with an empty amount, or a CIBC row with neither debit nor credit, is rejected (line number in the error), not imported as $0.00. The start date in the preview applies on Enter / leaving the field; older preview responses are ignored.
 - **Not handled:** removing rows that disappear from a later export.
 
@@ -445,7 +446,13 @@ Planned now, because Phase 3 adds five more inbox actions and three more link ta
 
 ### 2.9 Bank files without Plaid (banks Plaid can't connect)
 
-> **Status: planned** (owner, 2026-11-08). RBC can't be connected: Plaid reports its sign-in verification (MFA) as unsupported for a classic connection. RBC lets you download transactions as CSV, but 2.7 imports files only into a Plaid account (`POST /accounts/:id/import-file` needs a mapped `plaid_accounts` row of the current environment), so there is no way in for them.
+> **Status: built for RBC credit cards (this PR); RBC chequing waits for a sample** (owner, 2026-11-08; scoped 2026-11-28: "for RBC we rarely use our chequing account, the RBC VISA gets a bit of action"). RBC can't be connected: Plaid reports its sign-in verification (MFA) as unsupported for a classic connection. RBC lets you download transactions as CSV, but 2.7 imports files only into a Plaid account, so there was no way in for them. As built, where it differs from the text below:
+> - **Format `rbc_credit_card`** (`utils/bankFileFormats.js`), from the owner's real sample: `Account Type, Account Number (in full), Transaction Date (M/D/YYYY), Cheque Number, Description 1, Description 2, CAD$, USD$`; a purchase is a negative `CAD$`, a payment positive. Name = Description 1 + 2; no pending rows. The date is read as the **purchase** date (`dateKind: 'purchase'`): the sample can't tell, so check it on the first real import against a charge's posted date on the statement. A row with no `CAD$` amount is refused (never guessed from `USD$`). The header is shared with RBC's chequing and savings exports, so a format may now carry `accepts(firstRecord)`; those files are refused with their own message until a sample arrives.
+> - **Storage (Q17, decided 2026-11-28: rebuild):** migration `plaid_accounts_file_source_v1` makes `plaid_item_id` nullable and adds `source` (`plaid` / `file`). A payment method imported from files only gets a stand-in `file` account (`account_id = file:pm:<id>`) on its first import, with the last four digits of the card number from the first file as `mask` (a later file for another card is refused). Every Inbox / balance-check / takeover query keeps joining `plaid_accounts`; the ones that join `plaid_items` (balance check, auto payment logger) leave file accounts out, so a file-only card has no bank balance and keeps its automatic fixed-expense payments. A preview writes nothing, not even the account (rows are keyed by `pm<payment method id>`).
+> - **API:** `POST /payment-methods/:id/import-file` and `GET /file-accounts`; `/status` carries `fileAccounts` (and `toReview` without keys). Credit cards only for now; refused for a card a Plaid account imports into (409) and for cash. Default start date 30 days back (no Plaid history to start from).
+> - **UI:** Connections → **Bank files without Plaid**: pick a card no Plaid account imports into, then the same preview / start date / Import panel as 2.7. The Financial-page entry is not built.
+> - **Without Plaid keys (requirement 4):** the Inbox and file-import routes no longer sit behind the 503 gate (they never contact Plaid), and the header icon shows when a file account exists. **Not built:** an entry point before the first file import with no keys at all (Q24). `autoLink` and the 2-month retention cleanup also run without keys once a file account exists. **Known limit:** the card number's last four digits from the first file are kept to catch a file for another card, and there is no screen to change them, so a card reissued with a new number refuses its new files (fix when it happens: update `plaid_accounts.mask` for `file:pm:<id>`, or add a reset to Connections).
+> - **Takeover:** mapping a Plaid account to a payment method that has a file account moves the file rows to the Plaid account and deletes the stand-in (logged as `plaid_account_updated`); `_takeOverFileRow` then works as in 2.7. Tested at repository and service level only: RBC can't connect today.
 
 **Requirements**
 1. Import a bank CSV into a **payment method** directly, with no Plaid connection: Financial page (or Bank Import) → payment method → **Import file**. Same preview / start date / Import flow as 2.7.
@@ -460,7 +467,7 @@ Planned now, because Phase 3 adds five more inbox actions and three more link ta
 - Takeover when the bank is connected later: `_findFileRow` already matches by account; map the new Plaid account to the same payment method and move the file-only account's rows (or match across both accounts for that payment method).
 - Bank Import UI is currently hidden without Plaid: show the Inbox (and Import file) whenever file-only accounts exist.
 
-**Open:** Q17.
+**Open:** Q24 (first import without Plaid keys). Q17 decided.
 
 ### Phase 2 exit criteria
 - [x] 2.1 capture and backfill in production; PFC and balances visible in the DB for new rows. *(Verified 2026-11-21: both one-off backfills ran after 1.29.0 (`plaid_capture_backfill_done` and `plaid_posted_date_backfill_done` are set), 81 of 181 staged rows carry Plaid's category and 16 a merchant id (reviewed rows from before 1.28.0 are not backfilled, by design), and every account has a stored balance. The merchant logo is dropped.)*
@@ -470,7 +477,7 @@ Planned now, because Phase 3 adds five more inbox actions and three more link ta
 - [x] 2.6 a stalled bank shows Not updating, from Plaid's own fetch time.
 - [x] 2.7 Wealthsimple and CIBC files imported in production, merged with Plaid in either order without duplicates.
 - [x] 2.8 Log in again brings CIBC transactions without a new Trial slot. *(Verified 2026-11-21: since Nov 13 the daily CIBC login brings the day's transactions on the same connection (Nov 14: 4 new, 3 updated; Nov 15: 4 new, 2 updated; Nov 16 and 17: new rows and balance changes); CIBC is still item 3 and the Trial counter is still 3. #462 shipped in 1.22.0; the Nov 6 hand check and the Nov 7 login that brought nothing are in Production findings.)*
-- [ ] 2.9 an RBC CSV imported into a payment method with no Plaid connection, reviewed in the Inbox.
+- [ ] 2.9 an RBC CSV imported into a payment method with no Plaid connection, reviewed in the Inbox. *(Built; tick after the first real RBC Visa import in production, including checking that the file's date is the purchase date.)*
 - [x] 2.5 items merged. *(2.5.1–3, 2.5.5 and the 2.5.7 backfill built in this PR, 2.5.4 retired as obsolete; 2.5.6 done in 1.24.6; 2.5.8 superseded by #520; 2.5.9–10 done in 1.27.0–1.28.0. Ticked when this PR merges.)*
 - [ ] Docs per the [matrix](#documentation-matrix); full-suite validation.
 
@@ -931,7 +938,38 @@ Closes the loop on medical insurance claims (see [`MEDICAL_INSURANCE_TRACKING.md
 
 ## Phase 5: Less typing
 
+### Phase 5 audit of production data (2026-11-28)
+
+Measured on a read-only copy of the production database (162 reviewed spending rows linked to an expense: 57 CIBC, 105 Wealthsimple; 187 rows were added or matched in all, the other 25 have no expense linked, e.g. fixed expense, income or card payment links). "History" is the category most used for the same place among earlier expenses, the lookup the Inbox already does; it uses the place finally chosen, so it is an upper bound on the real suggestion. Plaid's category is stored on 76 of the 162 rows (reviewed before 1.28.0 have none), and the map is the 5.1 draft below, `HIGH` / `VERY_HIGH` only. Small samples: read the percentages as direction, not precision.
+
+| Measure | CIBC | Wealthsimple | All |
+|---|---|---|---|
+| Place history suggests a category | 54/57 (95%) | 94/105 (90%) | 148/162 (91%) |
+| …and is right | 44/54 (81%) | 74/94 (79%) | 118/148 (80%) |
+| Rows with a stored Plaid category | 35 | 41 | 76 |
+| Draft map gives a suggestion (of those) | 9 (26%) | 12 (29%) | 21 (28%) |
+| …and is right | 6/9 | 9/12 | 15/21 (71%) |
+| Rows with a Plaid category and no history | 3 (map covers 0) | 5 (map covers 3, right on 2) | 8 (covers 3, right on 2) |
+| Description seen before, same place chosen | 16/17 | 31/33 | 94% |
+| Row has a `merchant_entity_id` | 10/57 (18%) | 9/105 (9%) | |
+| Entity id seen on an earlier reviewed row | 3 | 1 | 4 |
+
+**Findings**
+1. **Place history already covers the common case.** Where history and the map both speak, history was right 18 of 18 times and the map 13 of 18. Only 14 of 162 rows had no history for their place, and the map rescued 2 of them. The map's mistakes are the owner's own conventions that Plaid can't know: YouTube Premium is Subscriptions (map: Entertainment), Brio is Recreation Activities (map: Clothing), a parking charge and a scone are Other.
+2. **The real misses are places filed under several categories**, about 20% of history suggestions: Canadian Tire (Gifts 3, Automotive 1, Housing 1), Dollarama (Other 4, Housing 2), Amazon.ca (Other 2, Housing 1, Personal Care 1), Walmart, Sobeys and Shoppers (two each). A rule "this place → this category" can't fix them; they need an amount range, the payment method or the Plaid detailed category to tell the cases apart.
+3. **Entity-id matching is worth little here.** `merchant_entity_id` is on 18% of CIBC and 9% of Wealthsimple rows and recurred on 4 reviewed rows in total; no entity id spans several descriptions. Text matching on the cleaned description already repeats on about 30% of rows with the same place 94% of the time.
+4. **The banks differ in the Plaid data, not in the result.** CIBC's category is more often `HIGH`+ (22 of 61 staged rows against 35 of 160 for Wealthsimple) but the map covers about the same share of each bank's rows with a category, and history is as good for both.
+
+**Consequences (owner to confirm)**
+- **5.3 comes first.** With 91% coverage and 80% accuracy, bulk **Add** of rows that already carry a place and category clears most of an Inbox; the rest stay manual.
+- **5.2 narrows** to learned rules ("Always use …" after a changed place or category) with optional scoping by amount range or payment method, for the mixed-category places. Entity-id matching is dropped from the first version (the column stays stored); rules matching on description text only.
+- **5.1 narrows** to a tiebreaker: used only when the place has no history, or has been filed under several categories. It is not shown ahead of history. The map needs the owner's conventions (Subscriptions, Recreation Activities, Other for parking) through the override table before it is useful.
+- Rows from file imports (2.7, 2.9) carry no Plaid category, so 5.1 never applies to them; 5.2 and 5.3 work for every source.
+
 ### 5.1 Plaid categories as suggestions
+
+> **Status: planned, narrowed by the audit above** (tiebreaker only, after 5.3).
+
 1. Map PFC (detailed first, then primary) to `CATEGORIES`, used after place history. Only `HIGH` / `VERY_HIGH` confidence.
 2. The map lives in code (`plaidCategoryMap.js`), plus overrides in `plaid_category_overrides(pfc_detailed PRIMARY KEY, category)`.
 3. Initial map (verify against the taxonomy):
@@ -953,6 +991,9 @@ Closes the loop on medical insurance claims (see [`MEDICAL_INSURANCE_TRACKING.md
    | `MEDICAL_*` | none |
 
 ### 5.2 Merchant rules
+
+> **Status: planned, narrowed by the audit above** (after 5.3): learned rules with optional amount / payment-method scoping, matching on description text; entity-id matching dropped from the first version.
+
 0. **Built first step (1.21.1):** the Inbox pre-fills the place chosen before for the same cleaned bank description (store numbers, `- Purchase`-style suffixes and province removed), else the longest existing place the description starts with, else the bank's text (`utils/placeSuggestion.js`). Rules below add explicit, editable mappings and categories on top.
 1. **Match on:** `merchant_entity_id` when present (stable across description variants), else description text (equals / starts with / contains). Optionally limited by payment method and amount range.
 2. **A rule sets:** place, category, notes, action (`suggest` or `not_expense`).
@@ -964,6 +1005,9 @@ Closes the loop on medical insurance claims (see [`MEDICAL_INSURANCE_TRACKING.md
    - Events `plaid_rule_added|updated|deleted`.
 
 ### 5.3 Bulk actions
+
+> **Status: planned, first in Phase 5** (see the audit above: 91% of reviewed rows had a history suggestion).
+
 - Select rows (all in filter).
 - Bulk **Add** (pre-filled; rows without a category are skipped and reported), **Ignore** and **Mark reviewed**.
 - `POST /inbox/bulk { action, ids, overrides? }` returns per-row results, with one event per row.
@@ -1067,10 +1111,11 @@ Every PR updates the docs its change touches. Recheck after each phase.
 | Q14 | R7: recalculate `current_balance` on every change, or retire it as a stored balance? | **Decided (2.4):** retired. Balances are computed; the column stays unused |
 | Q15 | CIBC only updates during a login: keep scheduled syncs for it, or treat it as "log in to update" (no scheduled syncs, no daily Needs login alert)? | Open; scheduled syncs kept for now (cheap, and they detect the expired login) |
 | Q16 | Webhooks (Phase 7) now that both banks are Classic connections with Plaid-side fetch limits? | Open; low value until a bank fetches in the background reliably |
-| Q17 | 2.9: where file-only accounts live (`plaid_accounts` without an item, after a table rebuild, vs a separate table), and whether a file-only card should take a balance from the file or a statement for the balance check | Open; leaning to `plaid_accounts` rows (the Inbox, balance check and takeover already join through it); no balance at first |
+| Q17 | 2.9: where file-only accounts live (`plaid_accounts` without an item, after a table rebuild, vs a separate table), and whether a file-only card should take a balance from the file or a statement for the balance check | **Decided (owner, 2026-11-28; built with 2.9):** `plaid_accounts` rows with `source = 'file'`, after a table rebuild; no balance (a file has none; a statement balance can come later if wanted) |
 | Q18 | 3.7: when one deposit pays several claims, pre-fill the split (remaining amounts / proportional) or always ask for each amount from the insurer's statement? | Open; pre-fill, editable, must add up to the deposit |
 | Q19 | 3.8: which action is primary for an e-Transfer deposit from a person (Add income, Apply to an expense, Apply to insurance)? Learn it per sender, or always ask? | **Decided (built with 3.8):** learn per bank description, like insurance's `suggested`; Apply to an expense is primary only when a suggestion exists, otherwise Add income stays the default |
 | Q20 | Near-miss Match tolerance (this PR): is max($1.00, 1%) right, or should a typo like a transposed digit ($43.00 vs $34.00) be offered too? | **Decided (2026-11-17):** max($1.00, 1%); bigger differences stay out (too many false candidates); revisit with real examples |
 | Q21 | 4.1: write the bank balance into the monthly investment values straight away, or first only show it? | **Decided (owner, 2026-11-20):** show it first (4.1a), as a smaller and less intrusive addition; writing values is 4.1b |
 | Q22 | 3.9: must a split add up to the bank charge to the cent, or may it be partial? | **Decided:** a charge to review must be matched with a complete set (to the cent, at least two expenses); a reviewed one may be completed one expense at a time, never above the charge. Same-cent rule as deposits (3.8) |
 | Q23 | 3.9, reverse case: should one expense be linkable to several bank charges (an Amazon order charged per vendor)? | **Open; not planned (owner, 2026-11-21).** Workaround: log each bank charge as its own expense, or ignore the extra rows (the balance and cycle checks already pair them). See "one expense, several bank charges" under 3.9 |
+| Q24 | 2.9: how does someone with no Plaid keys at all reach the first file import? Today the header icon appears only when a file account exists or Plaid is configured | **Open.** Options: an "Import a bank file" link in Settings → Bank Import, or always show the icon. Not needed for the owner's install (Plaid is configured) |

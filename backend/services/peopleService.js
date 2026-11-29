@@ -1,6 +1,10 @@
 const peopleRepository = require('../repositories/peopleRepository');
 const activityLogService = require('./activityLogService');
 const logger = require('../config/logger');
+const { fail } = require('../utils/httpError');
+
+/** SQLite's rejection of a second person with the same name (people.name is UNIQUE). */
+const isDuplicateName = (err) => Boolean(err && err.message && err.message.includes('UNIQUE constraint failed: people.name'));
 
 class PeopleService {
   /**
@@ -46,7 +50,7 @@ class PeopleService {
     }
 
     if (errors.length > 0) {
-      throw new Error(errors.join('; '));
+      throw fail(errors.join('; '), 400);
     }
   }
 
@@ -68,7 +72,12 @@ class PeopleService {
     };
 
     // Create person in repository
-    const createdPerson = await peopleRepository.create(person);
+    let createdPerson;
+    try {
+      createdPerson = await peopleRepository.create(person);
+    } catch (err) {
+      throw isDuplicateName(err) ? fail(`A person named "${person.name}" already exists`, 409) : err;
+    }
 
     // Log activity event (fire-and-forget)
     activityLogService.logEvent(
@@ -92,7 +101,7 @@ class PeopleService {
   async updatePerson(id, name, dateOfBirth, tabId = null) {
     // Validate ID
     if (!id) {
-      throw new Error('Person ID is required');
+      throw fail('Person ID is required', 400);
     }
 
     // Validate input data
@@ -109,7 +118,12 @@ class PeopleService {
     const existingPerson = await peopleRepository.findById(id);
 
     // Update person in repository
-    const updatedPerson = await peopleRepository.update(id, updates);
+    let updatedPerson;
+    try {
+      updatedPerson = await peopleRepository.update(id, updates);
+    } catch (err) {
+      throw isDuplicateName(err) ? fail(`A person named "${updates.name}" already exists`, 409) : err;
+    }
     
     if (updatedPerson) {
       // Build changes array
@@ -148,7 +162,7 @@ class PeopleService {
   async deletePerson(id, tabId = null) {
     // Validate ID
     if (!id) {
-      throw new Error('Person ID is required');
+      throw fail('Person ID is required', 400);
     }
 
     // Check if person exists
@@ -221,7 +235,7 @@ class PeopleService {
   async getPersonById(id) {
     // Validate ID
     if (!id) {
-      throw new Error('Person ID is required');
+      throw fail('Person ID is required', 400);
     }
 
     const person = await peopleRepository.findById(id);
@@ -237,7 +251,7 @@ class PeopleService {
   async getPersonExpenseInfo(id) {
     // Validate ID
     if (!id) {
-      throw new Error('Person ID is required');
+      throw fail('Person ID is required', 400);
     }
 
     const hasExpenses = await peopleRepository.hasAssociatedExpenses(id);

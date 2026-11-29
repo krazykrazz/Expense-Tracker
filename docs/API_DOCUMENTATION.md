@@ -177,9 +177,9 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/people` | All people |
-| POST | `/api/people` | Create a person |
-| PUT | `/api/people/:id` | Update a person |
-| DELETE | `/api/people/:id` | Delete a person |
+| POST | `/api/people` | Create a person: body `{ name, dateOfBirth? }` (`YYYY-MM-DD`). 400 invalid name/date, 409 when a person with that name already exists |
+| PUT | `/api/people/:id` | Update a person (same body). 400 invalid, 404 unknown id, 409 when the new name belongs to another person |
+| DELETE | `/api/people/:id` | Delete a person (their expense assignments go with them). 404 unknown id |
 | POST | `/api/invoices/upload` | Upload an invoice (multipart; optional `personId`) |
 | GET | `/api/invoices/:expenseId` | All invoices for an expense |
 | GET | `/api/invoices/:expenseId/:invoiceId` | Download a specific invoice |

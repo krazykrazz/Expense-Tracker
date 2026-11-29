@@ -2589,6 +2589,17 @@ inconsistent payload shapes (`{ error: 'Internal server error' }` vs
   history of `if (error.message === '...')` branches left unreachable after a service
   `throw` was removed. Verify each mapped message against the service's actual `throw`
   strings before porting it.
+- **Check what the old catch-all really mapped, not just what its tests mock** (learned on
+  `peopleController`, 2026-11-29). Its tests mocked a service error "Name already exists" that the service
+  never throws: the real case is SQLite's `UNIQUE constraint failed: people.name`, which the controller's
+  blanket 400 showed to the user raw. A literal port would have made it a generic 500, so the service now maps
+  it to `fail('A person named "…" already exists', 409)` (tested against real SQLite). The same migration
+  found `if (!deleted)` checking a result object that is always truthy (deleting a missing person reported
+  success; now 404). For each controller: list the real service errors, check each result the controller tests
+  for truthiness, and add a route-level test against the real database for the errors a user can reach.
+- **Controller tests move to routes + `errorHandler`** (supertest with the mocked service): a handler wrapped in
+  `asyncHandler` takes `next`, so calling it with a mock `res` can't assert an error response. Keep the status and
+  body assertions; the only expected changes are the intended ones (unexpected errors become a generic 500).
 - `backupController` and `invoiceController` stream files and set custom headers — check
   that `asyncHandler` does not interfere with response streams already in flight (a
   post-`res.write` rejection cannot be converted into a JSON error).
@@ -3142,7 +3153,7 @@ These read ground truth that the source tree cannot provide. Replace `expense-tr
 | R4 | Shared accessible `<Modal>` shell | ✅ Done | #382 | Behaviour split into `useModalBehavior` per the design notes. **Found that React runs child effects before parent effects, so push order made the OUTER nested modal look topmost** — topmost is now decided by DOM containment. 27 tests; all 9 UxConsistency guardrails still pass |
 | R5 | Migrate 25 modals to the shell | ☐ Not started | | 7 batches (5a–5g); clears ~198 a11y warnings |
 | R8 | Bound analytics queries | ☐ Not started | | Characterization tests required first. **Severity no longer conditional on R29** — measured at only +18.5 MB per unbounded load, so this is a latency problem (291 ms each), not a memory one |
-| R9 | Adopt `asyncHandler` in controllers | ◐ Started | | 24 PRs, smallest controller first. Premise corrected 2026-11-29: 3 controllers already use it (Plaid, budget plan, notifications), typed errors = `fail()` in `utils/httpError` (no new classes), and `categoryController`'s catch is unreachable, so `peopleController` is the first real migration |
+| R9 | Adopt `asyncHandler` in controllers | ◐ Started (1 of 24) | | 24 PRs, smallest controller first. Premise corrected 2026-11-29: 3 controllers already used it (Plaid, budget plan, notifications), typed errors = `fail()` in `utils/httpError` (no new classes), and `categoryController`'s catch is unreachable (skipped: nothing to migrate). **Done: `peopleController`.** Next: `settingsController` → `placeNameController` → `investmentController` → `reminderController` → … (migration order below) |
 | R10 | Stop leaking `error.message` | ✅ Built (2026-11-29) | | Landed before R9's migrations; see R10's status note (opt-in `expose` for deliberate 5xx) |
 | R11 | Consolidate transaction helpers | ☐ Not started | | Recommend keeping `withTransaction` |
 | R12 | Fix error masking in `createExpense` | ☐ Not started | | |

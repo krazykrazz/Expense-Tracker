@@ -6,11 +6,14 @@ import { formatBankTime } from '../bankBalanceUtils';
 /**
  * Banks whose new transactions may be missing from the Inbox, at its top: one that needs a login (or was removed),
  * or one Plaid hasn't had new data from for hours (CIBC only sends new data during a login). The fix is a button
- * here, so a payment or charge that hasn't arrived doesn't look like nothing happened.
+ * here, so a payment or charge that hasn't arrived doesn't look like nothing happened. Nothing without Plaid
+ * (and then Plaid's Link script is not loaded either: usePlaidLink fetches it whenever the hook runs).
  * @param {{status: object, onStatusChange?: Function, onReload: Function, onOpenConnections?: Function}} props
  *   `status` from GET /api/plaid/status (needsAttention, staleData)
  */
-const StuckBanks = ({ status, onStatusChange, onReload, onOpenConnections }) => {
+const StuckBanks = (props) => (props.status?.enabled ? <StuckBanksStrip {...props} /> : null);
+
+const StuckBanksStrip = ({ status, onStatusChange, onReload, onOpenConnections }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);

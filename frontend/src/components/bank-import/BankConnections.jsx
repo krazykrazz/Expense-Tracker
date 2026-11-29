@@ -1,19 +1,96 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getBankConnections, disconnectBank, mapBankAccount, linkBankAccountInvestment, syncBanks, getPlaidStatus } from '../../services/plaidApi';
+import { getBankConnections, disconnectBank, mapBankAccount, linkBankAccountInvestment, syncBanks, getPlaidStatus, getFileAccounts } from '../../services/plaidApi';
 import { getPaymentMethods } from '../../services/paymentMethodApi';
 import { getAllInvestments } from '../../services/investmentApi';
 import { useSyncEvent } from '../../hooks/useSyncEvent';
 import AutoSyncSettings from './AutoSyncSettings';
 import BankConnectionCard from './connections/BankConnectionCard';
+import FileImports from './connections/FileImports';
 import { usePlaidLinkFlow } from './connections/usePlaidLinkFlow';
 import { MAPPABLE_TYPES, describeSync } from './connections/connectionStatus';
 
 /**
- * Connections tab: connect banks with Plaid Link, map accounts to payment methods (investment accounts to
- * investments), sync, disconnect.
+ * Connections tab. With Plaid configured: connect banks with Plaid Link, map accounts to payment methods (investment
+ * accounts to investments), sync, disconnect, and import bank files into cards Plaid can't connect (spec 2.9).
+ * Without Plaid keys only the file imports are shown, and Plaid's Link script (usePlaidLink loads it from Plaid's CDN
+ * whenever the hook runs) is never loaded.
  */
-const BankConnections = ({ status, onStatusChange }) => {
+const BankConnections = ({ status, onStatusChange }) => (
+  status.enabled
+    ? <PlaidBankConnections status={status} onStatusChange={onStatusChange} />
+    : <FileOnlyConnections onStatusChange={onStatusChange} />
+);
+
+/** Loads what the file imports need: the cards that can take a file, and the ones already imported from files. */
+const useFileImportData = () => {
+  const [fileAccounts, setFileAccounts] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const load = useCallback(async (signal) => {
+    try {
+      const [{ accounts }, methods] = await Promise.all([
+        getFileAccounts({ signal }),
+        getPaymentMethods({ activeOnly: true, withCounts: false })
+      ]);
+      if (signal?.aborted) return;
+      setFileAccounts(accounts);
+      setPaymentMethods(methods.filter(m => MAPPABLE_TYPES.includes(m.type)));
+      setError(null);
+    } catch (err) {
+      if (err.name !== 'AbortError') setError(err.message);
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  useSyncEvent('plaid', () => { load(); });
+
+  return { fileAccounts, paymentMethods, loading, error, setError, reload: () => load() };
+};
+
+const FileOnlyConnections = ({ onStatusChange }) => {
+  const { fileAccounts, paymentMethods, loading, error, reload } = useFileImportData();
+  const [message, setMessage] = useState(null);
+
+  if (loading) return <div className="bank-import-empty">Loading…</div>;
+
+  return (
+    <div className="bank-connections">
+      <div className="bank-import-muted" data-testid="plaid-not-configured">
+        Plaid isn&apos;t configured (Settings → Bank Import), so banks can&apos;t be connected. Bank files can still be imported below.
+      </div>
+      {error && <div className="bank-import-error" role="alert">{error}</div>}
+      {message && <div className="bank-import-message" role="status">{message}</div>}
+      <FileImports
+        paymentMethods={paymentMethods}
+        mappedPaymentMethodIds={new Set()}
+        fileAccounts={fileAccounts}
+        onImported={async (text) => {
+          setMessage(text);
+          reload();
+          // The Inbox count in the header
+          try {
+            onStatusChange(await getPlaidStatus());
+          } catch {
+            // A stale count is harmless
+          }
+        }}
+      />
+    </div>
+  );
+};
+
+const PlaidBankConnections = ({ status, onStatusChange }) => {
   const [items, setItems] = useState([]);
+  const [fileAccounts, setFileAccounts] = useState([]);
   const [paymentMethods, setPaymentMethods] = useState([]);
   const [investments, setInvestments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -27,14 +104,20 @@ const BankConnections = ({ status, onStatusChange }) => {
 
   const load = useCallback(async (signal) => {
     try {
-      const [{ items: loaded }, methods, loadedInvestments] = await Promise.all([
+      const [{ items: loaded }, { accounts }, methods, loadedInvestments] = await Promise.all([
         getBankConnections({ signal }),
+        // Only the file imports need this: a failure there must not hide the connections
+        getFileAccounts({ signal }).catch((err) => {
+          if (err.name === 'AbortError') throw err;
+          return { accounts: [] };
+        }),
         getPaymentMethods({ activeOnly: true, withCounts: false }),
         // Only the investment dropdown needs these: a failure there must not hide the connections
         getAllInvestments().catch(() => [])
       ]);
       if (signal?.aborted) return;
       setItems(loaded);
+      setFileAccounts(accounts);
       setPaymentMethods(methods.filter(m => MAPPABLE_TYPES.includes(m.type)));
       setInvestments(loadedInvestments || []);
       setError(null);
@@ -153,32 +236,40 @@ const BankConnections = ({ status, onStatusChange }) => {
 
       {items.length > 0 && <AutoSyncSettings />}
 
-      {items.length === 0 ? (
-        <div className="bank-import-empty">No banks connected yet.</div>
-      ) : (
-        items.map(item => (
-          <BankConnectionCard
-            key={item.id}
-            item={item}
-            paymentMethods={paymentMethods}
-            investments={investments}
-            busy={busy}
-            linkOpen={linkOpen}
-            mappingId={mappingId}
-            importAccountId={importAccountId}
-            onImportAccount={setImportAccountId}
-            onReconnect={reconnect}
-            onLoginAgain={loginAgain}
-            onDisconnect={handleDisconnect}
-            onMap={handleMap}
-            onLinkInvestment={handleLinkInvestment}
-            onImported={(text) => {
-              setMessage(text);
-              load();
-            }}
-          />
-        ))
-      )}
+      {items.length === 0 && <div className="bank-import-empty">No banks connected yet.</div>}
+      {items.map(item => (
+        <BankConnectionCard
+          key={item.id}
+          item={item}
+          paymentMethods={paymentMethods}
+          investments={investments}
+          busy={busy}
+          linkOpen={linkOpen}
+          mappingId={mappingId}
+          importAccountId={importAccountId}
+          onImportAccount={setImportAccountId}
+          onReconnect={reconnect}
+          onLoginAgain={loginAgain}
+          onDisconnect={handleDisconnect}
+          onMap={handleMap}
+          onLinkInvestment={handleLinkInvestment}
+          onImported={(text) => {
+            setMessage(text);
+            load();
+          }}
+        />
+      ))}
+
+      <FileImports
+        paymentMethods={paymentMethods}
+        mappedPaymentMethodIds={new Set(items.flatMap(item => item.accounts.map(account => account.paymentMethodId)).filter(id => id != null))}
+        fileAccounts={fileAccounts}
+        onImported={(text) => {
+          setMessage(text);
+          // The Inbox count and, without Plaid keys, whether the header button shows at all
+          Promise.all([load(), refreshStatus()]);
+        }}
+      />
     </div>
   );
 };

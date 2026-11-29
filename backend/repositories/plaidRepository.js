@@ -4,7 +4,7 @@ const PUBLIC_ITEM_COLUMNS = `id, item_id AS itemId, institution_name AS institut
   last_error AS lastError, bank_updated_at AS bankUpdatedAt, bank_update_failed_at AS bankUpdateFailedAt,
   institution_status AS institutionStatus, institution_status_since AS institutionStatusSince, created_at AS createdAt`;
 const ACCOUNT_COLUMNS = `id, plaid_item_id AS plaidItemId, account_id AS accountId, name, mask, type, subtype, payment_method_id AS paymentMethodId,
-  investment_id AS investmentId,
+  investment_id AS investmentId, source,
   current_balance AS currentBalance, available_balance AS availableBalance, balance_currency AS balanceCurrency, balance_as_of AS balanceAsOf`;
 const TXN_COLUMNS = `pt.id, pt.transaction_id AS transactionId, pt.plaid_account_id AS plaidAccountId, pt.amount,
   pt.iso_currency_code AS isoCurrencyCode, pt.date, pt.authorized_date AS authorizedDate, pt.name,
@@ -49,6 +49,11 @@ class PlaidRepository {
 
   async countItemsByEnvironment(environment) {
     return dbHelper.count('plaid_items', 'environment = ?', [environment]);
+  }
+
+  /** Payment methods imported from files only (spec 2.9): the Inbox stays available without Plaid. A deleted card's account no longer counts. */
+  async countFileAccounts() {
+    return dbHelper.count('plaid_accounts', "source = 'file' AND payment_method_id IS NOT NULL");
   }
 
   async setItemError(id, lastError) {

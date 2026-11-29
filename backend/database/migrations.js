@@ -452,6 +452,66 @@ const MIGRATIONS = [
         if (!err.message.includes('duplicate column name')) throw err;
       }
     }
+  },
+  {
+    // Spec 2.9: plaid_accounts may stand in for a payment method imported from bank files only (source 'file'): no
+    // Plaid item, so plaid_item_id becomes nullable, which SQLite only allows by rebuilding the table. Staged rows
+    // keep pointing at their account (foreign keys are off while the table is swapped, so nothing is nulled).
+    name: 'plaid_accounts_file_source_v1',
+    async apply(db) {
+      const columns = (await allSql(db, 'PRAGMA table_info(plaid_accounts)')).map(column => column.name);
+      if (columns.length === 0 || columns.includes('source')) return;
+
+      await runSql(db, 'PRAGMA foreign_keys = OFF');
+      try {
+        await runSql(db, 'BEGIN TRANSACTION');
+        try {
+          await runSql(db, `CREATE TABLE plaid_accounts_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plaid_item_id INTEGER,
+            account_id TEXT NOT NULL UNIQUE,
+            name TEXT,
+            mask TEXT,
+            type TEXT,
+            subtype TEXT,
+            payment_method_id INTEGER,
+            current_balance REAL,
+            available_balance REAL,
+            credit_limit REAL,
+            balance_currency TEXT,
+            balance_as_of TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            investment_id INTEGER,
+            source TEXT NOT NULL DEFAULT 'plaid' CHECK(source IN ('plaid', 'file')),
+            CHECK(source = 'file' OR plaid_item_id IS NOT NULL),
+            FOREIGN KEY (plaid_item_id) REFERENCES plaid_items(id) ON DELETE CASCADE,
+            FOREIGN KEY (payment_method_id) REFERENCES payment_methods(id) ON DELETE SET NULL,
+            FOREIGN KEY (investment_id) REFERENCES investments(id) ON DELETE SET NULL
+          )`);
+          await runSql(db, `INSERT INTO plaid_accounts_new
+            (id, plaid_item_id, account_id, name, mask, type, subtype, payment_method_id, current_balance, available_balance,
+             credit_limit, balance_currency, balance_as_of, created_at, updated_at, investment_id)
+            SELECT id, plaid_item_id, account_id, name, mask, type, subtype, payment_method_id, current_balance, available_balance,
+             credit_limit, balance_currency, balance_as_of, created_at, updated_at, investment_id
+            FROM plaid_accounts`);
+          await runSql(db, 'DROP TABLE plaid_accounts');
+          await runSql(db, 'ALTER TABLE plaid_accounts_new RENAME TO plaid_accounts');
+          await runSql(db, 'CREATE INDEX IF NOT EXISTS idx_plaid_accounts_item ON plaid_accounts(plaid_item_id)');
+          await runSql(db, `CREATE TRIGGER IF NOT EXISTS update_plaid_accounts_timestamp
+            AFTER UPDATE ON plaid_accounts
+            BEGIN
+              UPDATE plaid_accounts SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
+            END`);
+          await runSql(db, 'COMMIT');
+        } catch (err) {
+          await runSql(db, 'ROLLBACK').catch(() => {});
+          throw err;
+        }
+      } finally {
+        await runSql(db, 'PRAGMA foreign_keys = ON');
+      }
+    }
   }
 ];
 

@@ -10,27 +10,10 @@ router.put('/settings', plaidController.saveSettings);
 router.post('/settings/test', plaidController.testSettings);
 router.delete('/settings', plaidController.clearSettings);
 
-router.use((req, res, next) => {
-  if (!isEnabled()) {
-    return res.status(503).json({ error: 'Plaid integration is not configured. Add your keys in Settings → Bank Import.' });
-  }
-  next();
-});
-
-router.post('/link-token', plaidController.createLinkToken);
-router.get('/items', plaidController.listItems);
-router.post('/items', plaidController.connectItem);
-router.post('/items/:id/reconnected', plaidController.reconnectedItem);
-router.post('/items/:id/refresh', plaidController.refreshItem);
-router.delete('/items/:id', plaidController.disconnectItem);
-router.put('/accounts/:id', plaidController.updateAccount);
-router.post('/accounts/:id/import-file', plaidController.importBankFile);
-router.post('/sync', plaidController.sync);
-router.get('/card-balances', plaidController.getCardBalances);
-router.get('/card-cycles/:id', plaidController.getCardCycleChecks);
-router.post('/card-balances/:id/use-bank-limit', plaidController.useBankCreditLimit);
-router.get('/sync-settings', plaidController.getSyncSettings);
-router.put('/sync-settings', plaidController.saveSyncSettings);
+// The Inbox and file imports never contact Plaid, so they work without keys: a bank Plaid can't connect (RBC) is
+// imported from files only (spec 2.9)
+router.get('/file-accounts', plaidController.listFileAccounts);
+router.post('/payment-methods/:id/import-file', plaidController.importPaymentMethodFile);
 router.get('/inbox', plaidController.getInbox);
 router.post('/inbox/not-expenses/done', plaidController.markAllNotExpensesDone);
 router.post('/inbox/:id/add', plaidController.addAsExpense);
@@ -53,5 +36,27 @@ router.post('/inbox/:id/cancelled', plaidController.resolveCancelled);
 router.post('/inbox/:id/ignore', plaidController.ignore);
 router.post('/inbox/:id/unignore', plaidController.unignore);
 router.post('/inbox/:id/bucket', plaidController.setBucket);
+
+router.use((req, res, next) => {
+  if (!isEnabled()) {
+    return res.status(503).json({ error: 'Plaid integration is not configured. Add your keys in Settings → Bank Import.' });
+  }
+  next();
+});
+
+router.post('/link-token', plaidController.createLinkToken);
+router.get('/items', plaidController.listItems);
+router.post('/items', plaidController.connectItem);
+router.post('/items/:id/reconnected', plaidController.reconnectedItem);
+router.post('/items/:id/refresh', plaidController.refreshItem);
+router.delete('/items/:id', plaidController.disconnectItem);
+router.put('/accounts/:id', plaidController.updateAccount);
+router.post('/accounts/:id/import-file', plaidController.importBankFile);
+router.post('/sync', plaidController.sync);
+router.get('/card-balances', plaidController.getCardBalances);
+router.get('/card-cycles/:id', plaidController.getCardCycleChecks);
+router.post('/card-balances/:id/use-bank-limit', plaidController.useBankCreditLimit);
+router.get('/sync-settings', plaidController.getSyncSettings);
+router.put('/sync-settings', plaidController.saveSyncSettings);
 
 module.exports = router;

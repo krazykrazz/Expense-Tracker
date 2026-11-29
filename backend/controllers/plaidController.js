@@ -119,6 +119,20 @@ const importBankFile = asyncHandler(async (req, res) => {
 });
 
 /**
+ * POST /api/plaid/payment-methods/:id/import-file
+ * Body: { csv, fromDate?, dryRun? } — a CSV from a bank Plaid doesn't connect, imported into a payment method (spec 2.9).
+ */
+const importPaymentMethodFile = asyncHandler(async (req, res) => {
+  const { csv, fromDate, dryRun } = req.body || {};
+  res.json(await plaidFileImportService.importFileForPaymentMethod(idParam(req), { csv, fromDate, dryRun: dryRun === true }));
+});
+
+/** GET /api/plaid/file-accounts — payment methods imported from files only, with their row counts */
+const listFileAccounts = asyncHandler(async (req, res) => {
+  res.json({ accounts: await plaidFileImportService.listFileAccounts() });
+});
+
+/**
  * POST /api/plaid/items
  * Body: { publicToken, institutionName? }
  */
@@ -348,6 +362,8 @@ module.exports = {
   getCardCycleChecks,
   useBankCreditLimit,
   importBankFile,
+  importPaymentMethodFile,
+  listFileAccounts,
   getStatus,
   getSettings,
   saveSettings,

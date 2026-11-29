@@ -253,6 +253,49 @@ describe('Consolidated Schema – Unit Tests', () => {
     expect((await dbGet(db, "SELECT investment_id FROM plaid_accounts WHERE account_id = 'inv-rrsp'")).investment_id).toBeNull();
   });
 
+  test('plaid_accounts_file_source_v1 lets a payment method imported from files have an account without a Plaid item, keeping every staged row linked', async () => {
+    await runMigrations(db);
+    await dbRun(db, 'PRAGMA foreign_keys = OFF');
+    try {
+      await dbRun(db, 'DROP TABLE plaid_accounts');
+      await dbRun(db, `CREATE TABLE plaid_accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, plaid_item_id INTEGER NOT NULL, account_id TEXT NOT NULL UNIQUE, name TEXT, mask TEXT,
+        type TEXT, subtype TEXT, payment_method_id INTEGER, current_balance REAL, available_balance REAL, credit_limit REAL,
+        balance_currency TEXT, balance_as_of TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, investment_id INTEGER,
+        FOREIGN KEY (plaid_item_id) REFERENCES plaid_items(id) ON DELETE CASCADE,
+        FOREIGN KEY (payment_method_id) REFERENCES payment_methods(id) ON DELETE SET NULL,
+        FOREIGN KEY (investment_id) REFERENCES investments(id) ON DELETE SET NULL)`);
+    } finally {
+      await dbRun(db, 'PRAGMA foreign_keys = ON');
+    }
+    await dbRun(db, "DELETE FROM schema_migrations WHERE migration_name = 'plaid_accounts_file_source_v1'");
+    await dbRun(db, "INSERT INTO plaid_items (item_id, institution_name, access_token_enc, environment) VALUES ('file-item', 'Bank', 'v1:x:y:z', 'sandbox')");
+    const item = await dbGet(db, "SELECT id FROM plaid_items WHERE item_id = 'file-item'");
+    await dbRun(db, "INSERT INTO plaid_accounts (plaid_item_id, account_id, name, mask, type, payment_method_id, current_balance) VALUES (?, 'file-acc', 'Visa', '1234', 'credit', 4, 55.5)", [item.id]);
+    const account = await dbGet(db, "SELECT id FROM plaid_accounts WHERE account_id = 'file-acc'");
+    await dbRun(db, "INSERT INTO plaid_transactions (transaction_id, plaid_account_id, amount, date, name) VALUES ('file-txn', ?, 10, '2026-11-01', 'X')", [account.id]);
+    const columns = async () => (await dbAll(db, 'PRAGMA table_info(plaid_accounts)')).map(c => c.name);
+    expect(await columns()).not.toContain('source');
+
+    await runMigrations(db);
+    await runMigrations(db);
+
+    expect(await columns()).toContain('source');
+    expect(await checkMigrationApplied(db, 'plaid_accounts_file_source_v1')).toBe(true);
+    expect(await dbGet(db, "SELECT id, plaid_item_id, mask, current_balance, source FROM plaid_accounts WHERE account_id = 'file-acc'"))
+      .toEqual({ id: account.id, plaid_item_id: item.id, mask: '1234', current_balance: 55.5, source: 'plaid' });
+    expect((await dbGet(db, "SELECT plaid_account_id FROM plaid_transactions WHERE transaction_id = 'file-txn'")).plaid_account_id).toBe(account.id);
+    expect(await dbGet(db, "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_plaid_accounts_item'")).toBeDefined();
+    expect(await dbGet(db, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'update_plaid_accounts_timestamp'")).toBeDefined();
+
+    await dbRun(db, "INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type, payment_method_id, source) VALUES (NULL, 'file:pm:4', 'RBC VISA', 'credit', 4, 'file')");
+    await expect(dbRun(db, "INSERT INTO plaid_accounts (plaid_item_id, account_id, name) VALUES (NULL, 'no-item', 'Bad')")).rejects.toThrow(/CHECK constraint failed/);
+    // Deleting the item still removes its own accounts but not a file account
+    await dbRun(db, 'DELETE FROM plaid_items WHERE id = ?', [item.id]);
+    expect((await dbAll(db, 'SELECT account_id FROM plaid_accounts')).map(r => r.account_id)).toEqual(['file:pm:4']);
+  });
+
   test('plaid_transactions_split_links_v1 replaces the expense-delete trigger so a split charge stays linked', async () => {
     const TRIGGER = 'plaid_transactions_unlink_on_expense_delete';
     const triggerSql = async () => (await dbGet(db, "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?", [TRIGGER])).sql;

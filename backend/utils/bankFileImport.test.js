@@ -65,6 +65,42 @@ describe('parseBankFile', () => {
     ]);
   });
 
+  test('reads an RBC credit card export (full card number, M/D/YYYY dates, a purchase is negative CAD$)', () => {
+    const header = 'Account Type,Account Number,Transaction Date,Cheque Number,Description 1,Description 2,CAD$,USD$';
+    const file = parseBankFile([
+      header,
+      'Visa,4512000000001234,10/6/2026,,PAYMENT - THANK YOU / PAI EMENT - MERCI,,67.4,',
+      'Visa,4512000000001234,11/17/2026,,PET FOOD STORE,Ottawa,-39.49,',
+      'Visa,4512000000001234,11/2/2026,,"BAKERY, THE",,-4.5,'
+    ].join('\r\n'), 9);
+
+    expect(file).toMatchObject({ format: 'rbc_credit_card', accountType: 'credit', dateKind: 'purchase', accountNumbers: ['4512000000001234'] });
+    expect(file.rows.map(({ key, ...row }) => row)).toEqual([
+      { date: '2026-10-06', authorizedDate: '2026-10-06', amount: -67.4, currency: 'CAD', name: 'PAYMENT - THANK YOU / PAI EMENT - MERCI', merchantName: null, pending: false },
+      { date: '2026-11-17', authorizedDate: '2026-11-17', amount: 39.49, currency: 'CAD', name: 'PET FOOD STORE Ottawa', merchantName: null, pending: false },
+      { date: '2026-11-02', authorizedDate: '2026-11-02', amount: 4.5, currency: 'CAD', name: 'BAKERY, THE', merchantName: null, pending: false }
+    ]);
+  });
+
+  test('an RBC chequing export has the same header but is refused, and a Visa row with no CAD$ amount is not a transaction', () => {
+    const header = 'Account Type,Account Number,Transaction Date,Cheque Number,Description 1,Description 2,CAD$,USD$';
+    expect(() => parseBankFile(`${header}\nChequing,12345-1234567,11/17/2026,,E-TRANSFER SENT,,-50,`, 7)).toThrow(/RBC chequing and savings files are not supported yet/);
+    expect(() => parseBankFile(`${header}\nVisa,4512000000001234,11/17/2026,,US STORE,,,-12.00`, 7)).toThrow(/Line 2 isn't a transaction \(date "2026-11-17", amount missing or not a number\).*USD\$ column/);
+  });
+
+  test.each([
+    ['day first', '17/11/2026'],
+    ['an impossible day', '2/30/2026'],
+    ['an ISO date', '2026-11-17'],
+    ['no year', '11/17']
+  ])('an RBC date that is not a real month-first date is refused, not imported with a wrong date (%s)', (_, date) => {
+    const header = 'Account Type,Account Number,Transaction Date,Cheque Number,Description 1,Description 2,CAD$,USD$';
+    const file = () => parseBankFile(`${header}\nVisa,4512000000001234,${date},,STORE,,-5.00,`, 7);
+
+    if (date === '2026-11-17') expect(file().rows[0].date).toBe('2026-11-17');
+    else expect(file).toThrow(/Line 2 isn't a transaction/);
+  });
+
   test('keys are stable across exports and when a pending charge completes, and tell identical rows apart', () => {
     const first = parseBankFile(card(
       '2026-11-04,Purchase,Pending,Corner Cafe,-4.50,CAD,,',

@@ -1,5 +1,5 @@
 /**
- * Bank file formats: a minimal CSV reader and the supported bank exports (Wealthsimple, CIBC), parsed into rows
+ * Bank file formats: a minimal CSV reader and the supported bank exports (Wealthsimple, CIBC, RBC), parsed into rows
  * shaped like Plaid transactions with a stable `file:<hash>` key. Merging them is in bankFileImport. No database access.
  */
 const crypto = require('crypto');
@@ -61,14 +61,55 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** A money column as a number; empty is NaN (not 0), so a row without an amount is rejected. */
 const amountOf = (value) => (clean(value) === '' ? NaN : Number(clean(value)));
 const MASKED_CARD_RE = /^\d{4}\*+\d{4}$/;
+const pad2 = (value) => String(value).padStart(2, '0');
+/**
+ * "11/17/2026" (month first, as RBC writes it) as 2026-11-17. Anything else, including a day-first or impossible date
+ * ("17/11/2026"), is returned as is so the row is refused instead of imported with a wrong date.
+ */
+const slashDate = (value) => {
+  const text = clean(value);
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  if (!match) return text;
+  const [month, day, year] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const real = new Date(Date.UTC(year, month - 1, day));
+  const valid = real.getUTCFullYear() === year && real.getUTCMonth() === month - 1 && real.getUTCDate() === day;
+  return valid ? `${year}-${pad2(month)}-${pad2(day)}` : text;
+};
 
 /**
  * Supported exports. `accountType` is the Plaid account type the file must be imported into; `dateKind` says
  * whether the file's date is the purchase date or the posting date. Amounts are converted to Plaid's sign:
  * positive = money out of the account (a purchase), negative = money in.
- * Formats with `columns` have a header row; `headerless` ones are recognised by their first row.
+ * Formats with `columns` have a header row; `headerless` ones are recognised by their first row. A format whose
+ * header is shared with other account types (RBC) also has `accepts`, which looks at the first record.
  */
 const FORMATS = [
+  {
+    // Account Type, Account Number (in full), Transaction Date (M/D/YYYY), Cheque Number, Description 1, Description 2,
+    // CAD$ (negative = purchase), USD$. Posted transactions only; RBC's date is the transaction date.
+    id: 'rbc_credit_card',
+    label: 'RBC credit card',
+    accountType: 'credit',
+    dateKind: 'purchase',
+    columns: ['account type', 'account number', 'transaction date', 'description 1', 'description 2', 'cad$'],
+    accepts: (record) => /visa|master ?card|credit/i.test(clean(record['account type'])),
+    unsupported: 'RBC chequing and savings files are not supported yet: only RBC Visa and Mastercard.',
+    amountNote: 'If this is a foreign-currency charge (only the USD$ column filled), delete that line from the file, add it by hand, and import again.',
+    toRow: (r) => {
+      const description1 = clean(r['description 1']);
+      const description2 = clean(r['description 2']);
+      return {
+        date: slashDate(r['transaction date']),
+        amount: -amountOf(r['cad$']),
+        currency: 'CAD',
+        name: [description1, description2].filter(Boolean).join(' '),
+        merchantName: null,
+        pending: false,
+        accountNumber: clean(r['account number']),
+        identity: [description1, description2, r['cheque number']]
+      };
+    }
+  },
   {
     id: 'wealthsimple_credit_card',
     label: 'Wealthsimple credit card',
@@ -154,10 +195,13 @@ function parseBankFile(text, accountId) {
   if (typeof text !== 'string' || text.trim() === '') throw fail('The file is empty.');
   const lines = parseCsv(text);
   const header = (lines[0] || []).map(name => clean(name).toLowerCase());
-  let format = FORMATS.find(f => f.columns && f.columns.every(name => header.includes(name)));
+  const byHeader = FORMATS.filter(f => f.columns && f.columns.every(name => header.includes(name)));
+  let format;
   let records;
-  if (format) {
+  if (byHeader.length > 0) {
     records = lines.slice(1).map(values => Object.fromEntries(header.map((name, i) => [name, values[i] ?? ''])));
+    format = byHeader.find(f => !f.accepts || records.length === 0 || f.accepts(records[0]));
+    if (!format) throw fail(byHeader[0].unsupported || `Unrecognised file. Supported: ${SUPPORTED_TEXT} CSV exports.`);
   } else {
     format = FORMATS.find(f => f.headerless && lines.length > 0 && f.detect(lines[0]));
     records = lines;
@@ -176,7 +220,7 @@ function parseBankFile(text, accountId) {
   records.forEach((record, index) => {
     const row = format.toRow(record);
     if (!DATE_RE.test(row.date) || !Number.isFinite(row.amount)) {
-      throw fail(`Line ${index + (format.headerless ? 1 : 2)} isn't a transaction (date "${row.date}").`);
+      throw fail(`Line ${index + (format.headerless ? 1 : 2)} isn't a transaction (date "${row.date}", amount ${Number.isFinite(row.amount) ? 'ok' : 'missing or not a number'}).${format.amountNote ? ` ${format.amountNote}` : ''}`);
     }
     if (row.accountNumber) accountNumbers.add(row.accountNumber);
     row.amount = Math.round(row.amount * 100) / 100;

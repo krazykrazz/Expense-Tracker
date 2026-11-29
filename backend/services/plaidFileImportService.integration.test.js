@@ -20,6 +20,7 @@ jest.mock('../config/plaid', () => ({
 const { getDatabase } = require('../database/db');
 const activityLogService = require('./activityLogService');
 const plaidFileImportService = require('./plaidFileImportService');
+const plaidFileImportRepository = require('../repositories/plaidFileImportRepository');
 const plaidInboxService = require('./plaidInboxService');
 const plaidReviewService = require('./plaidReviewService');
 
@@ -162,5 +163,97 @@ describe('plaidFileImportService', () => {
     await run("UPDATE plaid_items SET environment = 'production'");
     await expect(plaidFileImportService.importFile(cardAccountId, { csv: cardCsv('2026-11-04,Purchase,Completed,X,-1.00,CAD,,') }))
       .rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  describe('a payment method with no Plaid connection (RBC, spec 2.9)', () => {
+    const RBC_HEADER = 'Account Type,Account Number,Transaction Date,Cheque Number,Description 1,Description 2,CAD$,USD$';
+    const rbcCsv = (...lines) => [RBC_HEADER, ...lines].join('\n');
+    const FIRST_FILE = rbcCsv(
+      'Visa,4512000000001234,10/6/2026,,PAYMENT - THANK YOU,,67.4,',
+      'Visa,4512000000001234,11/17/2026,,PET FOOD STORE,Ottawa,-39.49,',
+      'Visa,4512000000001234,11/20/2026,,BAKERY,,-4.5,'
+    );
+    let rbcId;
+
+    beforeAll(async () => {
+      rbcId = await run("INSERT INTO payment_methods (type, display_name, full_name, is_active) VALUES ('credit_card', 'RBC VISA', 'RBC VISA', 1)");
+    });
+
+    beforeEach(() => run('DELETE FROM plaid_accounts WHERE source = ?', ['file']));
+
+    test('a preview writes nothing, not even the stand-in account', async () => {
+      const preview = await plaidFileImportService.importFileForPaymentMethod(rbcId, { csv: FIRST_FILE, fromDate: '2026-10-01', dryRun: true });
+
+      expect(preview).toMatchObject({ format: 'rbc_credit_card', accountName: 'RBC VISA', fromDate: '2026-10-01', total: 3, added: 3, dryRun: true });
+      expect(await all("SELECT id FROM plaid_accounts WHERE source = 'file'")).toEqual([]);
+      expect(await fileRows()).toEqual([]);
+      expect(activityLogService.logEvent).not.toHaveBeenCalled();
+    });
+
+    test('the first import creates the stand-in account and stages the rows in the Inbox; importing again changes nothing', async () => {
+      const imported = await plaidFileImportService.importFileForPaymentMethod(rbcId, { csv: FIRST_FILE, fromDate: '2026-10-01' });
+      const again = await plaidFileImportService.importFileForPaymentMethod(rbcId, { csv: FIRST_FILE, fromDate: '2026-10-01' });
+
+      expect(imported).toMatchObject({ added: 3, updated: 0 });
+      expect(again).toMatchObject({ added: 0, updated: 0, unchanged: 3 });
+      expect(await all("SELECT plaid_item_id AS itemId, account_id AS accountId, name, mask, type, payment_method_id AS paymentMethodId FROM plaid_accounts WHERE source = 'file'"))
+        .toEqual([{ itemId: null, accountId: `file:pm:${rbcId}`, name: 'RBC VISA', mask: '1234', type: 'credit', paymentMethodId: rbcId }]);
+      const { transactions } = await plaidInboxService.listInbox('new');
+      expect(transactions.map(t => [t.place, t.amount, t.source, t.paymentMethodId])).toEqual([
+        ['BAKERY', 4.5, 'file', rbcId],
+        ['PET FOOD STORE Ottawa', 39.49, 'file', rbcId],
+        ['PAYMENT - THANK YOU', -67.4, 'file', rbcId]
+      ]);
+      expect(activityLogService.logEvent).toHaveBeenCalledTimes(1);
+      expect(activityLogService.logEvent).toHaveBeenCalledWith(
+        'plaid_file_imported', 'plaid_transaction', null,
+        'Imported RBC credit card file into RBC VISA: 3 new, 0 updated',
+        expect.objectContaining({ institutionName: null, accountName: 'RBC VISA', added: 3 })
+      );
+    });
+
+    test('a later file for another card is refused once the first one named the card', async () => {
+      await plaidFileImportService.importFileForPaymentMethod(rbcId, { csv: FIRST_FILE, fromDate: '2026-10-01' });
+
+      await expect(plaidFileImportService.importFileForPaymentMethod(rbcId, {
+        csv: rbcCsv('Visa,4512000000009999,11/20/2026,,BAKERY,,-4.5,'), fromDate: '2026-10-01'
+      })).rejects.toMatchObject({ statusCode: 400, message: 'This file is for ••9999, not RBC VISA ••1234.' });
+    });
+
+    test.each([
+      ['a payment method that imports from a connected bank', () => CREDIT_CARD, 409, /imports from a connected bank/],
+      ['cash', () => 1, 400, /a bank file can't be imported into it/],
+      ['a payment method that does not exist', () => 99999, 404, /not found or inactive/]
+    ])('refuses %s', async (_, paymentMethodId, statusCode, message) => {
+      await expect(plaidFileImportService.importFileForPaymentMethod(paymentMethodId(), { csv: FIRST_FILE })).rejects
+        .toMatchObject({ statusCode, message: expect.stringMatching(message) });
+    });
+
+    test('refuses a file of another account type', async () => {
+      const chequing = [CHEQUING_HEADER, '2026-11-04,09:10:39,12345678,Chequing,Withdrawal,E Transfer,Completed,X,,-1.00,CAD,'].join('\n');
+
+      await expect(plaidFileImportService.importFileForPaymentMethod(rbcId, { csv: chequing })).rejects
+        .toMatchObject({ statusCode: 400, message: 'This is a Wealthsimple chequing file, but RBC VISA is a credit card account.' });
+    });
+
+    test('lists the stand-in accounts with their rows, and the Inbox does not need them to be Plaid accounts', async () => {
+      await plaidFileImportService.importFileForPaymentMethod(rbcId, { csv: FIRST_FILE, fromDate: '2026-10-01' });
+
+      expect(await plaidFileImportService.listFileAccounts()).toEqual([
+        expect.objectContaining({ name: 'RBC VISA', mask: '1234', paymentMethodId: rbcId, rowCount: 3 })
+      ]);
+    });
+
+    test('when the bank is later connected through Plaid, its rows move to the Plaid account', async () => {
+      await plaidFileImportService.importFileForPaymentMethod(rbcId, { csv: FIRST_FILE, fromDate: '2026-10-01' });
+      const plaidAccountId = await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, mask, type) VALUES ((SELECT id FROM plaid_items LIMIT 1), 'acc-rbc', 'Visa', '1234', 'credit')");
+
+      const moved = await plaidFileImportRepository.adoptFileAccount(rbcId, plaidAccountId);
+
+      expect(moved).toBe(3);
+      expect(await all("SELECT id FROM plaid_accounts WHERE source = 'file'")).toEqual([]);
+      expect(await all('SELECT COUNT(*) AS n FROM plaid_transactions WHERE plaid_account_id = ?', [plaidAccountId])).toEqual([{ n: 3 }]);
+      expect(await plaidFileImportRepository.adoptFileAccount(rbcId, plaidAccountId)).toBe(0);
+    });
   });
 });

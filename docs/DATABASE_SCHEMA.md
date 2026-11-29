@@ -453,14 +453,15 @@ One row per bank login connected through Plaid.
 
 ### plaid_accounts
 
-Bank accounts under an item, the payment method their transactions are imported as, or (investment accounts) the investment whose balance they show.
+Bank accounts under an item, the payment method their transactions are imported as, or (investment accounts) the investment whose balance they show. A payment method imported from bank files only (a bank Plaid can't connect, spec 2.9) has a stand-in account with `source = 'file'` and no item.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | id | INTEGER PRIMARY KEY | Unique identifier |
-| plaid_item_id | INTEGER NOT NULL | Foreign key to plaid_items (ON DELETE CASCADE) |
-| account_id | TEXT NOT NULL UNIQUE | Plaid account id |
-| name, mask, type, subtype | TEXT | Account details from Plaid |
+| plaid_item_id | INTEGER | Foreign key to plaid_items (ON DELETE CASCADE). NULL only for `source = 'file'` (CHECK); nullable since migration `plaid_accounts_file_source_v1` |
+| account_id | TEXT NOT NULL UNIQUE | Plaid account id; `file:pm:<payment method id>` for a file account |
+| name, mask, type, subtype | TEXT | Account details from Plaid. A file account takes the payment method's name, the last four digits of the card number in its first file as `mask`, and `type` `credit` |
+| source | TEXT NOT NULL | `plaid` (default) or `file`. A file account is created by the first file import into a payment method no Plaid account imports into, and its rows move to the Plaid account (and it is deleted) when a Plaid account is mapped to that payment method |
 | payment_method_id | INTEGER | Payment method for imported expenses; NULL = don't import (ON DELETE SET NULL) |
 | investment_id | INTEGER | Investment an `investment` account is linked to, so its balance shows next to it; NULL = not linked (ON DELETE SET NULL). Added by migration `plaid_accounts_investment_v1`. An account has at most one of `payment_method_id` and `investment_id` (the service clears the other when one is set); several accounts can share one investment |
 | current_balance, available_balance, credit_limit | REAL | Balances as received on the last sync (NULL until then or when the bank doesn't send them). For a credit card, `current_balance` is what's owed; `credit_limit − available_balance` also counts pending charges |
@@ -739,7 +740,7 @@ Migration tracking for database schema changes.
 | migration_name | TEXT NOT NULL UNIQUE | Name of the migration |
 | applied_at | TEXT DEFAULT CURRENT_TIMESTAMP | When the migration was applied |
 
-Current entries written by `runMigrations()`: `consolidated_schema_v1`, `auth_infrastructure_v1`, `dismissed_anomalies_nullable_expense_id_v1`, `performance_compound_indexes_v1`, `analytics_hub_revamp_v1`, `fixed_expenses_payment_method_id_backfill_v1`, `plaid_transactions_pending_v1`, `plaid_account_balances_v1`, `plaid_item_freshness_v1`, `plaid_transactions_pfc_v1`, `plaid_capture_v1`, `plaid_accounts_investment_v1`, `plaid_transactions_split_links_v1`, `plaid_fixed_expense_links_loan_payment_v1`. See [Database Migrations](DATABASE_MIGRATIONS.md).
+Current entries written by `runMigrations()`: `consolidated_schema_v1`, `auth_infrastructure_v1`, `dismissed_anomalies_nullable_expense_id_v1`, `performance_compound_indexes_v1`, `analytics_hub_revamp_v1`, `fixed_expenses_payment_method_id_backfill_v1`, `plaid_transactions_pending_v1`, `plaid_account_balances_v1`, `plaid_item_freshness_v1`, `plaid_transactions_pfc_v1`, `plaid_capture_v1`, `plaid_accounts_investment_v1`, `plaid_transactions_split_links_v1`, `plaid_fixed_expense_links_loan_payment_v1`, `investment_values_source_v1`, `plaid_accounts_file_source_v1`. See [Database Migrations](DATABASE_MIGRATIONS.md).
 
 ## Relationships
 

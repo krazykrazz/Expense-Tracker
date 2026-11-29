@@ -31,7 +31,7 @@ Rate-limited requests get `429` with `{ "error": "Too many requests, please try 
 
 ### Errors
 
-Errors are JSON: `{ "error": "<message>" }`. Most controllers map validation errors to `400`, missing resources to `404`, conflicts to `409`, and unexpected errors to `500`.
+Errors are JSON: `{ "error": "<message>" }`. Most controllers map validation errors to `400`, missing resources to `404`, conflicts to `409`, and unexpected errors to `500`. Endpoints served by the central error handler (Plaid, budget plan, notifications and any controller migrated to `asyncHandler`) never echo an internal exception text for a `5xx`: the body is `{ "error": "Internal server error" }` and the details are in the server log. The exception is a `5xx` the service raised on purpose for the user to act on (for example Plaid's "log in again" `502`), which keeps its message. `4xx` messages are always specific.
 
 ### File Uploads
 

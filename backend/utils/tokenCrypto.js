@@ -56,7 +56,7 @@ function decrypt(payload, key) {
   } catch {
     throw Object.assign(
       new Error('Stored bank secret could not be decrypted (the Plaid encryption key changed). Reconnect the bank.'),
-      { statusCode: 500 }
+      { statusCode: 500, expose: true }
     );
   }
 }

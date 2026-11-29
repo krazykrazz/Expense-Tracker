@@ -2620,6 +2620,12 @@ Many controllers return `res.status(500).json({ error: error.message })` — e.g
 
 ### Acceptance Criteria
 
+> **Status (2026-11-29): built, ahead of R9's migrations** (owner chose R10 first, so migrated controllers don't start leaking `err.message`: the central handler returned it for every status). As built, where it differs from the criteria below:
+> - **Opt-in for deliberate 5xx messages:** criterion 1 is "5xx is generic unless the error is marked `expose: true`" (`fail()` in `utils/httpError` sets it; `tokenCrypto`'s decrypt error and `expenseService`'s "Failed to create future expenses" set it by hand). A blanket rule would have hidden Plaid's "log in again" 502 and the missing-encryption-key 500, both of which the UI shows and which are actionable. `Admin user not found` (authService) stays generic.
+> - **Logging (criterion 3):** the stack is now always logged (it was development only), with the status code; the client still only gets `stack` and `details` in development.
+> - **Criterion 4 checked:** the only controllers that use the central handler are Plaid, budget plan and notifications; every deliberate 5xx on those paths goes through `fail()` or is marked. The frontend only branches on 401 (and `fetchWithRetry` retries GETs on 5xx); no component depends on a 5xx body.
+> - **Still open (R9):** 51 controller sites return `error.message` on a 500 themselves (37 return a generic string, 49 other shapes); they stop leaking as each controller is migrated.
+
 1. WHEN the resolved status code is >= 500 AND `NODE_ENV` is not `development`,
    THE error response body SHALL be a generic message (`'Internal server error'`).
 2. WHEN the resolved status code is 4xx, THE response SHALL still return the specific
@@ -3136,8 +3142,8 @@ These read ground truth that the source tree cannot provide. Replace `expense-tr
 | R4 | Shared accessible `<Modal>` shell | ✅ Done | #382 | Behaviour split into `useModalBehavior` per the design notes. **Found that React runs child effects before parent effects, so push order made the OUTER nested modal look topmost** — topmost is now decided by DOM containment. 27 tests; all 9 UxConsistency guardrails still pass |
 | R5 | Migrate 25 modals to the shell | ☐ Not started | | 7 batches (5a–5g); clears ~198 a11y warnings |
 | R8 | Bound analytics queries | ☐ Not started | | Characterization tests required first. **Severity no longer conditional on R29** — measured at only +18.5 MB per unbounded load, so this is a latency problem (291 ms each), not a memory one |
-| R9 | Adopt `asyncHandler` in controllers | ☐ Not started | | 24 PRs, smallest controller first |
-| R10 | Stop leaking `error.message` | ☐ Not started | | Land after R9 starts |
+| R9 | Adopt `asyncHandler` in controllers | ◐ Started | | 24 PRs, smallest controller first. Premise corrected 2026-11-29: 3 controllers already use it (Plaid, budget plan, notifications), typed errors = `fail()` in `utils/httpError` (no new classes), and `categoryController`'s catch is unreachable, so `peopleController` is the first real migration |
+| R10 | Stop leaking `error.message` | ✅ Built (2026-11-29) | | Landed before R9's migrations; see R10's status note (opt-in `expose` for deliberate 5xx) |
 | R11 | Consolidate transaction helpers | ☐ Not started | | Recommend keeping `withTransaction` |
 | R12 | Fix error masking in `createExpense` | ☐ Not started | | |
 | R13 | Standardize activity-log fire-and-forget | ☐ Not started | | Do after R9 for controller sites |

@@ -1,317 +1,256 @@
-const peopleController = require('./peopleController');
-const peopleService = require('../services/peopleService');
+/**
+ * peopleController through its routes and the central error handler (the controller uses asyncHandler and throws
+ * typed errors, R9): the service is mocked, the HTTP status and body are what the client sees.
+ */
+const request = require('supertest');
+const express = require('express');
 
-// Mock the people service
 jest.mock('../services/peopleService');
+jest.mock('../config/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
 
-describe('PeopleController - Unit Tests', () => {
-  let req, res;
+const peopleService = require('../services/peopleService');
+const peopleRoutes = require('../routes/peopleRoutes');
+const { errorHandler } = require('../middleware/errorHandler');
+const { fail } = require('../utils/httpError');
 
+const app = express();
+app.use(express.json());
+app.use('/api/people', peopleRoutes);
+app.use(errorHandler);
+
+const GENERIC = { error: 'Internal server error' };
+
+describe('PeopleController', () => {
   beforeEach(() => {
-    // Reset mocks before each test
     jest.clearAllMocks();
-
-    // Setup mock request and response objects
-    req = {
-      query: {},
-      params: {},
-      body: {},
-      headers: {}
-    };
-
-    res = {
-      status: jest.fn().mockReturnThis(),
-      json: jest.fn().mockReturnThis()
-    };
   });
 
-  describe('GET /api/people - getAllPeople', () => {
+  describe('GET /api/people', () => {
     test('should return all people successfully', async () => {
       const mockPeople = [
         { id: 1, name: 'John Doe', dateOfBirth: '1990-01-15', createdAt: '2025-01-01', updatedAt: '2025-01-01' },
         { id: 2, name: 'Jane Smith', dateOfBirth: null, createdAt: '2025-01-01', updatedAt: '2025-01-01' }
       ];
-
       peopleService.getAllPeople.mockResolvedValue(mockPeople);
 
-      await peopleController.getAllPeople(req, res);
+      const res = await request(app).get('/api/people');
 
       expect(peopleService.getAllPeople).toHaveBeenCalled();
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith(mockPeople);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(mockPeople);
     });
 
     test('should return empty array when no people exist', async () => {
       peopleService.getAllPeople.mockResolvedValue([]);
 
-      await peopleController.getAllPeople(req, res);
+      const res = await request(app).get('/api/people');
 
-      expect(peopleService.getAllPeople).toHaveBeenCalled();
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith([]);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([]);
     });
 
-    test('should return 500 when service throws error', async () => {
-      const error = new Error('Database connection failed');
-      peopleService.getAllPeople.mockRejectedValue(error);
+    test('an unexpected service error is a 500 that does not echo the internal message', async () => {
+      peopleService.getAllPeople.mockRejectedValue(new Error('Database connection failed'));
 
-      await peopleController.getAllPeople(req, res);
+      const res = await request(app).get('/api/people');
 
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Database connection failed' });
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual(GENERIC);
     });
   });
 
-  describe('POST /api/people - createPerson', () => {
+  describe('POST /api/people', () => {
     test('should create person with name and date of birth', async () => {
-      const mockPerson = { 
-        id: 1, 
-        name: 'John Doe', 
-        dateOfBirth: '1990-01-15', 
-        createdAt: '2025-01-01', 
-        updatedAt: '2025-01-01' 
-      };
-
-      req.body = { name: 'John Doe', dateOfBirth: '1990-01-15' };
+      const mockPerson = { id: 1, name: 'John Doe', dateOfBirth: '1990-01-15', createdAt: '2025-01-01', updatedAt: '2025-01-01' };
       peopleService.createPerson.mockResolvedValue(mockPerson);
 
-      await peopleController.createPerson(req, res);
+      const res = await request(app).post('/api/people').send({ name: 'John Doe', dateOfBirth: '1990-01-15' });
 
       expect(peopleService.createPerson).toHaveBeenCalledWith('John Doe', '1990-01-15', null);
-      expect(res.status).toHaveBeenCalledWith(201);
-      expect(res.json).toHaveBeenCalledWith(mockPerson);
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual(mockPerson);
     });
 
     test('should create person with name only (no date of birth)', async () => {
-      const mockPerson = { 
-        id: 2, 
-        name: 'Jane Smith', 
-        dateOfBirth: null, 
-        createdAt: '2025-01-01', 
-        updatedAt: '2025-01-01' 
-      };
-
-      req.body = { name: 'Jane Smith' };
+      const mockPerson = { id: 2, name: 'Jane Smith', dateOfBirth: null, createdAt: '2025-01-01', updatedAt: '2025-01-01' };
       peopleService.createPerson.mockResolvedValue(mockPerson);
 
-      await peopleController.createPerson(req, res);
+      const res = await request(app).post('/api/people').send({ name: 'Jane Smith' });
 
       expect(peopleService.createPerson).toHaveBeenCalledWith('Jane Smith', null, null);
-      expect(res.status).toHaveBeenCalledWith(201);
-      expect(res.json).toHaveBeenCalledWith(mockPerson);
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual(mockPerson);
     });
 
     test('should create person with empty date of birth', async () => {
-      const mockPerson = { 
-        id: 3, 
-        name: 'Bob Johnson', 
-        dateOfBirth: null, 
-        createdAt: '2025-01-01', 
-        updatedAt: '2025-01-01' 
-      };
-
-      req.body = { name: 'Bob Johnson', dateOfBirth: '' };
+      const mockPerson = { id: 3, name: 'Bob Johnson', dateOfBirth: null, createdAt: '2025-01-01', updatedAt: '2025-01-01' };
       peopleService.createPerson.mockResolvedValue(mockPerson);
 
-      await peopleController.createPerson(req, res);
+      const res = await request(app).post('/api/people').send({ name: 'Bob Johnson', dateOfBirth: '' });
 
       expect(peopleService.createPerson).toHaveBeenCalledWith('Bob Johnson', null, null);
-      expect(res.status).toHaveBeenCalledWith(201);
-      expect(res.json).toHaveBeenCalledWith(mockPerson);
+      expect(res.status).toBe(201);
     });
 
-    test('should return 400 when name is missing', async () => {
-      req.body = { dateOfBirth: '1990-01-15' };
+    test('passes the originating tab to the service', async () => {
+      peopleService.createPerson.mockResolvedValue({ id: 4, name: 'Tab Person' });
 
-      await peopleController.createPerson(req, res);
+      await request(app).post('/api/people').set('X-Tab-ID', 'tab-7').send({ name: 'Tab Person' });
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Name is required and cannot be empty' });
+      expect(peopleService.createPerson).toHaveBeenCalledWith('Tab Person', null, 'tab-7');
     });
 
-    test('should return 400 when name is empty string', async () => {
-      req.body = { name: '', dateOfBirth: '1990-01-15' };
+    test.each([
+      ['name is missing', { dateOfBirth: '1990-01-15' }, 'Name is required and cannot be empty'],
+      ['name is an empty string', { name: '', dateOfBirth: '1990-01-15' }, 'Name is required and cannot be empty'],
+      ['name is only whitespace', { name: '   ', dateOfBirth: '1990-01-15' }, 'Name is required and cannot be empty'],
+      ['the date format is wrong', { name: 'John Doe', dateOfBirth: '01/15/1990' }, 'Date of birth must be in YYYY-MM-DD format'],
+      ['the date is not a real date', { name: 'John Doe', dateOfBirth: '1990-13-45' }, 'Invalid date of birth']
+    ])('should return 400 when %s', async (_, body, message) => {
+      const res = await request(app).post('/api/people').send(body);
 
-      await peopleController.createPerson(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Name is required and cannot be empty' });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: message });
+      expect(peopleService.createPerson).not.toHaveBeenCalled();
     });
 
-    test('should return 400 when name is only whitespace', async () => {
-      req.body = { name: '   ', dateOfBirth: '1990-01-15' };
+    test('a typed validation error from the service is a 400 with its message', async () => {
+      peopleService.createPerson.mockRejectedValue(fail('Name must not exceed 100 characters', 400));
 
-      await peopleController.createPerson(req, res);
+      const res = await request(app).post('/api/people').send({ name: 'John Doe' });
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Name is required and cannot be empty' });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'Name must not exceed 100 characters' });
     });
 
-    test('should return 400 for invalid date format', async () => {
-      req.body = { name: 'John Doe', dateOfBirth: '01/15/1990' };
+    test('a duplicate name (the service maps the UNIQUE error) is a 409 with a readable message', async () => {
+      peopleService.createPerson.mockRejectedValue(fail('A person named "John Doe" already exists', 409));
 
-      await peopleController.createPerson(req, res);
+      const res = await request(app).post('/api/people').send({ name: 'John Doe' });
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Date of birth must be in YYYY-MM-DD format' });
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: 'A person named "John Doe" already exists' });
     });
 
-    test('should return 400 for invalid date', async () => {
-      req.body = { name: 'John Doe', dateOfBirth: '1990-13-45' };
+    test('an unexpected error is a 500, no longer reported as a 400 with the internal message', async () => {
+      peopleService.createPerson.mockRejectedValue(new Error('SQLITE_ERROR: disk I/O error'));
 
-      await peopleController.createPerson(req, res);
+      const res = await request(app).post('/api/people').send({ name: 'John Doe' });
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Invalid date of birth' });
-    });
-
-    test('should return 400 when service throws validation error', async () => {
-      req.body = { name: 'John Doe', dateOfBirth: '1990-01-15' };
-      peopleService.createPerson.mockRejectedValue(new Error('Name already exists'));
-
-      await peopleController.createPerson(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Name already exists' });
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual(GENERIC);
     });
   });
 
-  describe('PUT /api/people/:id - updatePerson', () => {
+  describe('PUT /api/people/:id', () => {
     test('should update person successfully', async () => {
-      const mockPerson = { 
-        id: 1, 
-        name: 'John Updated', 
-        dateOfBirth: '1990-01-15', 
-        createdAt: '2025-01-01', 
-        updatedAt: '2025-01-02' 
-      };
-
-      req.params = { id: '1' };
-      req.body = { name: 'John Updated', dateOfBirth: '1990-01-15' };
+      const mockPerson = { id: 1, name: 'John Updated', dateOfBirth: '1990-01-15', createdAt: '2025-01-01', updatedAt: '2025-01-02' };
       peopleService.updatePerson.mockResolvedValue(mockPerson);
 
-      await peopleController.updatePerson(req, res);
+      const res = await request(app).put('/api/people/1').send({ name: 'John Updated', dateOfBirth: '1990-01-15' });
 
       expect(peopleService.updatePerson).toHaveBeenCalledWith(1, 'John Updated', '1990-01-15', null);
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith(mockPerson);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(mockPerson);
     });
 
     test('should update person with null date of birth', async () => {
-      const mockPerson = { 
-        id: 1, 
-        name: 'John Updated', 
-        dateOfBirth: null, 
-        createdAt: '2025-01-01', 
-        updatedAt: '2025-01-02' 
-      };
+      peopleService.updatePerson.mockResolvedValue({ id: 1, name: 'John Updated', dateOfBirth: null });
 
-      req.params = { id: '1' };
-      req.body = { name: 'John Updated', dateOfBirth: '' };
-      peopleService.updatePerson.mockResolvedValue(mockPerson);
-
-      await peopleController.updatePerson(req, res);
+      const res = await request(app).put('/api/people/1').send({ name: 'John Updated', dateOfBirth: '' });
 
       expect(peopleService.updatePerson).toHaveBeenCalledWith(1, 'John Updated', null, null);
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith(mockPerson);
+      expect(res.status).toBe(200);
     });
 
-    test('should return 400 for invalid person ID', async () => {
-      req.params = { id: 'invalid' };
-      req.body = { name: 'John Updated' };
+    test.each([
+      ['the person id is not a number', '/api/people/invalid', { name: 'John Updated' }, 'Invalid person ID'],
+      ['name is missing', '/api/people/1', { dateOfBirth: '1990-01-15' }, 'Name is required and cannot be empty'],
+      ['the date format is wrong', '/api/people/1', { name: 'John Updated', dateOfBirth: '01/15/1990' }, 'Date of birth must be in YYYY-MM-DD format']
+    ])('should return 400 when %s', async (_, url, body, message) => {
+      const res = await request(app).put(url).send(body);
 
-      await peopleController.updatePerson(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Invalid person ID' });
-    });
-
-    test('should return 400 when name is missing', async () => {
-      req.params = { id: '1' };
-      req.body = { dateOfBirth: '1990-01-15' };
-
-      await peopleController.updatePerson(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Name is required and cannot be empty' });
-    });
-
-    test('should return 400 for invalid date format', async () => {
-      req.params = { id: '1' };
-      req.body = { name: 'John Updated', dateOfBirth: '01/15/1990' };
-
-      await peopleController.updatePerson(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Date of birth must be in YYYY-MM-DD format' });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: message });
+      expect(peopleService.updatePerson).not.toHaveBeenCalled();
     });
 
     test('should return 404 when person not found', async () => {
-      req.params = { id: '999' };
-      req.body = { name: 'John Updated' };
       peopleService.updatePerson.mockResolvedValue(null);
 
-      await peopleController.updatePerson(req, res);
+      const res = await request(app).put('/api/people/999').send({ name: 'John Updated' });
 
-      expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Person not found' });
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'Person not found' });
     });
 
-    test('should return 400 when service throws validation error', async () => {
-      req.params = { id: '1' };
-      req.body = { name: 'John Updated' };
-      peopleService.updatePerson.mockRejectedValue(new Error('Name already exists'));
+    test('renaming to a name that exists is a 409', async () => {
+      peopleService.updatePerson.mockRejectedValue(fail('A person named "Jane" already exists', 409));
 
-      await peopleController.updatePerson(req, res);
+      const res = await request(app).put('/api/people/1').send({ name: 'Jane' });
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Name already exists' });
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: 'A person named "Jane" already exists' });
+    });
+
+    test('an unexpected error is a 500 with a generic message', async () => {
+      peopleService.updatePerson.mockRejectedValue(new Error('SQLITE_ERROR: disk I/O error'));
+
+      const res = await request(app).put('/api/people/1').send({ name: 'John Updated' });
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual(GENERIC);
     });
   });
 
-  describe('DELETE /api/people/:id - deletePerson', () => {
+  describe('DELETE /api/people/:id', () => {
     test('should delete person successfully', async () => {
-      req.params = { id: '1' };
-      peopleService.deletePerson.mockResolvedValue(true);
+      peopleService.deletePerson.mockResolvedValue({ success: true, message: 'Person deleted successfully.' });
 
-      await peopleController.deletePerson(req, res);
+      const res = await request(app).delete('/api/people/1');
 
       expect(peopleService.deletePerson).toHaveBeenCalledWith(1, null);
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({ 
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
         message: 'Person deleted successfully',
         warning: 'All associated medical expense assignments have been removed'
       });
     });
 
     test('should return 400 for invalid person ID', async () => {
-      req.params = { id: 'invalid' };
+      const res = await request(app).delete('/api/people/invalid');
 
-      await peopleController.deletePerson(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Invalid person ID' });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'Invalid person ID' });
     });
 
-    test('should return 404 when person not found', async () => {
-      req.params = { id: '999' };
-      peopleService.deletePerson.mockResolvedValue(false);
+    // The service answers { success: false } (an object, always truthy) rather than null, so the old
+    // `if (!deleted)` never fired and deleting a person that doesn't exist reported success
+    test('should return 404 when the person does not exist', async () => {
+      peopleService.deletePerson.mockResolvedValue({ success: false, message: 'Person not found' });
 
-      await peopleController.deletePerson(req, res);
+      const res = await request(app).delete('/api/people/999');
 
-      expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Person not found' });
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'Person not found' });
     });
 
-    test('should return 500 when service throws error', async () => {
-      req.params = { id: '1' };
+    test('a delete the repository reports as failed is a 500, not a success', async () => {
+      peopleService.deletePerson.mockResolvedValue({ success: false, message: 'Failed to delete person' });
+
+      const res = await request(app).delete('/api/people/1');
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual(GENERIC);
+    });
+
+    test('an unexpected service error is a 500 with a generic message', async () => {
       peopleService.deletePerson.mockRejectedValue(new Error('Database error'));
 
-      await peopleController.deletePerson(req, res);
+      const res = await request(app).delete('/api/people/1');
 
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Database error' });
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual(GENERIC);
     });
   });
 });

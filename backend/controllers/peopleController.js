@@ -1,141 +1,106 @@
 const peopleService = require('../services/peopleService');
-const logger = require('../config/logger');
+const { asyncHandler } = require('../middleware/errorHandler');
+const { fail } = require('../utils/httpError');
+
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Validate a person's body (name required, optional YYYY-MM-DD date of birth) and normalise it.
+ * @throws {Error} 400 with the message the client shows
+ */
+function parsePersonBody(body) {
+  const { name, dateOfBirth } = body;
+
+  if (!name || name.trim() === '') {
+    throw fail('Name is required and cannot be empty', 400);
+  }
+
+  if (dateOfBirth && dateOfBirth.trim() !== '') {
+    if (!DATE_REGEX.test(dateOfBirth)) {
+      throw fail('Date of birth must be in YYYY-MM-DD format', 400);
+    }
+    if (isNaN(new Date(dateOfBirth).getTime())) {
+      throw fail('Invalid date of birth', 400);
+    }
+  }
+
+  return {
+    name: name.trim(),
+    dateOfBirth: dateOfBirth && dateOfBirth.trim() !== '' ? dateOfBirth.trim() : null
+  };
+}
+
+/**
+ * The route's :id as a number.
+ * @throws {Error} 400 when it isn't one
+ */
+function personIdOf(req) {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) {
+    throw fail('Invalid person ID', 400);
+  }
+  return id;
+}
+
+const tabIdOf = (req) => req.headers['x-tab-id'] ?? null;
 
 /**
  * Get all people
  * GET /api/people
  */
-async function getAllPeople(req, res) {
-  try {
-    const people = await peopleService.getAllPeople();
-    res.status(200).json(people);
-  } catch (error) {
-    logger.error('Error fetching people:', error);
-    res.status(500).json({ error: error.message });
-  }
-}
+const getAllPeople = asyncHandler(async (req, res) => {
+  const people = await peopleService.getAllPeople();
+  res.status(200).json(people);
+});
 
 /**
  * Create a new person
  * POST /api/people
+ * 409 when a person with that name exists (the service maps SQLite's UNIQUE error)
  */
-async function createPerson(req, res) {
-  try {
-    const { name, dateOfBirth } = req.body;
-    
-    // Validate required fields
-    if (!name || name.trim() === '') {
-      return res.status(400).json({ error: 'Name is required and cannot be empty' });
-    }
-    
-    // Validate date of birth format if provided
-    if (dateOfBirth && dateOfBirth.trim() !== '') {
-      const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-      if (!dateRegex.test(dateOfBirth)) {
-        return res.status(400).json({ error: 'Date of birth must be in YYYY-MM-DD format' });
-      }
-      
-      // Validate it's a valid date
-      const date = new Date(dateOfBirth);
-      if (isNaN(date.getTime())) {
-        return res.status(400).json({ error: 'Invalid date of birth' });
-      }
-    }
-    
-    const personData = {
-      name: name.trim(),
-      dateOfBirth: dateOfBirth && dateOfBirth.trim() !== '' ? dateOfBirth.trim() : null
-    };
-    
-    const tabId = req.headers['x-tab-id'] ?? null;
-    const createdPerson = await peopleService.createPerson(personData.name, personData.dateOfBirth, tabId);
-    res.status(201).json(createdPerson);
-  } catch (error) {
-    logger.error('Error creating person:', error);
-    res.status(400).json({ error: error.message });
-  }
-}
+const createPerson = asyncHandler(async (req, res) => {
+  const { name, dateOfBirth } = parsePersonBody(req.body);
+  const createdPerson = await peopleService.createPerson(name, dateOfBirth, tabIdOf(req));
+  res.status(201).json(createdPerson);
+});
 
 /**
  * Update a person by ID
  * PUT /api/people/:id
  */
-async function updatePerson(req, res) {
-  try {
-    const id = parseInt(req.params.id);
-    
-    if (isNaN(id)) {
-      return res.status(400).json({ error: 'Invalid person ID' });
-    }
-    
-    const { name, dateOfBirth } = req.body;
-    
-    // Validate required fields
-    if (!name || name.trim() === '') {
-      return res.status(400).json({ error: 'Name is required and cannot be empty' });
-    }
-    
-    // Validate date of birth format if provided
-    if (dateOfBirth && dateOfBirth.trim() !== '') {
-      const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-      if (!dateRegex.test(dateOfBirth)) {
-        return res.status(400).json({ error: 'Date of birth must be in YYYY-MM-DD format' });
-      }
-      
-      // Validate it's a valid date
-      const date = new Date(dateOfBirth);
-      if (isNaN(date.getTime())) {
-        return res.status(400).json({ error: 'Invalid date of birth' });
-      }
-    }
-    
-    const personData = {
-      name: name.trim(),
-      dateOfBirth: dateOfBirth && dateOfBirth.trim() !== '' ? dateOfBirth.trim() : null
-    };
-    
-    const tabId = req.headers['x-tab-id'] ?? null;
-    const updatedPerson = await peopleService.updatePerson(id, personData.name, personData.dateOfBirth, tabId);
-    
-    if (!updatedPerson) {
-      return res.status(404).json({ error: 'Person not found' });
-    }
-    
-    res.status(200).json(updatedPerson);
-  } catch (error) {
-    logger.error('Error updating person:', error);
-    res.status(400).json({ error: error.message });
+const updatePerson = asyncHandler(async (req, res) => {
+  const id = personIdOf(req);
+  const { name, dateOfBirth } = parsePersonBody(req.body);
+
+  const updatedPerson = await peopleService.updatePerson(id, name, dateOfBirth, tabIdOf(req));
+  if (!updatedPerson) {
+    throw fail('Person not found', 404);
   }
-}
+
+  res.status(200).json(updatedPerson);
+});
 
 /**
  * Delete a person by ID
  * DELETE /api/people/:id
+ * The service answers `{ success, message }` rather than throwing for a missing person.
  */
-async function deletePerson(req, res) {
-  try {
-    const id = parseInt(req.params.id);
-    
-    if (isNaN(id)) {
-      return res.status(400).json({ error: 'Invalid person ID' });
+const deletePerson = asyncHandler(async (req, res) => {
+  const id = personIdOf(req);
+
+  const result = await peopleService.deletePerson(id, tabIdOf(req));
+  if (!result.success) {
+    if (result.message === 'Person not found') {
+      throw fail('Person not found', 404);
     }
-    
-    const tabId = req.headers['x-tab-id'] ?? null;
-    const deleted = await peopleService.deletePerson(id, tabId);
-    
-    if (!deleted) {
-      return res.status(404).json({ error: 'Person not found' });
-    }
-    
-    res.status(200).json({ 
-      message: 'Person deleted successfully',
-      warning: 'All associated medical expense assignments have been removed'
-    });
-  } catch (error) {
-    logger.error('Error deleting person:', error);
-    res.status(500).json({ error: error.message });
+    throw new Error(result.message || 'Failed to delete person');
   }
-}
+
+  res.status(200).json({
+    message: 'Person deleted successfully',
+    warning: 'All associated medical expense assignments have been removed'
+  });
+});
 
 module.exports = {
   getAllPeople,

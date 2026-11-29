@@ -379,7 +379,7 @@ class ExpenseService {
 
       return result;
     } catch (error) {
-      throw Object.assign(new Error('Failed to create future expenses. Please try again.'), { statusCode: 500 });
+      throw Object.assign(new Error('Failed to create future expenses. Please try again.'), { statusCode: 500, expose: true });
     }
   }
 
@@ -568,7 +568,7 @@ class ExpenseService {
           await this._logExpenseAdded(sideEffect.expense, sideEffect.method, tabId);
         }
       } catch (error) {
-        throw Object.assign(new Error('Failed to create future expenses. Please try again.'), { statusCode: 500 });
+        throw Object.assign(new Error('Failed to create future expenses. Please try again.'), { statusCode: 500, expose: true });
       }
     }
 

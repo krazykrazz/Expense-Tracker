@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { importBankFile } from '../../services/plaidApi';
+import { importBankFile, importPaymentMethodFile } from '../../services/plaidApi';
 import './BankImport.css';
 
 /** The server accepts up to 2 MB; years of history are well under that. */
@@ -8,12 +8,16 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /**
- * Import a CSV exported from the bank's website into one connected account: a fallback for when Plaid can't
- * fetch from the bank. Previews first (what's new, what Plaid already sent, what's before the start date),
+ * Import a CSV exported from the bank's website into one connected account (a fallback for when Plaid can't
+ * fetch from the bank) or, with `paymentMethod`, into a payment method that has no Plaid connection (a bank Plaid
+ * can't connect, spec 2.9). Previews first (what's new, what Plaid already sent, what's before the start date),
  * then stages the new rows in the Inbox. Plaid takes those rows over when it catches up.
- * @param {{account: {id: number, name: string, mask: (string|null)}, onImported: (message: string) => void, onClose: Function}} props
+ * @param {{account?: {id: number, name: string, mask: (string|null)}, paymentMethod?: {id: number, display_name: string},
+ *   onImported: (message: string) => void, onClose: Function}} props one of account / paymentMethod
  */
-const BankFileImport = ({ account, onImported, onClose }) => {
+const BankFileImport = ({ account, paymentMethod, onImported, onClose }) => {
+  const target = account || { id: paymentMethod.id, name: paymentMethod.display_name, mask: null };
+  const sendFile = account ? importBankFile : importPaymentMethodFile;
   const [csv, setCsv] = useState(null);
   const [fileName, setFileName] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -30,7 +34,7 @@ const BankFileImport = ({ account, onImported, onClose }) => {
     setBusy(true);
     setError(null);
     try {
-      const result = await importBankFile(account.id, { csv: text, fromDate: from, dryRun: true });
+      const result = await sendFile(target.id, { csv: text, fromDate: from, dryRun: true });
       if (!mountedRef.current || request !== requestRef.current) return;
       setPreview(result);
       setFromDate(result.fromDate);
@@ -73,7 +77,7 @@ const BankFileImport = ({ account, onImported, onClose }) => {
     setBusy(true);
     setError(null);
     try {
-      const result = await importBankFile(account.id, { csv, fromDate, dryRun: false });
+      const result = await sendFile(target.id, { csv, fromDate, dryRun: false });
       const parts = [`${plural(result.added, 'new transaction')} in the Inbox`];
       if (result.updated > 0) parts.push(`${result.updated} updated${result.settled > 0 ? ` (${result.settled} settled)` : ''}`);
       onImported(`Imported ${fileName}: ${parts.join(', ')}.`);
@@ -89,18 +93,22 @@ const BankFileImport = ({ account, onImported, onClose }) => {
   return (
     <div className="bank-file-import" data-testid="bank-file-import">
       <div className="bank-file-import-header">
-        <strong>Import a file into {account.name}{account.mask ? ` ••${account.mask}` : ''}</strong>
+        <strong>Import a file into {target.name}{target.mask ? ` ••${target.mask}` : ''}</strong>
         <button type="button" className="bank-import-link" onClick={onClose} disabled={busy}>Cancel</button>
       </div>
       <p className="bank-import-muted">
-        For when Plaid isn&apos;t getting new data from the bank. Download your recent activity as a CSV from the bank&apos;s
-        website (Wealthsimple: Activity → Export; CIBC: Download transactions → CSV) and choose it here. Transactions Plaid
-        already sent are matched rather than added again, and Plaid takes over the imported ones when it catches up, so
-        nothing is counted twice. Whichever source has more detail (settled amount, dates, merchant) is kept.
+        {account
+          ? 'For when Plaid isn\'t getting new data from the bank. '
+          : 'For a bank Plaid can\'t connect. '}
+        Download your recent activity as a CSV from the bank&apos;s website (Wealthsimple: Activity → Export; CIBC:
+        Download transactions → CSV; RBC Visa: Download Transactions → CSV, on a computer) and choose it here.
+        {account
+          ? ' Transactions Plaid already sent are matched rather than added again, and Plaid takes over the imported ones when it catches up, so nothing is counted twice. Whichever source has more detail (settled amount, dates, merchant) is kept.'
+          : ' Transactions already imported from an earlier file are matched rather than added again.'}
       </p>
       <label className="bank-file-import-picker">
         <span>CSV file</span>
-        <input type="file" accept=".csv,text/csv" onChange={handleFile} disabled={busy} aria-label={`CSV file for ${account.name}`} />
+        <input type="file" accept=".csv,text/csv" onChange={handleFile} disabled={busy} aria-label={`CSV file for ${target.name}`} />
       </label>
 
       {preview && (

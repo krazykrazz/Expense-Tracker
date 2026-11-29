@@ -238,6 +238,8 @@ Sometimes Plaid itself can't get new data from a bank for a while. When that las
 
 To get the missing transactions sooner, download your recent activity from the bank's website as a CSV (Wealthsimple: Activity → Export; CIBC: Download transactions → CSV), then on **Connections** click **Import file** next to the account and choose it. The preview shows what's new; transactions already received from the bank are matched rather than added again, and when Plaid catches up it takes over the imported ones, so nothing is counted twice. Whichever source has more detail is kept (for example, a CIBC file can settle a charge Plaid still shows as pending).
 
+**A bank Plaid can't connect (RBC):** on **Connections**, under **Bank files without Plaid**, choose the card, click **Import file** and pick the CSV you downloaded from the bank (RBC Visa: Download Transactions → CSV, on a computer). The rows go to the Inbox like any others, and importing a newer file later only adds what's new. There is no bank balance to check for such a card.
+
 ## Notifications (optional)
 
 Get a Discord message when something needs your attention, without opening the app. It uses [Notifiarr](https://notifiarr.wiki/pages/integrations/passthrough/) to post to a Discord channel, and is off until you set it up. Full reference: [Discord Notifications](../features/NOTIFICATIONS.md).

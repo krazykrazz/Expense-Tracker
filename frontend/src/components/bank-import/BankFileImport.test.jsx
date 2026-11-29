@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import BankFileImport from './BankFileImport';
-import { importBankFile } from '../../services/plaidApi';
+import { importBankFile, importPaymentMethodFile } from '../../services/plaidApi';
 
 vi.mock('../../services/plaidApi', () => ({
   importBankFile: vi.fn(),
+  importPaymentMethodFile: vi.fn(),
 }));
 
 const account = { id: 7, name: 'Credit Card', mask: 'KL54' };
@@ -20,6 +21,21 @@ const chooseFile = (file) => fireEvent.change(screen.getByLabelText('CSV file fo
 
 describe('BankFileImport', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('imports into a payment method with no Plaid connection through the payment method endpoint (spec 2.9)', async () => {
+    importPaymentMethodFile.mockResolvedValueOnce(preview).mockResolvedValueOnce({ ...preview, dryRun: false });
+    const onImported = vi.fn();
+    render(<BankFileImport paymentMethod={{ id: 9, display_name: 'RBC VISA' }} onImported={onImported} onClose={vi.fn()} />);
+
+    expect(screen.getByTestId('bank-file-import')).toHaveTextContent('Import a file into RBC VISA');
+    fireEvent.change(screen.getByLabelText('CSV file for RBC VISA'), { target: { files: [csvFile('header\nrow', 'download-transactions.csv')] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 4 transactions' }));
+
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith('Imported download-transactions.csv: 4 new transactions in the Inbox.'));
+    expect(importPaymentMethodFile).toHaveBeenCalledWith(9, { csv: 'header\nrow', fromDate: undefined, dryRun: true });
+    expect(importPaymentMethodFile).toHaveBeenLastCalledWith(9, { csv: 'header\nrow', fromDate: '2026-10-03', dryRun: false });
+    expect(importBankFile).not.toHaveBeenCalled();
+  });
 
   it('previews the file, then imports the new rows', async () => {
     importBankFile.mockResolvedValueOnce(preview).mockResolvedValueOnce({ ...preview, dryRun: false });

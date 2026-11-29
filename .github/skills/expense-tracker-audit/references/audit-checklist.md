@@ -71,6 +71,17 @@ Layer-specific, high-signal checks. Confirm each finding against source before r
       the capacity check counts every link's claimed amount, not only what it changed; a second bank
       row on the same expense must not re-claim it. Hand edits to a linked expense (amount, original
       cost, payment method) between apply and undo: does undo still land somewhere sensible?
+- [ ] A new route that carries a whole file/CSV as JSON is covered by the larger body limit
+      (`config/requestLimits.js`, mounted before the default parser in `server.js`); a router-level test
+      with a tiny body will not catch a 413.
+- [ ] Routes placed above the `isEnabled()` 503 gate never reach `plaidClient()`; trace each handler's
+      service for Plaid calls. Every remaining `isEnabled()` guard: does it guard a Plaid call, or "any bank
+      data"? (see file-only accounts, `countFileAccounts`).
+- [ ] Anything that can render without Plaid keys must not call `usePlaidLink`/`usePlaidLinkFlow` (the hook
+      loads Plaid's CDN script on mount).
+- [ ] A nullable `plaid_accounts.plaid_item_id` (`source = 'file'`): every query joining `plaid_items`
+      either intentionally drops file accounts or uses LEFT JOIN; counts/lists exclude accounts whose
+      payment method was deleted. File-format converters validate real calendar dates, not just shape.
 
 ### Loan / LOC subsystem
 - [ ] After removing loan-type exclusions (e.g. `loan_type !== 'line_of_credit'`),

@@ -219,7 +219,8 @@ class PlaidCardPaymentService {
    */
   async autoLink() {
     try {
-      if (!plaidConfig.isEnabled()) return [];
+      // Never contacts Plaid: it also runs for cards imported from files only, with or without Plaid keys
+      if (!plaidConfig.isEnabled() && (await plaidRepository.countFileAccounts()) === 0) return [];
       const inbox = await plaidRepository.findInbox('new');
       const rows = inbox.filter(row => {
         if (!isCardPaymentSide(row)) return false;

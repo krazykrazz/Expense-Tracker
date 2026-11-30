@@ -136,11 +136,11 @@ const TABLE_STATEMENTS = [
     UNIQUE(year, month, category)
   )`,
 
-  // investments — TFSA/RRSP portfolio tracking
+  // investments — TFSA/RRSP/RESP portfolio tracking
   `CREATE TABLE IF NOT EXISTS investments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
-    type TEXT NOT NULL CHECK(type IN ('TFSA', 'RRSP')),
+    type TEXT NOT NULL CHECK(type IN ('TFSA', 'RRSP', 'RESP')),
     initial_value REAL NOT NULL CHECK(initial_value >= 0),
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP

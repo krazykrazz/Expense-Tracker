@@ -269,7 +269,18 @@ describe('InvestmentService', () => {
           name: 'Test Investment',
           type: 'INVALID'
         })
-      ).rejects.toThrow('Type must be TFSA or RRSP');
+      ).rejects.toThrow('Type must be TFSA, RRSP or RESP');
+    });
+
+    test('should accept RESP as an investment type', async () => {
+      const created = await investmentService.createInvestment({
+        name: 'Kids RESP',
+        type: 'RESP',
+        initial_value: 0
+      });
+      createdInvestmentIds.push(created.id);
+
+      expect(created.type).toBe('RESP');
     });
 
     test('should return null for non-existent investment', async () => {

@@ -296,6 +296,48 @@ describe('Consolidated Schema – Unit Tests', () => {
     expect((await dbAll(db, 'SELECT account_id FROM plaid_accounts')).map(r => r.account_id)).toEqual(['file:pm:4']);
   });
 
+  test('investments_resp_type_v1 accepts RESP and keeps every value, allocation and bank link of the existing investments', async () => {
+    await runMigrations(db);
+    await dbRun(db, 'PRAGMA foreign_keys = OFF');
+    try {
+      await dbRun(db, 'DROP TABLE investments');
+      await dbRun(db, `CREATE TABLE investments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+        type TEXT NOT NULL CHECK(type IN ('TFSA', 'RRSP')), initial_value REAL NOT NULL CHECK(initial_value >= 0),
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
+    } finally {
+      await dbRun(db, 'PRAGMA foreign_keys = ON');
+    }
+    await dbRun(db, "DELETE FROM schema_migrations WHERE migration_name = 'investments_resp_type_v1'");
+    await expect(dbRun(db, "INSERT INTO investments (name, type, initial_value) VALUES ('Kids', 'RESP', 0)")).rejects.toThrow(/CHECK constraint failed/);
+
+    const investment = (await dbRun(db, "INSERT INTO investments (name, type, initial_value) VALUES ('Old RRSP', 'RRSP', 500)")).lastID;
+    await dbRun(db, 'INSERT INTO investment_values (investment_id, year, month, value) VALUES (?, 2026, 10, 650)', [investment]);
+    await dbRun(db, "INSERT INTO budget_allocations (year, month, name, amount, investment_id) VALUES (2026, 11, 'RRSP top-up', 100, ?)", [investment]);
+    await dbRun(db, "INSERT INTO plaid_items (item_id, institution_name, access_token_enc, environment) VALUES ('resp-item', 'Bank', 'v1:x:y:z', 'sandbox')");
+    const item = await dbGet(db, "SELECT id FROM plaid_items WHERE item_id = 'resp-item'");
+    await dbRun(db, "INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type, investment_id) VALUES (?, 'resp-rrsp', 'RRSP', 'investment', ?)", [item.id, investment]);
+
+    await runMigrations(db);
+    await runMigrations(db);
+
+    expect(await checkMigrationApplied(db, 'investments_resp_type_v1')).toBe(true);
+    expect(await dbGet(db, 'SELECT name, type, initial_value FROM investments WHERE id = ?', [investment]))
+      .toEqual({ name: 'Old RRSP', type: 'RRSP', initial_value: 500 });
+    expect((await dbGet(db, 'SELECT value FROM investment_values WHERE investment_id = ?', [investment])).value).toBe(650);
+    expect((await dbGet(db, "SELECT investment_id FROM budget_allocations WHERE name = 'RRSP top-up'")).investment_id).toBe(investment);
+    expect((await dbGet(db, "SELECT investment_id FROM plaid_accounts WHERE account_id = 'resp-rrsp'")).investment_id).toBe(investment);
+    expect(await dbGet(db, "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_investments_type'")).toBeDefined();
+
+    const resp = (await dbRun(db, "INSERT INTO investments (name, type, initial_value) VALUES ('Kids RESP', 'RESP', 0)")).lastID;
+    await dbRun(db, 'DELETE FROM investments WHERE id = ?', [resp]);
+    await expect(dbRun(db, "INSERT INTO investments (name, type, initial_value) VALUES ('Bad', 'RDSP', 0)")).rejects.toThrow(/CHECK constraint failed/);
+    // The children still point at the rebuilt table: deleting the investment cascades and unlinks
+    await dbRun(db, 'DELETE FROM investments WHERE id = ?', [investment]);
+    expect(await dbGet(db, 'SELECT id FROM investment_values WHERE investment_id = ?', [investment])).toBeUndefined();
+    expect((await dbGet(db, "SELECT investment_id FROM plaid_accounts WHERE account_id = 'resp-rrsp'")).investment_id).toBeNull();
+  });
+
   test('plaid_transactions_split_links_v1 replaces the expense-delete trigger so a split charge stays linked', async () => {
     const TRIGGER = 'plaid_transactions_unlink_on_expense_delete';
     const triggerSql = async () => (await dbGet(db, "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?", [TRIGGER])).sql;

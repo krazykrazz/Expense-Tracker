@@ -189,13 +189,13 @@ Payment-based tracking for loans and mortgages.
 
 ### investments
 
-Investment account tracking (TFSA, RRSP).
+Investment account tracking (TFSA, RRSP, RESP).
 
 | Field | Type | Description |
 |-------|------|-------------|
 | id | INTEGER PRIMARY KEY | Unique investment identifier |
 | name | TEXT NOT NULL | Investment name |
-| type | TEXT NOT NULL | 'TFSA' or 'RRSP' (CHECK) |
+| type | TEXT NOT NULL | 'TFSA', 'RRSP' or 'RESP' (CHECK) |
 | initial_value | REAL NOT NULL | Initial investment amount (CHECK >= 0) |
 | created_at | TEXT | Creation timestamp |
 | updated_at | TEXT | Last update timestamp |

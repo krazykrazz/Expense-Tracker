@@ -2,12 +2,12 @@
 
 ## Overview
 
-The Investment Tracking feature enables users to monitor their investment portfolio performance over time. Users can track multiple investments (TFSA and RRSP accounts), record monthly value updates, and view performance with visual indicators and charts.
+The Investment Tracking feature enables users to monitor their investment portfolio performance over time. Users can track multiple investments (TFSA, RRSP and RESP accounts), record monthly value updates, and view performance with visual indicators and charts.
 
 ## Key Features
 
 ### Investment Management
-- **Create Investments**: Add TFSA or RRSP investment accounts with initial values
+- **Create Investments**: Add TFSA, RRSP or RESP investment accounts with initial values
 - **Edit Investments**: Update investment names and types (initial value cannot be changed)
 - **Delete Investments**: Remove investments (automatically deletes all value entries)
 - **View All Investments**: See complete portfolio with current values
@@ -32,7 +32,7 @@ The Investment Tracking feature enables users to monitor their investment portfo
 - **Line Graphs**: Visual charts showing investment performance over time
 
 ### Portfolio Overview
-- **Total Portfolio Value**: Sum of all investment current values, shown in the Net Worth summary of the Financial Overview modal (where Assets also include the estimated property value of active mortgages)
+- **Total Portfolio Value**: Sum of the current values of all investments except RESPs (money set aside for the children, so left out of net worth), shown in the Net Worth summary of the Financial Overview modal (where Assets also include the estimated property value of active mortgages)
 - **Summary Integration**: `GET /api/expenses/summary` includes `investments` and `totalInvestmentValue`
 - **Current Values**: Most recent value entry shown as current value
 - **Initial Value Fallback**: Shows initial value when no value entries exist
@@ -41,11 +41,13 @@ The Investment Tracking feature enables users to monitor their investment portfo
 ## User Interface
 
 ### Investments Section (Financial Overview Modal)
-Open the Financial Overview modal with the "Financial" button in the month selector. The "📈 Investments (N)" section is rendered by `InvestmentsSection` in `frontend/src/components/financial/FinancialOverviewModal.jsx`, with one `InvestmentRow` per investment.
+Open the Financial Overview modal with the "Financial" button in the month selector. The "📈 Investments (N)" section is rendered by `InvestmentsSection` in `frontend/src/components/financial/FinancialOverviewModal.jsx`, with one `InvestmentRow` per investment, laid out by `InvestmentGroups` (`frontend/src/components/financial/InvestmentGroups.jsx`).
 
 **Features**:
-- List of all investments with current values
-- "+ Add" button in the section header (name, type TFSA/RRSP, initial value)
+- A summary strip: total investments and the amount of each type
+- Investments grouped by type (RRSP, TFSA, RESP; a type with no investment is left out), each group with its subtotal and a "+ Add <type>" button that opens the form with that type selected
+- Each row shows the current value and, when the account is linked to a bank through Plaid, the bank's balance next to it. Without Plaid nothing else changes
+- "+ Add" button in the section header (name, type TFSA/RRSP/RESP, initial value)
 - View, edit and delete buttons for each investment (delete asks for confirmation)
 - Selecting an investment replaces the list with `InvestmentDetailView`
 
@@ -87,7 +89,7 @@ Defined in `backend/database/schema.js`.
 CREATE TABLE IF NOT EXISTS investments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
-  type TEXT NOT NULL CHECK(type IN ('TFSA', 'RRSP')),
+  type TEXT NOT NULL CHECK(type IN ('TFSA', 'RRSP', 'RESP')),
   initial_value REAL NOT NULL CHECK(initial_value >= 0),
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -145,7 +147,7 @@ CREATE TABLE IF NOT EXISTS investment_values (
 
 **Investment Validation** (`investmentService`):
 - Name: Required, non-empty, max 100 characters
-- Type: Must be 'TFSA' or 'RRSP' (also enforced by CHECK constraint)
+- Type: Must be 'TFSA', 'RRSP' or 'RESP' (also enforced by CHECK constraint)
 - Initial Value: Required, >= 0, max 2 decimal places (also CHECK constraint)
 
 **Value Entry Validation**:
@@ -166,7 +168,7 @@ CREATE TABLE IF NOT EXISTS investment_values (
 - **Upsert Behavior**: Application handles updates when duplicate month detected
 
 ### CHECK Constraints
-- **Type Validation**: Only 'TFSA' and 'RRSP' allowed
+- **Type Validation**: Only 'TFSA', 'RRSP' and 'RESP' allowed
 - **Non-Negative Values**: initial_value and value must be >= 0
 
 ## Backup Integration

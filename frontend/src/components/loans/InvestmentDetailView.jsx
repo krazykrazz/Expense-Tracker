@@ -300,8 +300,8 @@ const InvestmentDetailView = ({ investment, isOpen, onClose, onUpdate, bankAccou
       errors.initial_value = initialValueError;
     }
     
-    if (!['TFSA', 'RRSP'].includes(investmentFormData.type)) {
-      errors.type = 'Type must be TFSA or RRSP';
+    if (!['TFSA', 'RRSP', 'RESP'].includes(investmentFormData.type)) {
+      errors.type = 'Type must be TFSA, RRSP or RESP';
     }
     
     if (Object.keys(errors).length > 0) {
@@ -432,6 +432,7 @@ const InvestmentDetailView = ({ investment, isOpen, onClose, onUpdate, bankAccou
                   >
                     <option value="TFSA">TFSA</option>
                     <option value="RRSP">RRSP</option>
+                    <option value="RESP">RESP</option>
                   </select>
                   {validationErrors.type && (
                     <span className="validation-error">{validationErrors.type}</span>

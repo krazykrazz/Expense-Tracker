@@ -316,6 +316,28 @@ describe('ExpenseService - Net Worth Calculation Unit Tests', () => {
     expect(summary.netWorth).toBe(65000); // 65000 - 0
   });
 
+  // An RESP is money set aside for the children: it stays out of net worth
+  test('should leave RESP investments out of total assets and net worth', async () => {
+    const testYear = 9996;
+    const addInvestment = async (name, type, value) => {
+      const id = await new Promise((resolve, reject) => {
+        db.run('INSERT INTO investments (name, type, initial_value) VALUES (?, ?, ?)', [name, type, 0],
+          function(err) { return err ? reject(err) : resolve(this.lastID); });
+      });
+      await new Promise((resolve, reject) => {
+        db.run('INSERT INTO investment_values (investment_id, year, month, value) VALUES (?, ?, ?, ?)',
+          [id, testYear, 12, value], (err) => err ? reject(err) : resolve());
+      });
+    };
+    await addInvestment('NetWorth_Test_RRSP_WithResp', 'RRSP', 40000);
+    await addInvestment('NetWorth_Test_RESP', 'RESP', 8000);
+
+    const summary = await expenseService.getAnnualSummary(testYear);
+
+    expect(summary.totalAssets).toBe(40000);
+    expect(summary.netWorth).toBe(40000);
+  });
+
   // Test exclusion of paid-off loans
   // Requirements: 3.5
   test('should exclude paid-off loans from liabilities calculation', async () => {

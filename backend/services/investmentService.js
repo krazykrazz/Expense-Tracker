@@ -2,7 +2,10 @@ const investmentRepository = require('../repositories/investmentRepository');
 const activityLogService = require('./activityLogService');
 
 // Valid investment types
-const VALID_INVESTMENT_TYPES = ['TFSA', 'RRSP'];
+const VALID_INVESTMENT_TYPES = ['TFSA', 'RRSP', 'RESP'];
+
+// Types left out of the net worth figures: an RESP is money set aside for the children
+const EXCLUDED_FROM_NET_WORTH = ['RESP'];
 
 class InvestmentService {
   /**
@@ -116,8 +119,8 @@ class InvestmentService {
     // Validate type
     if (!data.type || typeof data.type !== 'string') {
       errors.push('Type is required');
-    } else if (!['TFSA', 'RRSP'].includes(data.type.trim())) {
-      errors.push('Type must be TFSA or RRSP');
+    } else if (!VALID_INVESTMENT_TYPES.includes(data.type.trim())) {
+      errors.push('Type must be TFSA, RRSP or RESP');
     }
 
     if (errors.length > 0) {
@@ -228,3 +231,4 @@ class InvestmentService {
 }
 
 module.exports = new InvestmentService();
+module.exports.EXCLUDED_FROM_NET_WORTH = EXCLUDED_FROM_NET_WORTH;

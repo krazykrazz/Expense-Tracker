@@ -10,7 +10,7 @@
 .financial-modal-container {
   background: var(--bg-card, white);
   border-radius: var(--radius-xl, 16px);
-  max-width: var(--modal-width-lg);
+  max-width: var(--modal-width-xl);
   width: 90%;
   max-height: 88vh;
   overflow-y: auto;
@@ -498,6 +498,66 @@
   cursor: not-allowed;
 }
 
+/* ── Section tabs (in the sticky header) ── */
+.financial-tabs {
+  display: flex;
+  gap: var(--spacing-1, 4px);
+  padding: 0 var(--spacing-6, 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.financial-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.financial-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2, 8px);
+  padding: var(--spacing-2, 8px) var(--spacing-3, 12px) 10px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm, 13px);
+  font-weight: var(--font-medium, 500);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--transition-fast, 150ms ease), border-color var(--transition-fast, 150ms ease);
+}
+
+.financial-tab:hover {
+  color: var(--text-primary);
+}
+
+.financial-tab.active {
+  color: var(--text-primary);
+  font-weight: var(--font-semibold, 600);
+  border-bottom-color: var(--color-primary);
+}
+
+.financial-tab:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm, 4px);
+}
+
+.financial-tab-count {
+  font-size: 11px;
+  font-weight: var(--font-semibold, 600);
+  color: var(--text-secondary);
+  background: var(--bg-muted);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 18px;
+}
+
+.financial-tab-label-short {
+  display: none;
+}
+
 /* ── Unified Scrollable Content ── */
 .financial-unified-content {
   display: flex;
@@ -696,6 +756,10 @@
     padding: var(--spacing-3, 12px);
   }
 
+  .financial-tabs {
+    padding: 0 var(--spacing-3, 12px);
+  }
+
   .financial-section-header {
     flex-direction: column;
     gap: var(--spacing-2, 8px);
@@ -711,6 +775,26 @@
 @media (max-width: 480px) {
   .financial-modal-header-top h2 {
     font-size: var(--text-lg, 16px);
+  }
+
+  /* All four tabs fit on a phone */
+  .financial-tabs {
+    gap: 0;
+    padding: 0 var(--spacing-2, 8px);
+  }
+
+  .financial-tab {
+    padding: var(--spacing-2, 8px) 6px 10px;
+    gap: 4px;
+    font-size: var(--text-xs, 12px);
+  }
+
+  .financial-tab-label-long {
+    display: none;
+  }
+
+  .financial-tab-label-short {
+    display: inline;
   }
 
   .financial-net-worth-summary {

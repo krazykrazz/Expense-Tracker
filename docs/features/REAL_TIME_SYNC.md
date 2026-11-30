@@ -56,6 +56,7 @@ A window `syncEvent` does nothing by itself; components subscribe with `useSyncE
 | `SummaryPanel` | `income`, `fixed_expense`, `loan`, `investment`, `credit_card` | Monthly Summary, reminders, auto-log suggestions, anomalies |
 | `FinancialOverviewModal` loans section | `loan`, `fixed_expense` | Loan list and linked fixed-expense counts |
 | `FinancialOverviewModal` investments section | `investment` | Investment list and totals |
+| `FinancialOverviewModal` Overview tab | `loan`, `investment`, `credit_card` | Overview totals and items (also reloaded when the tab is selected again) |
 | `FinancialOverviewModal` payment methods / credit card summary | `credit_card` | Card balances and cycle status |
 | `ImportInbox`, `BankConnections` (Bank Import modal) | `plaid` | Inbox rows; last-synced times and bank errors |
 | `useBankAccountLinks` (Financial page payment method bank badges) | `plaid` | Which payment methods are mapped to bank accounts |

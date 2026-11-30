@@ -35,8 +35,9 @@ describe('summarizeFinancialOverview', () => {
     expect(s.activeLoans.map(l => l.id)).toEqual([11, 10]);
     expect(s.loansTotal).toBeCloseTo(390778.25, 2);
     expect(s.paidOffLoanCount).toBe(1);
-    expect(s.topInvestments.map(i => i.id)).toEqual([21, 22, 23, 24]);
-    expect(s.moreInvestmentCount).toBe(1);
+    expect(s.topInvestments.map(i => i.id)).toEqual([21, 22, 23, 24, 20]);
+    expect(s.moreInvestmentCount).toBe(0);
+    expect(summarizeFinancialOverview({ investments, topInvestments: 2 }).moreInvestmentCount).toBe(3);
     expect(s.investmentsTotal).toBeCloseTo(329069.99, 2);
     expect(s.kidsSavings.map(i => i.id)).toEqual([25]);
     expect(s.kidsSavingsTotal).toBeCloseTo(8117.07, 2);
@@ -111,8 +112,8 @@ describe('FinancialOverviewSummary', () => {
 
     const inv = screen.getByTestId('overview-investments');
     expect(within(inv).getByText('$329,069.99')).toBeInTheDocument();
-    expect(within(inv).queryByText('Melissa TFSA')).not.toBeInTheDocument();
-    expect(within(inv).getByRole('button', { name: '+1 more' })).toBeInTheDocument();
+    expect(within(within(inv).getByRole('button', { name: /Melissa TFSA/ })).getByText('TFSA')).toBeInTheDocument();
+    expect(within(inv).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
     const kids = within(inv).getByTestId('overview-kids-savings');
     expect(within(kids).getByText(/Not in net worth · \$8,117\.07/)).toBeInTheDocument();
     expect(within(kids).getByText('Kids RESP')).toBeInTheDocument();

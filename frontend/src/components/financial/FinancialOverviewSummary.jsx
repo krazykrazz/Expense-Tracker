@@ -4,10 +4,10 @@ import { loanTypeLabel, summarizeFinancialOverview, cardUtilization, mortgageEqu
 import { MeterBar, utilizationTone } from './FinancialBars';
 import './FinancialOverviewSummary.css';
 
-const Block = ({ title, total, testId, children, footer }) => (
-  <section className="fo-summary-block" data-testid={testId} aria-label={title}>
+const Block = ({ title, icon, accent, total, testId, children, footer }) => (
+  <section className={`fo-summary-block fo-accent-${accent}`} data-testid={testId} aria-label={title}>
     <div className="fo-summary-block-header">
-      <h3 className="fo-summary-block-title">{title}</h3>
+      <h3 className="fo-summary-block-title"><span className="fo-summary-block-icon" aria-hidden="true">{icon}</span>{title}</h3>
       {total != null && <span className="fo-summary-block-total">{total}</span>}
     </div>
     <div className="fo-summary-rows">{children}</div>
@@ -15,10 +15,10 @@ const Block = ({ title, total, testId, children, footer }) => (
   </section>
 );
 
-const Row = ({ name, detail, meter, amount, onClick, muted = false }) => (
-  <button type="button" className="fo-summary-row" onClick={onClick} title={`Open ${name}`}>
+const Row = ({ name, tag, detail, meter, amount, onClick, muted = false }) => (
+  <button type="button" className={`fo-summary-row${detail || meter ? '' : ' compact'}`} onClick={onClick} title={`Open ${name}`}>
     <span className="fo-summary-row-text">
-      <span className="fo-summary-row-name">{name}</span>
+      <span className="fo-summary-row-name">{name}{tag && <span className="fo-summary-tag">{tag}</span>}</span>
       {detail && <span className="fo-summary-row-detail">{detail}</span>}
       {meter}
     </span>
@@ -81,6 +81,8 @@ const FinancialOverviewSummary = ({
       <div className="fo-summary-grid">
         <Block
           title="Credit cards"
+          icon="💳"
+          accent="cards"
           testId="overview-cards"
           total={s.cards.length > 0 ? `${formatCurrency(s.cardsOwed)} owed` : null}
           footer={(
@@ -110,6 +112,8 @@ const FinancialOverviewSummary = ({
 
         <Block
           title="Loans"
+          icon="🏦"
+          accent="loans"
           testId="overview-loans"
           total={s.activeLoans.length > 0 ? formatCurrency(s.loansTotal) : null}
           footer={(
@@ -142,6 +146,8 @@ const FinancialOverviewSummary = ({
 
         <Block
           title="Investments"
+          icon="📈"
+          accent="investments"
           testId="overview-investments"
           total={s.topInvestments.length > 0 ? formatCurrency(s.investmentsTotal) : null}
           footer={<LinkButton onClick={() => onOpenTab('investments')}>View all →</LinkButton>}
@@ -152,7 +158,7 @@ const FinancialOverviewSummary = ({
             <Row
               key={investment.id}
               name={investment.name}
-              detail={investment.type}
+              tag={investment.type}
               amount={formatCurrency(investment.currentValue)}
               onClick={() => onOpenInvestment(investment.id)}
             />

@@ -26,7 +26,7 @@ Frontend: `frontend/src/components/financial/FinancialOverviewModal.jsx`, `front
 
 Open the **Financial** button in the month selector; payment methods appear in the **Payment Methods** tab of the Financial Overview modal (the **Overview** tab lists the active credit cards with their balances):
 
-- **Active / Inactive tabs**; credit cards are listed in a summary grid (Card, Current, Statement, Cycle) with a **Pay** button (click the row to open the card), followed by **Other Payment Methods** (click one to edit it)
+- **Active / Inactive tabs**; credit cards are listed in a summary grid (Card, Current, Statement, Cycle) with a **Pay** button and a bar showing how much of the limit is used (green under 30%, amber under 70%, red above; click the row to open the card), followed by **Other Payment Methods** (click one to edit it)
 - **+ Add** opens `PaymentMethodForm` (Add/Edit Payment Method)
 - **Deactivate / Activate** from the edit form, or **Deactivate** in the credit card detail view; inactive cards can be **Reactivated** from the Inactive tab. The last active payment method cannot be deactivated
 - Inactive methods are hidden from new-expense dropdowns; when editing an expense that uses one, it is shown under an "Inactive" group with an "(inactive)" suffix

@@ -62,7 +62,8 @@ vi.mock('../../utils/validation', () => ({
 vi.mock('../../utils/formatters', () => ({
   formatCurrency: (v) => `${Number(v || 0).toFixed(2)}`,
   formatDate: (d) => d || '',
-  formatCAD: (v) => `${Number(v || 0).toFixed(2)}`
+  formatCAD: (v) => `${Number(v || 0).toFixed(2)}`,
+  formatMonthYear: (y, m) => `${y}-${m}`
 }));
 
 vi.mock('../loans/LoanDetailView', () => ({ default: () => null }));
@@ -518,7 +519,7 @@ describe('FinancialOverviewModal PBT', () => {
             if (ccSubsection) {
               const ccRows = ccSubsection.querySelectorAll('.financial-cc-summary-row');
               ccRows.forEach(row => {
-                const cardName = row.querySelector('.financial-cc-name').textContent;
+                const cardName = row.querySelector('.financial-cc-name-line').textContent;
                 const method = paymentMethods.find(m => m.display_name === cardName && m.is_active);
                 expect(method?.is_active).toBe(true);
               });
@@ -631,7 +632,7 @@ describe('FinancialOverviewModal PBT', () => {
                 expect(ccRows.length).toBe(inactiveCreditCards.length);
                 // Also verify the names match inactive cards to avoid stale data
                 ccRows.forEach(row => {
-                  const cardName = row.querySelector('.financial-cc-name').textContent;
+                  const cardName = row.querySelector('.financial-cc-name-line').textContent;
                   const found = inactiveCreditCards.some(m => m.display_name === cardName);
                   expect(found).toBe(true);
                 });
@@ -663,7 +664,7 @@ describe('FinancialOverviewModal PBT', () => {
             if (ccSubsection) {
               const ccRows = ccSubsection.querySelectorAll('.financial-cc-summary-row');
               ccRows.forEach(row => {
-                const cardName = row.querySelector('.financial-cc-name').textContent;
+                const cardName = row.querySelector('.financial-cc-name-line').textContent;
                 // Check if this name exists in the inactive credit cards
                 const existsInInactive = inactiveCreditCards.some(m => m.display_name === cardName);
                 expect(existsInInactive).toBe(true);
@@ -759,7 +760,7 @@ describe('FinancialOverviewModal PBT', () => {
               // If the subsection exists, verify the deactivated card is not there
               const ccRows = ccSubsection.querySelectorAll('.financial-cc-summary-row');
               const cardNames = Array.from(ccRows).map(row => 
-                row.querySelector('.financial-cc-name')?.textContent
+                row.querySelector('.financial-cc-name-line')?.textContent
               ).filter(Boolean);
               
               // The deactivated card should not be in the list
@@ -798,7 +799,7 @@ describe('FinancialOverviewModal PBT', () => {
             
             const inactiveCcRows = inactiveCcSubsection.querySelectorAll('.financial-cc-summary-row');
             const inactiveCardNames = Array.from(inactiveCcRows).map(row => 
-              row.querySelector('.financial-cc-name')?.textContent
+              row.querySelector('.financial-cc-name-line')?.textContent
             ).filter(Boolean);
             
             // The deactivated card should be in the inactive list

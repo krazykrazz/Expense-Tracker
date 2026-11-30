@@ -4,6 +4,11 @@
   z-index: 2;
 }
 
+/* An open menu sits above the next rows' buttons, which share the level above */
+.row-menu.open {
+  z-index: 3;
+}
+
 .row-menu-button {
   display: inline-flex;
   align-items: center;

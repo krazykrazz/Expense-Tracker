@@ -64,7 +64,8 @@ vi.mock('../../utils/validation', () => ({
 vi.mock('../../utils/formatters', () => ({
   formatCurrency: (v) => `$${Number(v || 0).toFixed(2)}`,
   formatDate: (d) => d || '',
-  formatCAD: (v) => `$${Number(v || 0).toFixed(2)}`
+  formatCAD: (v) => `$${Number(v || 0).toFixed(2)}`,
+  formatMonthYear: (y, m) => `${y}-${m}`
 }));
 
 // Mock child components
@@ -984,6 +985,40 @@ describe('FinancialOverviewModal', () => {
         expect(screen.getByTestId('assets-value')).toHaveTextContent('$525000.00');
         expect(screen.getByTestId('net-worth-value')).toHaveTextContent('$225000.00');
       });
+    });
+
+    it('shows what assets and liabilities are made of under the header figures', async () => {
+      loanApi.getAllLoans.mockResolvedValue([
+        mortgage,
+        { ...mockLoans[0], id: 9, name: 'Car Loan', currentBalance: 100000 },
+        { ...mortgage, id: 8, name: 'Old House', is_paid_off: true, currentBalance: 0 }
+      ]);
+      render(<FinancialOverviewModal {...defaultProps} />);
+
+      expect(await screen.findByRole('img', { name: 'Assets: Property 95%, Investments 5%' })).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: 'Liabilities: House 75%, Car Loan 25%' })).toBeInTheDocument();
+      expect(screen.getByTestId('composition-liabilities')).toHaveTextContent('House 75%Car Loan 25%');
+    });
+
+    it('shows no bar for a total made of a single part', async () => {
+      render(<FinancialOverviewModal {...defaultProps} />);
+      await screen.findByTestId('financial-overview-summary');
+      expect(screen.queryByTestId('composition-assets')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('composition-liabilities')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Card utilization', () => {
+    it('shows how much of each active card\'s limit is used in the Payment Methods tab', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([
+        { id: 10, type: 'credit_card', display_name: 'Visa', is_active: true, current_balance: 4000, credit_limit: 5000 },
+        { id: 11, type: 'credit_card', display_name: 'No Limit', is_active: true, current_balance: 100, credit_limit: null }
+      ]);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
+
+      const meter = await screen.findByRole('img', { name: '80% of $5000.00 limit used' });
+      expect(meter).toHaveClass('fo-meter-high');
+      expect(screen.getAllByTestId('fo-meter')).toHaveLength(1);
     });
   });
 

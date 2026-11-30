@@ -74,4 +74,16 @@ describe('Financial Overview row anatomy', () => {
     expect(h.onDelete).toHaveBeenCalledWith(item);
     expect(h.onView).not.toHaveBeenCalled();
   });
-});
+  it('a mortgage with a property value shows its equity; other loans don\'t', () => {
+    const mortgage = { ...loan, id: 7, name: 'House', loan_type: 'mortgage', currentBalance: 382203.25, estimated_property_value: 1050000 };
+    const { unmount } = render(<LoanRow loan={mortgage} />);
+    expect(screen.getByText(/Equity \$667,796\.75 \(64%\)/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Equity 64% of the property value' })).toBeInTheDocument();
+    unmount();
+
+    render(<LoanRow loan={{ ...mortgage, estimated_property_value: null }} />);
+    expect(screen.queryByText(/Equity/)).not.toBeInTheDocument();
+    cleanup();
+    render(<LoanRow loan={loan} />);
+    expect(screen.queryByText(/Equity/)).not.toBeInTheDocument();
+  });});

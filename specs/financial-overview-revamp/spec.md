@@ -8,7 +8,7 @@
 |-------|----|------|
 | 1 | (this PR) | Wider modal, section tabs with an Overview tab, working deep links (`initialTab`), removal of the unused `CreditCardSummary` |
 | 2 | (this PR) | Quieter rows: the row opens its detail view, Edit / Delete move into a ⋯ menu |
-| 3 | planned | Visual summaries: composition bars in the header, card utilization and mortgage equity bars, one "needs update" strip |
+| 3 | (this PR) | Visual summaries: composition bars in the header, card utilization and mortgage equity bars, one "needs update" strip |
 
 **Order change (2026-11-30):** the proposal put quieter rows in slice 1. They moved to slice 2 because five test suites (`FinancialOverviewModal.buttonLabels`, `.buttonStyling`, `.buttonStylingProperties`, `.preservation`, `.faultCondition`) enforce identical View / Edit / Delete buttons across sections; changing the rows means rewriting those suites, which is best reviewed on its own. Slice 1 alone fixes the main complaint (length and width).
 
@@ -103,9 +103,19 @@ The owner (2026-11-30): "It's a long list still (categorized at least), a bit na
 - **Cleanup:** deleted the unused `CreditCardRow` (component, CSS, PBT; never rendered since the card grid moved into `PaymentMethodsSection`), the unused `onUpdateValue` prop and the old View / Edit / Delete CSS in `LoanRow.css`.
 
 ### Slice 3
-- [ ] Header composition bars
-- [ ] Utilization and equity bars
-- [ ] "Needs update" strip
+- [x] Header composition bars
+- [x] Utilization and equity bars
+- [x] "Needs update" strip
+- [x] Compact phone header (found in slice 1)
+
+**As built (slice 3):**
+- **Header:** a 6px stacked bar with a text legend under Assets (Property / Investments) and Liabilities (active loans largest first, the fifth and smaller merged into "Other"), only when a total has two or more parts. The bar is `role="img"` with the shares in its name ("Liabilities: House 75%, Car Loan 25%"); the legend gives the same in text, so colour is never the only cue. Shares under 1% read "<1%". `LoansSection` now reports its list back (`onLoansChange`) so the liabilities bar follows edits made in the Loans tab.
+- **Card utilization:** balance ÷ limit, on the Overview and in the Payment Methods grid (under the card name, with the percentage): green under 30%, amber under 70%, red above; no bar without a limit, none on inactive cards. The fill caps at 100%; the text says the real figure.
+- **Mortgage equity:** property value − balance and its share, on the Overview ("equity $667,796.75 (64%)") and in `LoanRow`; only for a mortgage with an estimated property value; the share floors at 0% when underwater.
+- **Needs-update strip:** "N to update for November 2026:" above the Overview grid with one button per item ("Pine HELOC balance", "Kids RESP value") that opens it; the per-row "Update needed" pills on the Overview are gone (the full lists keep theirs). Built from the reminder status the modal already loads.
+- **Phone header (≤480px):** the three boxes sit in one compact row and the bars are hidden there, so the sticky header shrinks from about 330px to the height of the title, one row and the tabs.
+- **Shared pieces:** `components/financial/FinancialBars.jsx` (`CompositionBar`, `MeterBar`, `utilizationTone`); maths in `utils/financialOverview.js` (`composition`, `formatShare`, `cardUtilization`, `mortgageEquity`).
+- **Tests:** helpers (parts merge into Other, shares sum to 1, share formatting, utilization, equity incl. underwater and missing values), the Overview meters, equity text and the strip (order, opening, no strip when nothing waits), the header bars' accessible names and the no-bar case, the Payment Methods meter, `LoanRow` equity.
 
 ## Out of scope
 

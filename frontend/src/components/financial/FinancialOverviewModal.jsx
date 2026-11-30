@@ -19,8 +19,10 @@ import InvestmentRow from '../loans/InvestmentRow';
 import InvestmentGroups from './InvestmentGroups';
 import FinancialOverviewSummary from './FinancialOverviewSummary';
 import { netWorthInvestmentTotal } from '../../utils/investmentGroups';
+import { composition, cardUtilization, mortgageEquity, formatShare } from '../../utils/financialOverview';
+import { CompositionBar, MeterBar, utilizationTone } from './FinancialBars';
 import { validateName, validateAmount } from '../../utils/validation';
-import { formatCurrency, formatDate, formatCAD } from '../../utils/formatters';
+import { formatCurrency, formatDate, formatCAD, formatMonthYear } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
 import LoanDetailView from '../loans/LoanDetailView';
 import TotalDebtView from '../loans/TotalDebtView';
@@ -41,23 +43,33 @@ const sumActivePropertyValue = (loans) => (loans || [])
   .filter(l => !l.is_paid_off && l.loan_type === 'mortgage')
   .reduce((sum, l) => sum + (Number(l.estimated_property_value) || 0), 0);
 
-const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0 }) => {
+const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0, loans = [] }) => {
   const totalAssets = totalInvestments + totalPropertyValue;
   const netWorth = totalAssets - totalDebt;
   const isPositive = netWorth >= 0;
   const assetsTitle = totalPropertyValue > 0
     ? `Investments ${formatCurrency(totalInvestments)} + property value ${formatCurrency(totalPropertyValue)} (RESPs are not counted)`
     : 'Investments plus estimated property value of active mortgages (RESPs are not counted)';
+  const assetParts = composition([
+    { key: 'property', label: 'Property', value: totalPropertyValue },
+    { key: 'investments', label: 'Investments', value: totalInvestments }
+  ]);
+  const debtParts = composition(
+    (loans || []).filter(l => !l.is_paid_off).map(l => ({ key: String(l.id), label: l.name, value: l.currentBalance })),
+    4
+  );
 
   return (
     <div className="financial-net-worth-summary">
       <div className="financial-net-worth-item" title={assetsTitle}>
         <span className="financial-net-worth-label">Assets</span>
         <span data-testid="assets-value" className="financial-net-worth-value positive">{formatCurrency(totalAssets)}</span>
+        {assetParts.segments.length > 1 && <CompositionBar segments={assetParts.segments} label="Assets" palette="assets" />}
       </div>
       <div className="financial-net-worth-item">
         <span className="financial-net-worth-label">Liabilities</span>
         <span className="financial-net-worth-value negative">{formatCurrency(totalDebt)}</span>
+        {debtParts.segments.length > 1 && <CompositionBar segments={debtParts.segments} label="Liabilities" palette="liabilities" />}
       </div>
       <div className="financial-net-worth-item net-worth">
         <span className="financial-net-worth-label">Net Worth</span>
@@ -181,7 +193,7 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
           }
           cycleBalance = method?.current_cycle?.total_amount ?? null;
         }
-        return { id: card.id, name: card.display_name, currentBalance: card.current_balance, statementBalance, cycleBalance };
+        return { id: card.id, name: card.display_name, currentBalance: card.current_balance, creditLimit: card.credit_limit, statementBalance, cycleBalance };
       })
     );
     // Skip state update if this fetch was superseded by a newer one
@@ -276,20 +288,33 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                     </div>
                     {filteredCardData.map(card => {
                       const balancePill = cardBalanceProps(balanceChecks.get(card.id));
+                      const utilization = activeTab === 'active' ? cardUtilization(card.currentBalance, card.creditLimit) : null;
                       return (
                       <div key={card.id} className={`financial-cc-summary-row${activeTab === 'active' ? ' financial-row-stretch' : ''}`}>
                         <span className="financial-cc-name">
-                          {activeTab === 'active' ? (
-                            <button
-                              type="button"
-                              className="financial-row-open financial-cc-open"
-                              onClick={() => onViewDetails && onViewDetails(card)}
-                              title={`View details for ${card.name}`}
-                            >
-                              {card.name}
-                            </button>
-                          ) : card.name}
-                          <BankLinkedBadge accounts={bankLinks.get(card.id)} name={card.name} />
+                          <span className="financial-cc-name-line">
+                            {activeTab === 'active' ? (
+                              <button
+                                type="button"
+                                className="financial-row-open financial-cc-open"
+                                onClick={() => onViewDetails && onViewDetails(card)}
+                                title={`View details for ${card.name}`}
+                              >
+                                {card.name}
+                              </button>
+                            ) : card.name}
+                            <BankLinkedBadge accounts={bankLinks.get(card.id)} name={card.name} />
+                          </span>
+                          {utilization !== null && (
+                            <span className="financial-cc-util">
+                              <MeterBar
+                                fraction={utilization}
+                                tone={utilizationTone(utilization)}
+                                label={`${formatShare(utilization)} of ${formatCurrency(card.creditLimit)} limit used`}
+                              />
+                              <span className="financial-cc-util-text">{formatShare(utilization)}</span>
+                            </span>
+                          )}
                         </span>
                         <span className={`financial-cc-amount${balancePill.className}`} {...balancePill.attrs}>
                           {formatCurrency(card.currentBalance)}
@@ -368,7 +393,7 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
 
 // ─── LoansSection ─────────────────────────────────────────────────────────────
 
-const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtChange, onTotalPropertyValueChange, openItemId = null, onOpenItemHandled }) => {
+const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtChange, onTotalPropertyValueChange, onLoansChange, openItemId = null, onOpenItemHandled }) => {
   const [loans, setLoans] = useState([]);
   const [activeTab, setActiveTab] = useState('active');
   const [loading, setLoading] = useState(false);
@@ -403,13 +428,14 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
         .reduce((sum, l) => sum + (l.currentBalance || 0), 0);
       if (onTotalDebtChange) onTotalDebtChange(totalDebt);
       if (onTotalPropertyValueChange) onTotalPropertyValueChange(sumActivePropertyValue(loanList));
+      if (onLoansChange) onLoansChange(loanList);
     } catch (err) {
       setError(err.message || 'Unable to load loans.');
       logger.error('Error fetching loans:', err);
     } finally {
       setLoading(false);
     }
-  }, [onTotalDebtChange, onTotalPropertyValueChange]);
+  }, [onTotalDebtChange, onTotalPropertyValueChange, onLoansChange]);
 
   const fetchFixedExpenseCounts = async (loansList) => {
     const counts = {};
@@ -1221,7 +1247,7 @@ const FinancialOverviewModal = ({
             <h2><Icon name="briefcase" size={22} className="modal-title-icon" />Financial Overview</h2>
             <button className="financial-modal-close" onClick={handleClose} aria-label="Close">✕</button>
           </div>
-          <NetWorthSummary totalInvestments={totalInvestments} totalDebt={totalDebt} totalPropertyValue={totalPropertyValue} />
+          <NetWorthSummary totalInvestments={totalInvestments} totalDebt={totalDebt} totalPropertyValue={totalPropertyValue} loans={overviewLoans} />
           <FinancialTabs activeTab={activeTab} counts={tabCounts} onSelect={selectTab} />
         </div>
 
@@ -1241,6 +1267,7 @@ const FinancialOverviewModal = ({
                 investments={overviewInvestments}
                 highlightLoanIds={highlightLoanIds}
                 highlightInvestmentIds={highlightInvestmentIds}
+                monthLabel={year && month ? formatMonthYear(year, month) : null}
                 onOpenTab={selectTab}
                 onOpenCard={handleCreditCardViewDetails}
                 onOpenLoan={(id) => openFromOverview('loans', id)}
@@ -1274,6 +1301,7 @@ const FinancialOverviewModal = ({
               highlightIds={highlightLoanIds}
               onTotalDebtChange={setTotalDebt}
               onTotalPropertyValueChange={setTotalPropertyValue}
+              onLoansChange={setOverviewLoans}
               openItemId={openItem?.tab === 'loans' ? openItem.id : null}
               onOpenItemHandled={clearOpenItem}
             />

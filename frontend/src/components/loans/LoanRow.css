@@ -113,6 +113,14 @@
   color: var(--financial-text-secondary, #64748b);
 }
 
+.loan-row-equity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  font-weight: var(--font-medium);
+  color: var(--color-positive-text);
+}
+
 .loan-row-balance {
   display: inline-block;
   font-weight: var(--font-semibold);

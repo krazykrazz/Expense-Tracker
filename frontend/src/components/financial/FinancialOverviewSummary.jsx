@@ -1,9 +1,8 @@
 import React from 'react';
 import { formatCurrency } from '../../utils/formatters';
-import { loanTypeLabel, summarizeFinancialOverview } from '../../utils/financialOverview';
+import { loanTypeLabel, summarizeFinancialOverview, cardUtilization, mortgageEquity, formatShare } from '../../utils/financialOverview';
+import { MeterBar, utilizationTone } from './FinancialBars';
 import './FinancialOverviewSummary.css';
-
-const UpdateNeeded = () => <span className="fo-summary-update" data-testid="overview-update-needed">Update needed</span>;
 
 const Block = ({ title, total, testId, children, footer }) => (
   <section className="fo-summary-block" data-testid={testId} aria-label={title}>
@@ -16,11 +15,12 @@ const Block = ({ title, total, testId, children, footer }) => (
   </section>
 );
 
-const Row = ({ name, detail, amount, onClick, flag, muted = false }) => (
+const Row = ({ name, detail, meter, amount, onClick, muted = false }) => (
   <button type="button" className="fo-summary-row" onClick={onClick} title={`Open ${name}`}>
     <span className="fo-summary-row-text">
-      <span className="fo-summary-row-name">{name}{flag}</span>
+      <span className="fo-summary-row-name">{name}</span>
       {detail && <span className="fo-summary-row-detail">{detail}</span>}
+      {meter}
     </span>
     <span className={`fo-summary-row-amount${muted ? ' muted' : ''}`}>{amount}</span>
   </button>
@@ -29,6 +29,26 @@ const Row = ({ name, detail, amount, onClick, flag, muted = false }) => (
 const LinkButton = ({ onClick, children }) => (
   <button type="button" className="fo-summary-link" onClick={onClick}>{children}</button>
 );
+
+/**
+ * "N to update for <month>": the loans and investments the monthly reminder is waiting for, each a button that opens
+ * the item, so the Overview says it once instead of flagging rows.
+ */
+const UpdateStrip = ({ items, monthLabel }) => {
+  if (items.length === 0) return null;
+  return (
+    <div className="fo-update-strip" role="status" data-testid="overview-update-strip">
+      <span className="fo-update-strip-title">
+        {items.length} to update{monthLabel ? ` for ${monthLabel}` : ''}:
+      </span>
+      {items.map(item => (
+        <button key={`${item.kind}-${item.id}`} type="button" className="fo-update-strip-item" onClick={item.onOpen}>
+          {item.name} <span className="fo-update-strip-what">{item.what}</span>
+        </button>
+      ))}
+    </div>
+  );
+};
 
 /**
  * The Overview tab of the Financial Overview: each area's total and its main items, so everything is visible at a
@@ -40,6 +60,7 @@ const FinancialOverviewSummary = ({
   investments,
   highlightLoanIds = [],
   highlightInvestmentIds = [],
+  monthLabel,
   onOpenTab,
   onOpenCard,
   onOpenLoan,
@@ -47,97 +68,119 @@ const FinancialOverviewSummary = ({
 }) => {
   const s = summarizeFinancialOverview({ paymentMethods, loans, investments });
 
+  const toUpdate = [
+    ...(loans || []).filter(l => !l.is_paid_off && highlightLoanIds.includes(l.id))
+      .map(l => ({ kind: 'loan', id: l.id, name: l.name, what: 'balance', onOpen: () => onOpenLoan(l.id) })),
+    ...(investments || []).filter(i => highlightInvestmentIds.includes(i.id))
+      .map(i => ({ kind: 'investment', id: i.id, name: i.name, what: 'value', onOpen: () => onOpenInvestment(i.id) }))
+  ];
+
   return (
-    <div className="fo-summary-grid" data-testid="financial-overview-summary">
-      <Block
-        title="Credit cards"
-        testId="overview-cards"
-        total={s.cards.length > 0 ? `${formatCurrency(s.cardsOwed)} owed` : null}
-        footer={(
-          <LinkButton onClick={() => onOpenTab('payment-methods')}>
-            {s.otherMethodCount > 0 ? `Other payment methods (${s.otherMethodCount}) · ` : ''}View all →
-          </LinkButton>
-        )}
-      >
-        {s.cards.length === 0 ? (
-          <p className="fo-summary-empty">No credit cards</p>
-        ) : s.cards.map(card => (
-          <Row
-            key={card.id}
-            name={card.display_name}
-            detail={card.credit_limit > 0 ? `of ${formatCurrency(card.credit_limit)} limit` : null}
-            amount={formatCurrency(card.current_balance)}
-            onClick={() => onOpenCard(card)}
-          />
-        ))}
-      </Block>
-
-      <Block
-        title="Loans"
-        testId="overview-loans"
-        total={s.activeLoans.length > 0 ? formatCurrency(s.loansTotal) : null}
-        footer={(
-          <LinkButton onClick={() => onOpenTab('loans')}>
-            {s.paidOffLoanCount > 0 ? `Paid off (${s.paidOffLoanCount}) · ` : ''}View all →
-          </LinkButton>
-        )}
-      >
-        {s.activeLoans.length === 0 ? (
-          <p className="fo-summary-empty">No active loans</p>
-        ) : s.activeLoans.map(loan => (
-          <Row
-            key={loan.id}
-            name={loan.name}
-            detail={[loanTypeLabel(loan.loan_type), loan.currentRate > 0 ? `${loan.currentRate}%` : null].filter(Boolean).join(' · ')}
-            amount={formatCurrency(loan.currentBalance)}
-            flag={highlightLoanIds.includes(loan.id) ? <UpdateNeeded /> : null}
-            onClick={() => onOpenLoan(loan.id)}
-          />
-        ))}
-      </Block>
-
-      <Block
-        title="Investments"
-        testId="overview-investments"
-        total={s.topInvestments.length > 0 ? formatCurrency(s.investmentsTotal) : null}
-        footer={<LinkButton onClick={() => onOpenTab('investments')}>View all →</LinkButton>}
-      >
-        {s.investmentCount === 0 ? (
-          <p className="fo-summary-empty">No investments yet</p>
-        ) : s.topInvestments.map(investment => (
-          <Row
-            key={investment.id}
-            name={investment.name}
-            detail={investment.type}
-            amount={formatCurrency(investment.currentValue)}
-            flag={highlightInvestmentIds.includes(investment.id) ? <UpdateNeeded /> : null}
-            onClick={() => onOpenInvestment(investment.id)}
-          />
-        ))}
-        {s.moreInvestmentCount > 0 && (
-          <button type="button" className="fo-summary-more" onClick={() => onOpenTab('investments')}>
-            +{s.moreInvestmentCount} more
-          </button>
-        )}
-        {s.kidsSavings.length > 0 && (
-          <div className="fo-summary-subgroup" data-testid="overview-kids-savings">
-            <div className="fo-summary-subgroup-header">
-              <span>Kids&apos; savings (RESP)</span>
-              <span className="fo-summary-note">Not in net worth · {formatCurrency(s.kidsSavingsTotal)}</span>
-            </div>
-            {s.kidsSavings.map(investment => (
+    <div className="fo-summary" data-testid="financial-overview-summary">
+      <UpdateStrip items={toUpdate} monthLabel={monthLabel} />
+      <div className="fo-summary-grid">
+        <Block
+          title="Credit cards"
+          testId="overview-cards"
+          total={s.cards.length > 0 ? `${formatCurrency(s.cardsOwed)} owed` : null}
+          footer={(
+            <LinkButton onClick={() => onOpenTab('payment-methods')}>
+              {s.otherMethodCount > 0 ? `Other payment methods (${s.otherMethodCount}) · ` : ''}View all →
+            </LinkButton>
+          )}
+        >
+          {s.cards.length === 0 ? (
+            <p className="fo-summary-empty">No credit cards</p>
+          ) : s.cards.map(card => {
+            const used = cardUtilization(card.current_balance, card.credit_limit);
+            return (
               <Row
-                key={investment.id}
-                name={investment.name}
-                amount={formatCurrency(investment.currentValue)}
-                muted
-                flag={highlightInvestmentIds.includes(investment.id) ? <UpdateNeeded /> : null}
-                onClick={() => onOpenInvestment(investment.id)}
+                key={card.id}
+                name={card.display_name}
+                detail={used !== null ? `${formatShare(used)} of ${formatCurrency(card.credit_limit)} limit` : null}
+                meter={used !== null ? (
+                  <MeterBar fraction={used} tone={utilizationTone(used)} label={`${formatShare(used)} of the limit used`} />
+                ) : null}
+                amount={formatCurrency(card.current_balance)}
+                onClick={() => onOpenCard(card)}
               />
-            ))}
-          </div>
-        )}
-      </Block>
+            );
+          })}
+        </Block>
+
+        <Block
+          title="Loans"
+          testId="overview-loans"
+          total={s.activeLoans.length > 0 ? formatCurrency(s.loansTotal) : null}
+          footer={(
+            <LinkButton onClick={() => onOpenTab('loans')}>
+              {s.paidOffLoanCount > 0 ? `Paid off (${s.paidOffLoanCount}) · ` : ''}View all →
+            </LinkButton>
+          )}
+        >
+          {s.activeLoans.length === 0 ? (
+            <p className="fo-summary-empty">No active loans</p>
+          ) : s.activeLoans.map(loan => {
+            const equity = loan.loan_type === 'mortgage' ? mortgageEquity(loan.currentBalance, loan.estimated_property_value) : null;
+            const detail = [
+              loanTypeLabel(loan.loan_type),
+              loan.currentRate > 0 ? `${loan.currentRate}%` : null,
+              equity ? `equity ${formatCurrency(equity.amount)} (${formatShare(equity.fraction)})` : null
+            ].filter(Boolean).join(' · ');
+            return (
+              <Row
+                key={loan.id}
+                name={loan.name}
+                detail={detail}
+                meter={equity ? <MeterBar fraction={equity.fraction} tone="good" label={`Equity ${formatShare(equity.fraction)} of the property value`} /> : null}
+                amount={formatCurrency(loan.currentBalance)}
+                onClick={() => onOpenLoan(loan.id)}
+              />
+            );
+          })}
+        </Block>
+
+        <Block
+          title="Investments"
+          testId="overview-investments"
+          total={s.topInvestments.length > 0 ? formatCurrency(s.investmentsTotal) : null}
+          footer={<LinkButton onClick={() => onOpenTab('investments')}>View all →</LinkButton>}
+        >
+          {s.investmentCount === 0 ? (
+            <p className="fo-summary-empty">No investments yet</p>
+          ) : s.topInvestments.map(investment => (
+            <Row
+              key={investment.id}
+              name={investment.name}
+              detail={investment.type}
+              amount={formatCurrency(investment.currentValue)}
+              onClick={() => onOpenInvestment(investment.id)}
+            />
+          ))}
+          {s.moreInvestmentCount > 0 && (
+            <button type="button" className="fo-summary-more" onClick={() => onOpenTab('investments')}>
+              +{s.moreInvestmentCount} more
+            </button>
+          )}
+          {s.kidsSavings.length > 0 && (
+            <div className="fo-summary-subgroup" data-testid="overview-kids-savings">
+              <div className="fo-summary-subgroup-header">
+                <span>Kids&apos; savings (RESP)</span>
+                <span className="fo-summary-note">Not in net worth · {formatCurrency(s.kidsSavingsTotal)}</span>
+              </div>
+              {s.kidsSavings.map(investment => (
+                <Row
+                  key={investment.id}
+                  name={investment.name}
+                  amount={formatCurrency(investment.currentValue)}
+                  muted
+                  onClick={() => onOpenInvestment(investment.id)}
+                />
+              ))}
+            </div>
+          )}
+        </Block>
+      </div>
     </div>
   );
 };

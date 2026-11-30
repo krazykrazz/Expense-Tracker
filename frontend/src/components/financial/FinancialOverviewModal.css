@@ -319,34 +319,28 @@
   gap: 4px;
 }
 
-.financial-cc-pay-btn,
-.financial-cc-view-btn {
-  padding: 2px 10px;
+.financial-cc-pay-btn {
+  padding: 2px 12px;
   font-size: var(--text-xs, 11px);
   font-weight: var(--font-semibold, 600);
-  background: var(--bg-muted, #f8fafc);
-  color: var(--text-primary, #0f172a);
-  border: 1px solid var(--border-default, #e2e8f0);
+  background: var(--color-primary-strong);
+  color: white;
+  border: 1px solid var(--color-primary-strong);
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s, border-color 0.15s;
 }
 
-.financial-cc-view-btn {
-  background: var(--color-primary-strong);
-  color: white;
-  border-color: var(--color-primary-strong);
-}
-
-.financial-cc-view-btn:hover {
+.financial-cc-pay-btn:hover {
   background: var(--color-primary-strong-hover);
   border-color: var(--color-primary-strong-hover);
 }
 
-.financial-cc-pay-btn:hover {
-  background: var(--bg-card-hover, #f1f5f9);
-  border-color: var(--border-strong, #cbd5e1);
+/* The card name opens the card; it reads as text, the whole row is the target */
+.financial-cc-open {
+  flex: initial;
+  font-weight: inherit;
 }
 
 .financial-cc-reactivate-btn {
@@ -496,6 +490,52 @@
 .other-payment-method-reactivate-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* ── Rows that open their detail view ──
+   One real button (.financial-row-open) whose ::after covers the row, so a click anywhere opens it; other buttons and
+   anything with hover text sit above it and keep working. */
+.financial-row-stretch {
+  position: relative;
+}
+
+.financial-row-stretch :is(button, [title]):not(.financial-row-open) {
+  position: relative;
+  z-index: 2;
+}
+
+.financial-row-open {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.financial-row-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.financial-row-open:focus-visible {
+  outline: none;
+}
+
+.financial-row-open:focus-visible::after {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.financial-cc-summary-row.financial-row-stretch:hover,
+.other-payment-method-row.financial-row-stretch:hover {
+  background-color: var(--financial-bg-hover, var(--bg-muted));
 }
 
 /* ── Section tabs (in the sticky header) ── */

@@ -128,7 +128,7 @@ Click **"Financial"** in the month selector. The Financial Overview shows net wo
 
 ### Credit Card Features
 
-Click **View** on a credit card to open its detail view:
+Click a credit card's row to open its detail view:
 
 - **View Balance**: Current balance (anchored to the latest billing cycle) and credit utilization
 - **Log Payment**: Record payments that reduce the balance
@@ -217,7 +217,7 @@ Payment methods linked to a bank account show a small green bank icon on the Fin
 
 ### Checking Card Balances Against the Bank
 
-On the Financial page, a linked credit card's **Current** balance turns **green** when it matches the bank, or **red-orange** when it doesn't, just like the payment pill in the expense list. Hover it for both balances and a quick summary. Click **View** to see the bank's balance under Current Balance; when they differ, a short **Why it differs from the bank** list shows the likely causes, each with its amount:
+On the Financial page, a linked credit card's **Current** balance turns **green** when it matches the bank, or **red-orange** when it doesn't, just like the payment pill in the expense list. Hover it for both balances and a quick summary. Click the card to see the bank's balance under Current Balance; when they differ, a short **Why it differs from the bank** list shows the likely causes, each with its amount:
 
 - something at the bank that isn't in the tracker, such as a refund you ignored or a charge still in the Inbox;
 - something in the tracker the bank doesn't have, such as a typo, the wrong card, a duplicate, or a charge not posted yet.
@@ -291,7 +291,7 @@ Click **"Financial"** in the month selector and open the **Loans** tab. It has *
 
 ### Recording Payments
 
-1. Click **View** on a loan to open its detail view (or **Log Payment** directly on the loan row)
+1. Click a loan's row to open its detail view (or **Log Payment** directly on the loan row). **Edit** and **Delete** are in the row's **⋯** menu
 2. Click **"Log Payment"** to record a payment
 3. Enter payment amount, date, and optional notes. When a suggested amount is available, it is pre-filled and labelled
 4. Balance is automatically calculated from payment history
@@ -321,7 +321,7 @@ Click **"Financial"** in the month selector and open the **Investments** tab.
 
 ### Tracking Values
 
-1. Click **View** on any investment to see details
+1. Click an investment's row to see details (**Edit** and **Delete** are in the row's **⋯** menu)
 2. Add monthly value entries to track performance over time
 3. View line graphs showing investment value changes
 4. See chronological list of all value entries with change indicators and percentages

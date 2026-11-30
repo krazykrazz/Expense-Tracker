@@ -277,9 +277,18 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                     {filteredCardData.map(card => {
                       const balancePill = cardBalanceProps(balanceChecks.get(card.id));
                       return (
-                      <div key={card.id} className="financial-cc-summary-row">
+                      <div key={card.id} className={`financial-cc-summary-row${activeTab === 'active' ? ' financial-row-stretch' : ''}`}>
                         <span className="financial-cc-name">
-                          {card.name}
+                          {activeTab === 'active' ? (
+                            <button
+                              type="button"
+                              className="financial-row-open financial-cc-open"
+                              onClick={() => onViewDetails && onViewDetails(card)}
+                              title={`View details for ${card.name}`}
+                            >
+                              {card.name}
+                            </button>
+                          ) : card.name}
                           <BankLinkedBadge accounts={bankLinks.get(card.id)} name={card.name} />
                         </span>
                         <span className={`financial-cc-amount${balancePill.className}`} {...balancePill.attrs}>
@@ -290,22 +299,14 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                         <span className="financial-cc-amount">{card.cycleBalance != null ? formatCurrency(card.cycleBalance) : '—'}</span>
                         <span className="financial-cc-pay-cell">
                           {activeTab === 'active' ? (
-                            <>
-                              <button
-                                className="financial-cc-view-btn"
-                                onClick={() => onViewDetails && onViewDetails(card)}
-                                title={`View details for ${card.name}`}
-                              >
-                                View
-                              </button>
-                              <button
-                                className="financial-cc-pay-btn"
-                                onClick={() => setPayingCardId(card.id)}
-                                title={`Log payment for ${card.name}`}
-                              >
-                                Pay
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              className="financial-cc-pay-btn"
+                              onClick={() => setPayingCardId(card.id)}
+                              title={`Log payment for ${card.name}`}
+                            >
+                              Pay
+                            </button>
                           ) : (
                             <button
                               className="financial-cc-reactivate-btn"
@@ -328,22 +329,23 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
               <div data-testid="other-subsection" className="payment-methods-other-subsection">
                 {creditCards.length > 0 && <div className="payment-methods-subsection-divider">Other Payment Methods</div>}
                 {otherMethods.map(method => (
-                  <div key={method.id} className="other-payment-method-row">
+                  <div key={method.id} className={`other-payment-method-row${activeTab === 'active' ? ' financial-row-stretch' : ''}`}>
                     <span className="other-payment-method-name">
-                      {method.display_name}
+                      {activeTab === 'active' ? (
+                        <button
+                          type="button"
+                          className="financial-row-open"
+                          onClick={() => onViewDetails && onViewDetails(method)}
+                          title={`View details for ${method.display_name}`}
+                        >
+                          {method.display_name}
+                        </button>
+                      ) : method.display_name}
                       <BankLinkedBadge accounts={bankLinks.get(method.id)} name={method.display_name} />
                     </span>
                     <BankBalance accounts={bankLinks.get(method.id)} />
                     <span className="other-payment-method-type-badge" data-testid="type-badge">{getTypeBadgeLabel(method.type)}</span>
-                    {activeTab === 'active' ? (
-                      <button
-                        className="financial-cc-view-btn"
-                        onClick={() => onViewDetails && onViewDetails(method)}
-                        title={`View details for ${method.display_name}`}
-                      >
-                        View
-                      </button>
-                    ) : (
+                    {activeTab !== 'active' && (
                       <button
                         className="other-payment-method-reactivate-btn"
                         onClick={() => handleReactivate(method.id)}
@@ -940,10 +942,6 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
     setValidationErrors({});
   };
 
-  const handleUpdateValue = (investment) => {
-    setSelectedInvestmentId(investment.id);
-  };
-
   const handleViewDetails = (investment) => {
     setSelectedInvestmentId(investment.id);
   };
@@ -1038,7 +1036,6 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
                     investment={investment}
                     bankAccounts={bankLinks.get(investment.id)}
                     needsUpdate={highlightIds.includes(investment.id)}
-                    onUpdateValue={handleUpdateValue}
                     onViewDetails={handleViewDetails}
                     onEdit={handleEditInvestment}
                     onDelete={handleDelete}

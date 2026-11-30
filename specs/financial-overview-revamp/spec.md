@@ -117,7 +117,10 @@ The owner (2026-11-30): "It's a long list still (categorized at least), a bit na
 - **Shared pieces:** `components/financial/FinancialBars.jsx` (`CompositionBar`, `MeterBar`, `utilizationTone`); maths in `utils/financialOverview.js` (`composition`, `formatShare`, `cardUtilization`, `mortgageEquity`).
 - **Tests:** helpers (parts merge into Other, shares sum to 1, share formatting, utilization, equity incl. underwater and missing values), the Overview meters, equity text and the strip (order, opening, no strip when nothing waits), the header bars' accessible names and the no-bar case, the Payment Methods meter, `LoanRow` equity.
 
-## Out of scope
+## Follow-up (owner, 2026-11-30, after reviewing on staging)
+
+- **Headings stand out more:** each Overview block has a shaded header band with its icon (💳 🏦 📈), a coloured top accent (blue, red, green) and a 16px bold title and total.
+- **All investments visible:** 
 
 - A net worth trend over time (needs an endpoint returning month-end totals).
 - Backend changes.

@@ -1,10 +1,13 @@
 import React from 'react';
 import { formatCurrency } from '../../utils/formatters';
+import RowMenu from '../shared/RowMenu';
+import { MeterBar } from '../financial/FinancialBars';
+import { mortgageEquity, formatShare } from '../../utils/financialOverview';
 import './LoanRow.css';
 
 /**
- * LoanRow — displays a single loan in the unified Financial Overview.
- * Shows loan name, balance, rate, type badge, conditional indicators, and quick action buttons.
+ * LoanRow — one loan in the Financial Overview's Loans tab. The row opens the loan's detail view; Log Payment stays
+ * visible when payment tracking is on, and Edit / Delete are in the ⋯ menu.
  */
 const LoanRow = ({ loan, needsUpdate = false, fixedExpenseCount = 0, onLogPayment, onViewDetails, onEdit, onDelete }) => {
   const {
@@ -25,11 +28,17 @@ const LoanRow = ({ loan, needsUpdate = false, fixedExpenseCount = 0, onLogPaymen
   };
 
   const typeBadge = getTypeBadge();
+  const equity = loan_type === 'mortgage' ? mortgageEquity(currentBalance, loan.estimated_property_value) : null;
 
   return (
-    <div className={`loan-row ${needsUpdate ? 'needs-update' : ''}`} data-testid={`loan-row-${id}`}>
+    <div className={`loan-row financial-row-stretch ${needsUpdate ? 'needs-update' : ''}`} data-testid={`loan-row-${id}`}>
       <div className="loan-row-content">
-        <div className="loan-row-info">
+        <button
+          type="button"
+          className="loan-row-info financial-row-open"
+          onClick={() => onViewDetails && onViewDetails(loan)}
+          title={`View details for ${name}`}
+        >
           <span className="loan-row-name">
             {name}
             <span className={`loan-row-type-badge ${typeBadge.className}`} data-testid="type-badge">
@@ -48,11 +57,18 @@ const LoanRow = ({ loan, needsUpdate = false, fixedExpenseCount = 0, onLogPaymen
           </span>
           <span className="loan-row-details">
             Rate: {currentRate != null && currentRate > 0 ? `${currentRate}%` : 'N/A'} | Balance: <span className="loan-row-balance-badge">{formatCurrency(currentBalance)}</span>
+            {equity && (
+              <span className="loan-row-equity">
+                <MeterBar fraction={equity.fraction} tone="good" label={`Equity ${formatShare(equity.fraction)} of the property value`} />
+                Equity {formatCurrency(equity.amount)} ({formatShare(equity.fraction)})
+              </span>
+            )}
           </span>
-        </div>
+        </button>
         <div className="loan-row-actions">
           {payment_tracking_enabled && (
             <button
+              type="button"
               className="financial-action-btn-primary"
               onClick={() => onLogPayment && onLogPayment(loan)}
               title={`Log payment for ${name}`}
@@ -61,27 +77,13 @@ const LoanRow = ({ loan, needsUpdate = false, fixedExpenseCount = 0, onLogPaymen
               Log Payment
             </button>
           )}
-          <button
-            className="financial-cc-view-btn"
-            onClick={() => onViewDetails && onViewDetails(loan)}
-            title={`View details for ${name}`}
-          >
-            View
-          </button>
-          <button
-            className="financial-action-btn-secondary"
-            onClick={() => onEdit && onEdit(loan)}
-            title={`Edit ${name}`}
-          >
-            Edit
-          </button>
-          <button
-            className="financial-action-btn-danger"
-            onClick={() => onDelete && onDelete(loan)}
-            title={`Delete ${name}`}
-          >
-            Delete
-          </button>
+          <RowMenu
+            label={`More actions for ${name}`}
+            items={[
+              { label: 'Edit', title: `Edit ${name}`, onSelect: () => onEdit && onEdit(loan) },
+              { label: 'Delete', title: `Delete ${name}`, danger: true, onSelect: () => onDelete && onDelete(loan) }
+            ]}
+          />
         </div>
       </div>
     </div>

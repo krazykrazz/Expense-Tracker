@@ -17,9 +17,12 @@ import CreditCardPaymentForm from '../credit-cards/CreditCardPaymentForm';
 import LoanRow from '../loans/LoanRow';
 import InvestmentRow from '../loans/InvestmentRow';
 import InvestmentGroups from './InvestmentGroups';
+import FinancialOverviewSummary from './FinancialOverviewSummary';
 import { netWorthInvestmentTotal } from '../../utils/investmentGroups';
+import { composition, cardUtilization, mortgageEquity, formatShare } from '../../utils/financialOverview';
+import { CompositionBar, MeterBar, utilizationTone } from './FinancialBars';
 import { validateName, validateAmount } from '../../utils/validation';
-import { formatCurrency, formatDate, formatCAD } from '../../utils/formatters';
+import { formatCurrency, formatDate, formatCAD, formatMonthYear } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
 import LoanDetailView from '../loans/LoanDetailView';
 import TotalDebtView from '../loans/TotalDebtView';
@@ -40,23 +43,33 @@ const sumActivePropertyValue = (loans) => (loans || [])
   .filter(l => !l.is_paid_off && l.loan_type === 'mortgage')
   .reduce((sum, l) => sum + (Number(l.estimated_property_value) || 0), 0);
 
-const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0 }) => {
+const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0, loans = [] }) => {
   const totalAssets = totalInvestments + totalPropertyValue;
   const netWorth = totalAssets - totalDebt;
   const isPositive = netWorth >= 0;
   const assetsTitle = totalPropertyValue > 0
     ? `Investments ${formatCurrency(totalInvestments)} + property value ${formatCurrency(totalPropertyValue)} (RESPs are not counted)`
     : 'Investments plus estimated property value of active mortgages (RESPs are not counted)';
+  const assetParts = composition([
+    { key: 'property', label: 'Property', value: totalPropertyValue },
+    { key: 'investments', label: 'Investments', value: totalInvestments }
+  ]);
+  const debtParts = composition(
+    (loans || []).filter(l => !l.is_paid_off).map(l => ({ key: String(l.id), label: l.name, value: l.currentBalance })),
+    4
+  );
 
   return (
     <div className="financial-net-worth-summary">
       <div className="financial-net-worth-item" title={assetsTitle}>
         <span className="financial-net-worth-label">Assets</span>
         <span data-testid="assets-value" className="financial-net-worth-value positive">{formatCurrency(totalAssets)}</span>
+        {assetParts.segments.length > 1 && <CompositionBar segments={assetParts.segments} label="Assets" palette="assets" />}
       </div>
       <div className="financial-net-worth-item">
         <span className="financial-net-worth-label">Liabilities</span>
         <span className="financial-net-worth-value negative">{formatCurrency(totalDebt)}</span>
+        {debtParts.segments.length > 1 && <CompositionBar segments={debtParts.segments} label="Liabilities" palette="liabilities" />}
       </div>
       <div className="financial-net-worth-item net-worth">
         <span className="financial-net-worth-label">Net Worth</span>
@@ -71,108 +84,61 @@ const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0 }
   );
 };
 
-// ─── CreditCardSummary ────────────────────────────────────────────────────────
+// ─── Tabs ─────────────────────────────────────────────────────────────────────
 
-const CreditCardSummary = ({ paymentMethods, onPaymentRecorded, onViewDetails }) => {
-  const [cardData, setCardData] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [payingCardId, setPayingCardId] = useState(null);
+// Section ids are the ones callers already pass as initialTab (ModalContext.openFinancialOverview)
+const FINANCIAL_TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'payment-methods', label: 'Payment Methods', shortLabel: 'Payments' },
+  { id: 'loans', label: 'Loans' },
+  { id: 'investments', label: 'Investments' },
+];
 
-  const creditCards = (paymentMethods || []).filter(m => m.type === 'credit_card' && m.is_active);
+const tabFor = (requested) => (FINANCIAL_TABS.some(t => t.id === requested) ? requested : 'overview');
 
-  const fetchCardData = useCallback(async () => {
-    if (creditCards.length === 0) { setLoading(false); return; }
-    setLoading(true);
-    const results = await Promise.all(
-      creditCards.map(async (card) => {
-        let statementBalance = null;
-        let cycleBalance = null;
-        const [cycleStatus, method] = await Promise.all([
-          getCurrentCycleStatus(card.id).catch(() => null),
-          getPaymentMethod(card.id).catch(() => null)
-        ]);
-        // Use same logic as CreditCardDetailView: prefer actual balance, fall back to calculated balance
-        // Both use calculateCycleBalance which includes previous cycle carry-forward
-        if (cycleStatus?.hasActualBalance) {
-          statementBalance = cycleStatus.actualBalance;
-        } else if (cycleStatus?.calculatedBalance != null) {
-          statementBalance = cycleStatus.calculatedBalance;
-        }
-        cycleBalance = method?.current_cycle?.total_amount ?? null;
-        return { id: card.id, name: card.display_name, currentBalance: card.current_balance, statementBalance, cycleBalance };
-      })
-    );
-    setCardData(results);
-    setLoading(false);
-  }, [paymentMethods]); // eslint-disable-line react-hooks/exhaustive-deps
+const FinancialTabs = ({ activeTab, counts, onSelect }) => {
+  const refs = useRef({});
 
-  useEffect(() => { fetchCardData(); }, [fetchCardData]);
-
-  // Another tab recorded a payment, statement or billing cycle
-  useSyncEvent('credit_card', () => fetchCardData());
-
-  if (creditCards.length === 0) return null;
-
-  const payingCard = payingCardId ? cardData.find(c => c.id === payingCardId) : null;
-
-  if (payingCard) {
-    return (
-      <div className="financial-cc-summary">
-        <CreditCardPaymentForm
-          paymentMethodId={payingCard.id}
-          paymentMethodName={payingCard.name}
-          currentBalance={payingCard.currentBalance}
-          onPaymentRecorded={async () => {
-            setPayingCardId(null);
-            await fetchCardData();
-            if (onPaymentRecorded) onPaymentRecorded();
-          }}
-          onCancel={() => setPayingCardId(null)}
-        />
-      </div>
-    );
-  }
+  const handleKeyDown = (event) => {
+    const index = FINANCIAL_TABS.findIndex(t => t.id === activeTab);
+    const last = FINANCIAL_TABS.length - 1;
+    const next = { ArrowRight: index === last ? 0 : index + 1, ArrowLeft: index === 0 ? last : index - 1, Home: 0, End: last }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const tab = FINANCIAL_TABS[next].id;
+    onSelect(tab);
+    refs.current[tab]?.focus();
+  };
 
   return (
-    <div className="financial-cc-summary">
-      <div className="financial-cc-summary-title">Credit Cards</div>
-      {loading ? (
-        <div className="financial-cc-summary-loading">Loading...</div>
-      ) : (
-        <div className="financial-cc-summary-grid">
-          <div className="financial-cc-summary-header-row">
-            <span>Card</span>
-            <span>Current</span>
-            <span>Statement</span>
-            <span>Cycle</span>
-            <span></span>
-          </div>
-          {cardData.map(card => (
-            <div key={card.id} className="financial-cc-summary-row">
-              <span className="financial-cc-name">{card.name}</span>
-              <span className="financial-cc-amount">{formatCurrency(card.currentBalance)}</span>
-              <span className="financial-cc-amount">{card.statementBalance != null ? formatCurrency(card.statementBalance) : '—'}</span>
-              <span className="financial-cc-amount">{card.cycleBalance != null ? formatCurrency(card.cycleBalance) : '—'}</span>
-              <span className="financial-cc-pay-cell">
-                <button
-                  className="financial-cc-view-btn"
-                  onClick={() => onViewDetails && onViewDetails(card)}
-                  title={`View details for ${card.name}`}
-                >
-                  View
-                </button>
-                <button
-                  className="financial-cc-pay-btn"
-                  onClick={() => setPayingCardId(card.id)}
-                  title={`Log payment for ${card.name}`}
-                >
-                  Pay
-                </button>
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+    <div className="financial-tabs" role="tablist" aria-label="Financial sections" onKeyDown={handleKeyDown}>
+      {FINANCIAL_TABS.map(tab => {
+        const selected = tab.id === activeTab;
+        const count = counts[tab.id];
+        return (
+          <button
+            key={tab.id}
+            ref={el => { refs.current[tab.id] = el; }}
+            type="button"
+            role="tab"
+            id={`financial-tab-${tab.id}`}
+            aria-selected={selected}
+            aria-controls={`financial-panel-${tab.id}`}
+            aria-label={count != null ? `${tab.label} ${count}` : tab.label}
+            tabIndex={selected ? 0 : -1}
+            className={`financial-tab${selected ? ' active' : ''}`}
+            onClick={() => onSelect(tab.id)}
+          >
+            {tab.shortLabel ? (
+              <>
+                <span className="financial-tab-label-long">{tab.label}</span>
+                <span className="financial-tab-label-short">{tab.shortLabel}</span>
+              </>
+            ) : tab.label}
+            {count != null && <span className="financial-tab-count">{count}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 };
@@ -227,7 +193,7 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
           }
           cycleBalance = method?.current_cycle?.total_amount ?? null;
         }
-        return { id: card.id, name: card.display_name, currentBalance: card.current_balance, statementBalance, cycleBalance };
+        return { id: card.id, name: card.display_name, currentBalance: card.current_balance, creditLimit: card.credit_limit, statementBalance, cycleBalance };
       })
     );
     // Skip state update if this fetch was superseded by a newer one
@@ -322,11 +288,33 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                     </div>
                     {filteredCardData.map(card => {
                       const balancePill = cardBalanceProps(balanceChecks.get(card.id));
+                      const utilization = activeTab === 'active' ? cardUtilization(card.currentBalance, card.creditLimit) : null;
                       return (
-                      <div key={card.id} className="financial-cc-summary-row">
+                      <div key={card.id} className={`financial-cc-summary-row${activeTab === 'active' ? ' financial-row-stretch' : ''}`}>
                         <span className="financial-cc-name">
-                          {card.name}
-                          <BankLinkedBadge accounts={bankLinks.get(card.id)} name={card.name} />
+                          <span className="financial-cc-name-line">
+                            {activeTab === 'active' ? (
+                              <button
+                                type="button"
+                                className="financial-row-open financial-cc-open"
+                                onClick={() => onViewDetails && onViewDetails(card)}
+                                title={`View details for ${card.name}`}
+                              >
+                                {card.name}
+                              </button>
+                            ) : card.name}
+                            <BankLinkedBadge accounts={bankLinks.get(card.id)} name={card.name} />
+                          </span>
+                          {utilization !== null && (
+                            <span className="financial-cc-util">
+                              <MeterBar
+                                fraction={utilization}
+                                tone={utilizationTone(utilization)}
+                                label={`${formatShare(utilization)} of ${formatCurrency(card.creditLimit)} limit used`}
+                              />
+                              <span className="financial-cc-util-text">{formatShare(utilization)}</span>
+                            </span>
+                          )}
                         </span>
                         <span className={`financial-cc-amount${balancePill.className}`} {...balancePill.attrs}>
                           {formatCurrency(card.currentBalance)}
@@ -336,22 +324,14 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                         <span className="financial-cc-amount">{card.cycleBalance != null ? formatCurrency(card.cycleBalance) : '—'}</span>
                         <span className="financial-cc-pay-cell">
                           {activeTab === 'active' ? (
-                            <>
-                              <button
-                                className="financial-cc-view-btn"
-                                onClick={() => onViewDetails && onViewDetails(card)}
-                                title={`View details for ${card.name}`}
-                              >
-                                View
-                              </button>
-                              <button
-                                className="financial-cc-pay-btn"
-                                onClick={() => setPayingCardId(card.id)}
-                                title={`Log payment for ${card.name}`}
-                              >
-                                Pay
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              className="financial-cc-pay-btn"
+                              onClick={() => setPayingCardId(card.id)}
+                              title={`Log payment for ${card.name}`}
+                            >
+                              Pay
+                            </button>
                           ) : (
                             <button
                               className="financial-cc-reactivate-btn"
@@ -374,22 +354,23 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
               <div data-testid="other-subsection" className="payment-methods-other-subsection">
                 {creditCards.length > 0 && <div className="payment-methods-subsection-divider">Other Payment Methods</div>}
                 {otherMethods.map(method => (
-                  <div key={method.id} className="other-payment-method-row">
+                  <div key={method.id} className={`other-payment-method-row${activeTab === 'active' ? ' financial-row-stretch' : ''}`}>
                     <span className="other-payment-method-name">
-                      {method.display_name}
+                      {activeTab === 'active' ? (
+                        <button
+                          type="button"
+                          className="financial-row-open"
+                          onClick={() => onViewDetails && onViewDetails(method)}
+                          title={`View details for ${method.display_name}`}
+                        >
+                          {method.display_name}
+                        </button>
+                      ) : method.display_name}
                       <BankLinkedBadge accounts={bankLinks.get(method.id)} name={method.display_name} />
                     </span>
                     <BankBalance accounts={bankLinks.get(method.id)} />
                     <span className="other-payment-method-type-badge" data-testid="type-badge">{getTypeBadgeLabel(method.type)}</span>
-                    {activeTab === 'active' ? (
-                      <button
-                        className="financial-cc-view-btn"
-                        onClick={() => onViewDetails && onViewDetails(method)}
-                        title={`View details for ${method.display_name}`}
-                      >
-                        View
-                      </button>
-                    ) : (
+                    {activeTab !== 'active' && (
                       <button
                         className="other-payment-method-reactivate-btn"
                         onClick={() => handleReactivate(method.id)}
@@ -412,7 +393,7 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
 
 // ─── LoansSection ─────────────────────────────────────────────────────────────
 
-const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtChange, onTotalPropertyValueChange }) => {
+const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtChange, onTotalPropertyValueChange, onLoansChange, openItemId = null, onOpenItemHandled }) => {
   const [loans, setLoans] = useState([]);
   const [activeTab, setActiveTab] = useState('active');
   const [loading, setLoading] = useState(false);
@@ -447,13 +428,14 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
         .reduce((sum, l) => sum + (l.currentBalance || 0), 0);
       if (onTotalDebtChange) onTotalDebtChange(totalDebt);
       if (onTotalPropertyValueChange) onTotalPropertyValueChange(sumActivePropertyValue(loanList));
+      if (onLoansChange) onLoansChange(loanList);
     } catch (err) {
       setError(err.message || 'Unable to load loans.');
       logger.error('Error fetching loans:', err);
     } finally {
       setLoading(false);
     }
-  }, [onTotalDebtChange, onTotalPropertyValueChange]);
+  }, [onTotalDebtChange, onTotalPropertyValueChange, onLoansChange]);
 
   const fetchFixedExpenseCounts = async (loansList) => {
     const counts = {};
@@ -469,6 +451,13 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
   };
 
   useEffect(() => { fetchLoans(); }, [fetchLoans]);
+
+  // Opened from the Overview tab: show that loan's detail once the list has it
+  useEffect(() => {
+    if (openItemId == null || !loans.some(l => l.id === openItemId)) return;
+    setSelectedLoanId(openItemId);
+    if (onOpenItemHandled) onOpenItemHandled();
+  }, [openItemId, loans, onOpenItemHandled]);
 
   // Loan payments/balances and linked fixed expenses changed in another tab
   useSyncEvent(['loan', 'fixed_expense'], () => fetchLoans());
@@ -840,7 +829,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
 
 // ─── InvestmentsSection ───────────────────────────────────────────────────────
 
-const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsChange }) => {
+const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsChange, openItemId = null, onOpenItemHandled }) => {
   const bankLinks = useInvestmentBankLinks();
   const [investments, setInvestments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -869,6 +858,13 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
   }, [onTotalInvestmentsChange]);
 
   useEffect(() => { fetchInvestments(); }, [fetchInvestments]);
+
+  // Opened from the Overview tab: show that investment's detail once the list has it
+  useEffect(() => {
+    if (openItemId == null || !investments.some(i => i.id === openItemId)) return;
+    setSelectedInvestmentId(openItemId);
+    if (onOpenItemHandled) onOpenItemHandled();
+  }, [openItemId, investments, onOpenItemHandled]);
 
   // The form is at the top of the list: bring it into view when it opens from a row or group lower down, below
   // the modal's sticky header
@@ -972,10 +968,6 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
     setValidationErrors({});
   };
 
-  const handleUpdateValue = (investment) => {
-    setSelectedInvestmentId(investment.id);
-  };
-
   const handleViewDetails = (investment) => {
     setSelectedInvestmentId(investment.id);
   };
@@ -1070,7 +1062,6 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
                     investment={investment}
                     bankAccounts={bankLinks.get(investment.id)}
                     needsUpdate={highlightIds.includes(investment.id)}
-                    onUpdateValue={handleUpdateValue}
                     onViewDetails={handleViewDetails}
                     onEdit={handleEditInvestment}
                     onDelete={handleDelete}
@@ -1115,6 +1106,49 @@ const FinancialOverviewModal = ({
   const [selectedCreditCard, setSelectedCreditCard] = useState(null);
   const [showPaymentMethodForm, setShowPaymentMethodForm] = useState(false);
   const [editingPaymentMethod, setEditingPaymentMethod] = useState(null);
+  const [activeTab, setActiveTab] = useState(() => tabFor(initialTab));
+  const [overviewLoans, setOverviewLoans] = useState(null);
+  const [overviewInvestments, setOverviewInvestments] = useState(null);
+  const [openItem, setOpenItem] = useState(null);
+
+  // Each opening starts on the tab it was asked for (reminders and the expense form link to a section)
+  useEffect(() => {
+    if (isOpen) { setActiveTab(tabFor(initialTab)); setOpenItem(null); }
+  }, [isOpen, initialTab]);
+
+  // The header totals and the Overview tab share these lists
+  const fetchTotals = useCallback(async () => {
+    try {
+      const [loansData, investmentsData] = await Promise.all([
+        getAllLoans(),
+        getAllInvestments(),
+      ]);
+      setOverviewLoans(loansData || []);
+      setOverviewInvestments(investmentsData || []);
+      const debt = (loansData || [])
+        .filter(l => !l.is_paid_off)
+        .reduce((sum, l) => sum + (l.currentBalance || 0), 0);
+      const assets = netWorthInvestmentTotal(investmentsData);
+      if (!_testNetWorth) {
+        setTotalDebt(debt);
+        setTotalInvestments(assets);
+        setTotalPropertyValue(sumActivePropertyValue(loansData));
+      }
+    } catch (err) {
+      logger.error('Error fetching totals in FinancialOverviewModal:', err);
+    }
+  }, [_testNetWorth]);
+
+  const fetchCreditCards = useCallback(async () => {
+    try {
+      const pmData = await getPaymentMethods();
+      setCreditCardMethods(pmData || []);
+    } catch (err) {
+      logger.error('Error fetching payment methods in FinancialOverviewModal:', err);
+    }
+  }, []);
+
+  const refreshOverview = useCallback(() => Promise.all([fetchTotals(), fetchCreditCards()]), [fetchTotals, fetchCreditCards]);
 
   // Fetch reminder status and payment methods on open
   useEffect(() => {
@@ -1134,40 +1168,25 @@ const FinancialOverviewModal = ({
       }
     };
 
-    // Fetch totals independently so NetWorthSummary is correct
-    const fetchTotals = async () => {
-      try {
-        const [loansData, investmentsData] = await Promise.all([
-          getAllLoans(),
-          getAllInvestments(),
-        ]);
-        const debt = (loansData || [])
-          .filter(l => !l.is_paid_off)
-          .reduce((sum, l) => sum + (l.currentBalance || 0), 0);
-        const assets = netWorthInvestmentTotal(investmentsData);
-        if (!_testNetWorth) {
-          setTotalDebt(debt);
-          setTotalInvestments(assets);
-          setTotalPropertyValue(sumActivePropertyValue(loansData));
-        }
-      } catch (err) {
-        logger.error('Error fetching totals in FinancialOverviewModal:', err);
-      }
-    };
+    Promise.all([fetchReminders(), fetchTotals(), fetchCreditCards()]);
+  }, [isOpen, year, month, fetchTotals, fetchCreditCards]);
 
-    const fetchCreditCards = async () => {
-      try {
-        const pmData = await getPaymentMethods();
-        setCreditCardMethods(pmData || []);
-      } catch (err) {
-        logger.error('Error fetching payment methods in FinancialOverviewModal:', err);
-      }
-    };
+  useSyncEvent(['loan', 'investment', 'credit_card'], () => { if (isOpen && activeTab === 'overview') refreshOverview(); });
 
-    const fetchOnOpen = () => Promise.all([fetchReminders(), fetchTotals(), fetchCreditCards()]);
+  const selectTab = (tab) => {
+    if (tab === activeTab) return;
+    setActiveTab(tab);
+    setOpenItem(null);
+    // Back on the Overview: pick up whatever was changed in a section tab
+    if (tab === 'overview') refreshOverview();
+  };
 
-    fetchOnOpen();
-  }, [isOpen, year, month, _testNetWorth]);
+  const openFromOverview = (tab, id) => {
+    setActiveTab(tab);
+    setOpenItem({ tab, id });
+  };
+
+  const clearOpenItem = useCallback(() => setOpenItem(null), []);
 
   const handleClose = () => {
     if (onUpdate) onUpdate();
@@ -1199,6 +1218,12 @@ const FinancialOverviewModal = ({
 
   if (!isOpen) return null;
 
+  const tabCounts = {
+    'payment-methods': creditCardMethods.filter(m => m.is_active).length,
+    loans: overviewLoans ? overviewLoans.length : null,
+    investments: overviewInvestments ? overviewInvestments.length : null,
+  };
+
   if (showPaymentMethodForm) {
     return (
       <div className="modal-overlay" onClick={handleClose}>
@@ -1222,40 +1247,75 @@ const FinancialOverviewModal = ({
             <h2><Icon name="briefcase" size={22} className="modal-title-icon" />Financial Overview</h2>
             <button className="financial-modal-close" onClick={handleClose} aria-label="Close">✕</button>
           </div>
-          <NetWorthSummary totalInvestments={totalInvestments} totalDebt={totalDebt} totalPropertyValue={totalPropertyValue} />
+          <NetWorthSummary totalInvestments={totalInvestments} totalDebt={totalDebt} totalPropertyValue={totalPropertyValue} loans={overviewLoans} />
+          <FinancialTabs activeTab={activeTab} counts={tabCounts} onSelect={selectTab} />
         </div>
 
-        <div className="financial-unified-content">
+        <div
+          className="financial-unified-content"
+          role="tabpanel"
+          id={`financial-panel-${activeTab}`}
+          aria-labelledby={`financial-tab-${activeTab}`}
+        >
+          {activeTab === 'overview' && (
+            overviewLoans === null || overviewInvestments === null ? (
+              <div className="financial-section-loading">Loading...</div>
+            ) : (
+              <FinancialOverviewSummary
+                paymentMethods={creditCardMethods}
+                loans={overviewLoans}
+                investments={overviewInvestments}
+                highlightLoanIds={highlightLoanIds}
+                highlightInvestmentIds={highlightInvestmentIds}
+                monthLabel={year && month ? formatMonthYear(year, month) : null}
+                onOpenTab={selectTab}
+                onOpenCard={handleCreditCardViewDetails}
+                onOpenLoan={(id) => openFromOverview('loans', id)}
+                onOpenInvestment={(id) => openFromOverview('investments', id)}
+              />
+            )
+          )}
 
-          <PaymentMethodsSection
-            paymentMethods={creditCardMethods}
-            loading={false}
-            onPaymentRecorded={async () => {
-              try {
-                const pmData = await getPaymentMethods();
-                setCreditCardMethods(pmData || []);
-              } catch (err) {
-                logger.error('Error refreshing payment methods after payment:', err);
-              }
-            }}
-            onViewDetails={handleCreditCardViewDetails}
-            onAddNew={() => { setEditingPaymentMethod(null); setShowPaymentMethodForm(true); }}
-          />
+          {activeTab === 'payment-methods' && (
+            <PaymentMethodsSection
+              paymentMethods={creditCardMethods}
+              loading={false}
+              onPaymentRecorded={async () => {
+                try {
+                  const pmData = await getPaymentMethods();
+                  setCreditCardMethods(pmData || []);
+                } catch (err) {
+                  logger.error('Error refreshing payment methods after payment:', err);
+                }
+              }}
+              onViewDetails={handleCreditCardViewDetails}
+              onAddNew={() => { setEditingPaymentMethod(null); setShowPaymentMethodForm(true); }}
+            />
+          )}
 
-          <LoansSection
-            year={year}
-            month={month}
-            onUpdate={onUpdate}
-            highlightIds={highlightLoanIds}
-            onTotalDebtChange={setTotalDebt}
-            onTotalPropertyValueChange={setTotalPropertyValue}
-          />
+          {activeTab === 'loans' && (
+            <LoansSection
+              year={year}
+              month={month}
+              onUpdate={onUpdate}
+              highlightIds={highlightLoanIds}
+              onTotalDebtChange={setTotalDebt}
+              onTotalPropertyValueChange={setTotalPropertyValue}
+              onLoansChange={setOverviewLoans}
+              openItemId={openItem?.tab === 'loans' ? openItem.id : null}
+              onOpenItemHandled={clearOpenItem}
+            />
+          )}
 
-          <InvestmentsSection
-            onUpdate={onUpdate}
-            highlightIds={highlightInvestmentIds}
-            onTotalInvestmentsChange={setTotalInvestments}
-          />
+          {activeTab === 'investments' && (
+            <InvestmentsSection
+              onUpdate={onUpdate}
+              highlightIds={highlightInvestmentIds}
+              onTotalInvestmentsChange={setTotalInvestments}
+              openItemId={openItem?.tab === 'investments' ? openItem.id : null}
+              onOpenItemHandled={clearOpenItem}
+            />
+          )}
         </div>
 
         <CreditCardDetailView

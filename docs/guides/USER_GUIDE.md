@@ -117,18 +117,18 @@ The application supports multi-device access with automatic data synchronization
 
 ### Viewing Payment Methods
 
-Click **"Financial"** in the month selector. The Financial Overview shows Payment Methods, Loans and Investments sections, with net worth in the header. Payment methods are split into **Active** and **Inactive** tabs.
+Click **"Financial"** in the month selector. The Financial Overview shows net worth in the header, with a bar under **Assets** (property / investments) and **Liabilities** (each loan) showing what they are made of, and four tabs: **Overview** (each area's total and main items at a glance: credit cards with their balances and how much of the limit is used, active loans with the mortgage's equity, the largest investments and any RESPs; a strip at the top lists the loan balances and investment values still to enter for the month; click a row or a strip item to open it, or **View all →** to open its tab), **Payment Methods**, **Loans** and **Investments**. Reminders and links elsewhere in the app open the matching tab. Payment methods are split into **Active** and **Inactive** tabs.
 
 ### Adding Payment Methods
 
-1. Click **"+ Add"** in the Payment Methods section
+1. Click **"+ Add"** in the Payment Methods tab
 2. Select the type: Cash, Cheque, Debit, or Credit Card
 3. Enter the display name and full name
 4. For credit cards, enter the credit limit, payment due day and statement closing day (both required)
 
 ### Credit Card Features
 
-Click **View** on a credit card to open its detail view:
+Click a credit card's row to open its detail view:
 
 - **View Balance**: Current balance (anchored to the latest billing cycle) and credit utilization
 - **Log Payment**: Record payments that reduce the balance
@@ -217,7 +217,7 @@ Payment methods linked to a bank account show a small green bank icon on the Fin
 
 ### Checking Card Balances Against the Bank
 
-On the Financial page, a linked credit card's **Current** balance turns **green** when it matches the bank, or **red-orange** when it doesn't, just like the payment pill in the expense list. Hover it for both balances and a quick summary. Click **View** to see the bank's balance under Current Balance; when they differ, a short **Why it differs from the bank** list shows the likely causes, each with its amount:
+On the Financial page, a linked credit card's **Current** balance turns **green** when it matches the bank, or **red-orange** when it doesn't, just like the payment pill in the expense list. Hover it for both balances and a quick summary. Click the card to see the bank's balance under Current Balance; when they differ, a short **Why it differs from the bank** list shows the likely causes, each with its amount:
 
 - something at the bank that isn't in the tracker, such as a refund you ignored or a charge still in the Inbox;
 - something in the tracker the bank doesn't have, such as a typo, the wrong card, a duplicate, or a charge not posted yet.
@@ -279,11 +279,11 @@ Use **"📋 Copy from Previous Month"** in the income modal, or **"📋 Carry Fo
 
 ### Viewing Loans
 
-Click **"Financial"** in the month selector. The Loans section has **Active Loans** and **Paid Off** tabs, and a **📊 View Total Debt Trend** button.
+Click **"Financial"** in the month selector and open the **Loans** tab. It has **Active Loans** and **Paid Off** tabs, and a **📊 View Total Debt Trend** button.
 
 ### Adding Loans
 
-1. Click **"+ Add"** in the Loans section
+1. Click **"+ Add"** in the Loans tab
 2. Select the loan type:
    - **Loan**: Traditional loans (car loans, student loans) with paydown progress tracking
    - **Line of Credit**: Revolving credit (HELOCs) with balance/rate visualization
@@ -291,7 +291,7 @@ Click **"Financial"** in the month selector. The Loans section has **Active Loan
 
 ### Recording Payments
 
-1. Click **View** on a loan to open its detail view (or **Log Payment** directly on the loan row)
+1. Click a loan's row to open its detail view (or **Log Payment** directly on the loan row). **Edit** and **Delete** are in the row's **⋯** menu
 2. Click **"Log Payment"** to record a payment
 3. Enter payment amount, date, and optional notes. When a suggested amount is available, it is pre-filled and labelled
 4. Balance is automatically calculated from payment history
@@ -311,17 +311,17 @@ Convert existing balance entries to payment format using the migration tool in t
 
 ### Viewing Investments
 
-Click **"Financial"** in the month selector and scroll to the Investments section.
+Click **"Financial"** in the month selector and open the **Investments** tab.
 
 ### Adding Investments
 
-1. Click **"+ Add"** in the Investments section
+1. Click **"+ Add"** in the Investments tab
 2. Select the type: TFSA, RRSP or RESP
 3. Enter the investment name and initial value
 
 ### Tracking Values
 
-1. Click **View** on any investment to see details
+1. Click an investment's row to see details (**Edit** and **Delete** are in the row's **⋯** menu)
 2. Add monthly value entries to track performance over time
 3. View line graphs showing investment value changes
 4. See chronological list of all value entries with change indicators and percentages

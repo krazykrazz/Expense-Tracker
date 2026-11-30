@@ -1,20 +1,30 @@
 /**
- * @invariant Button label consistency: For all financial sections (payment methods, loans, investments),
- * action buttons use consistent labels (View, Edit, Delete, Pay).
+ * @invariant Button label consistency: For all financial sections (payment methods, loans, investments), every row
+ * opens through a "View details for <name>" button, loans and investments keep Edit / Delete in one "More actions
+ * for <name>" menu, and the visible primary actions read Pay / Log Payment. Randomized names and list sizes catch
+ * label or count drift across sections.
  *
  * Property-based tests for button label consistency across financial sections.
  *
- * Feature: financial-overview-styling-consistency
+ * Feature: financial-overview-styling-consistency, financial-overview-revamp (slice 2)
  * Property 7: Button Label Consistency
  * Validates: Requirements 7.7
- *
- * For all financial sections (payment methods, loans, investments), action button labels
- * should be consistent (View, Edit, Delete, Pay).
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, cleanup, within } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, within, fireEvent } from '@testing-library/react';
 import * as fc from 'fast-check';
+import { uiPbtOptions } from '../../test/pbtArbitraries';
+
+// Each section is on its own tab: select it and wait for its section
+const SECTION_TABS = { payments: ['Payment Methods', 'payment-methods-section'], loans: ['Loans', 'loans-section'], investments: ['Investments', 'investments-section'] };
+const showSection = async (container, key) => {
+  const [label, testId] = SECTION_TABS[key];
+  fireEvent.click(within(container).getByRole('tab', { name: new RegExp(`^${label}`) }));
+  await waitFor(() => expect(within(container).getByTestId(testId)).toBeInTheDocument());
+  return within(container).getByTestId(testId);
+};
+const buttonsLabelled = (container, label) => Array.from(container.querySelectorAll('button')).filter(btn => btn.textContent.trim() === label);
 
 // ── Mock all dependencies ─────────────────────────────────────────────────────
 
@@ -61,7 +71,8 @@ vi.mock('../../utils/validation', () => ({
 vi.mock('../../utils/formatters', () => ({
   formatCurrency: (v) => `${Number(v || 0).toFixed(2)}`,
   formatDate: (d) => d || '',
-  formatCAD: (v) => `${Number(v || 0).toFixed(2)}`
+  formatCAD: (v) => `${Number(v || 0).toFixed(2)}`,
+  formatMonthYear: (y, m) => `${y}-${m}`
 }));
 
 vi.mock('../loans/LoanDetailView', () => ({ default: () => null }));
@@ -161,7 +172,7 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
    * - Pay/Log Payment buttons use consistent labels ("Pay" or "Log Payment")
    */
   describe('Property 7: Button Label Consistency', () => {
-    it('all View buttons across sections use consistent "View" or "View Details" labels', async () => {
+    it('every row in every tab opens through a "View details for <name>" button', async () => {
       await fc.assert(
         fc.asyncProperty(
           fc.array(creditCardArb, { minLength: 1, maxLength: 3 }).map(uniqueById),
@@ -183,60 +194,31 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             const { unmount, container } = render(
               <FinancialOverviewModal {...defaultModalProps} />
             );
+            await screen.findByRole('tab', { name: 'Overview' });
 
-            // Wait for all sections to render
-            await waitFor(() => {
-              expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
-              expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-              expect(screen.getByTestId('investments-section')).toBeInTheDocument();
-            });
+            const openTitles = (section) => Array.from(section.querySelectorAll('button.financial-row-open')).map(b => b.getAttribute('title'));
 
-            // Collect all View button labels
-            const viewButtonLabels = new Set();
+            const pmSection = await showSection(container, 'payments');
+            await waitFor(() => expect(openTitles(pmSection)).toHaveLength(paymentMethods.length));
+            expect(openTitles(pmSection).sort()).toEqual(paymentMethods.map(m => `View details for ${m.display_name}`).sort());
 
-            // Check credit card View buttons
-            const ccButtons = container.querySelectorAll('.financial-cc-view-btn');
-            ccButtons.forEach(btn => {
-              viewButtonLabels.add(btn.textContent.trim());
-            });
+            const loanSection = await showSection(container, 'loans');
+            expect(openTitles(loanSection).sort()).toEqual(loans.map(l => `View details for ${l.name}`).sort());
 
-            // Check other payment method View buttons
-            const otherButtons = container.querySelectorAll('.financial-cc-view-btn');
-            otherButtons.forEach(btn => {
-              viewButtonLabels.add(btn.textContent.trim());
-            });
+            const investmentSection = await showSection(container, 'investments');
+            expect(openTitles(investmentSection).sort()).toEqual(investments.map(i => `View details for ${i.name}`).sort());
 
-            // Check loan View buttons (using test ID or class)
-            const loanSection = screen.getByTestId('loans-section');
-            const loanViewButtons = within(loanSection).getAllByText(/^View$/);
-            loanViewButtons.forEach(btn => {
-              viewButtonLabels.add(btn.textContent.trim());
-            });
-
-            // Check investment View buttons
-            const investmentSection = screen.getByTestId('investments-section');
-            const investmentViewButtons = within(investmentSection).getAllByText(/^View$/);
-            investmentViewButtons.forEach(btn => {
-              viewButtonLabels.add(btn.textContent.trim());
-            });
-
-            // Verify that View button labels are from the allowed set
-            const allowedViewLabels = new Set(['View']);
-            viewButtonLabels.forEach(label => {
-              expect(allowedViewLabels.has(label)).toBe(true);
-            });
-
-            // Verify that we found at least some View buttons
-            expect(viewButtonLabels.size).toBeGreaterThan(0);
+            // No separate View buttons remain
+            expect(buttonsLabelled(container, 'View')).toHaveLength(0);
 
             unmount();
           }
         ),
-        { numRuns: 100 }
+        uiPbtOptions()
       );
     });
 
-    it('all Edit buttons across sections use "Edit" label', async () => {
+    it('every loan and investment row has one "More actions for <name>" menu and no loose Edit / Delete buttons', async () => {
       await fc.assert(
         fc.asyncProperty(
           fc.array(loanArb, { minLength: 1, maxLength: 3 }).map(uniqueById),
@@ -251,76 +233,22 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             const { unmount, container } = render(
               <FinancialOverviewModal {...defaultModalProps} />
             );
+            await screen.findByRole('tab', { name: 'Overview' });
 
-            // Wait for sections to render
-            await waitFor(() => {
-              expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-              expect(screen.getByTestId('investments-section')).toBeInTheDocument();
-            });
+            const menuLabels = () => Array.from(container.querySelectorAll('.row-menu-button')).map(b => b.getAttribute('aria-label'));
 
-            // Collect all Edit button labels
-            const editButtons = container.querySelectorAll('button');
-            const editButtonLabels = Array.from(editButtons)
-              .filter(btn => btn.textContent.trim() === 'Edit')
-              .map(btn => btn.textContent.trim());
+            await showSection(container, 'loans');
+            expect(menuLabels().sort()).toEqual(loans.map(l => `More actions for ${l.name}`).sort());
+            expect([...buttonsLabelled(container, 'Edit'), ...buttonsLabelled(container, 'Delete')]).toHaveLength(0);
 
-            // Verify that all Edit buttons have exactly "Edit" label
-            editButtonLabels.forEach(label => {
-              expect(label).toBe('Edit');
-            });
-
-            // Verify we found Edit buttons (loans + investments)
-            const expectedEditButtonCount = loans.length + investments.length;
-            expect(editButtonLabels.length).toBe(expectedEditButtonCount);
+            await showSection(container, 'investments');
+            expect(menuLabels().sort()).toEqual(investments.map(i => `More actions for ${i.name}`).sort());
+            expect([...buttonsLabelled(container, 'Edit'), ...buttonsLabelled(container, 'Delete')]).toHaveLength(0);
 
             unmount();
           }
         ),
-        { numRuns: 100 }
-      );
-    });
-
-    it('all Delete buttons across sections use "Delete" label', async () => {
-      await fc.assert(
-        fc.asyncProperty(
-          fc.array(loanArb, { minLength: 1, maxLength: 3 }).map(uniqueById),
-          fc.array(investmentArb, { minLength: 1, maxLength: 3 }).map(uniqueById),
-          async (loans, investments) => {
-            cleanup();
-
-            loanApi.getAllLoans.mockResolvedValue(loans);
-            investmentApi.getAllInvestments.mockResolvedValue(investments);
-            paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
-
-            const { unmount, container } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
-            );
-
-            // Wait for sections to render
-            await waitFor(() => {
-              expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-              expect(screen.getByTestId('investments-section')).toBeInTheDocument();
-            });
-
-            // Collect all Delete button labels
-            const deleteButtons = container.querySelectorAll('button');
-            const deleteButtonLabels = Array.from(deleteButtons)
-              .filter(btn => btn.textContent.trim() === 'Delete')
-              .map(btn => btn.textContent.trim());
-
-            // Verify that all Delete buttons have exactly "Delete" label
-            deleteButtonLabels.forEach(label => {
-              expect(label).toBe('Delete');
-            });
-
-            // Verify we found Delete buttons (loans + investments)
-            const expectedDeleteButtonCount = loans.length + investments.length;
-            expect(deleteButtonLabels.length).toBe(expectedDeleteButtonCount);
-
-            unmount();
-          }
-        ),
-        { numRuns: 100 }
+        uiPbtOptions()
       );
     });
 
@@ -345,24 +273,22 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             const { unmount, container } = render(
               <FinancialOverviewModal {...defaultModalProps} />
             );
-
-            // Wait for sections to render
-            await waitFor(() => {
-              expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
-              expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-            });
+            await screen.findByRole('tab', { name: 'Overview' });
 
             // Collect all Pay/Log Payment button labels
             const paymentButtonLabels = new Set();
 
             // Check credit card Pay buttons
-            const ccPayButtons = container.querySelectorAll('.financial-cc-pay-btn');
+            await showSection(container, 'payments');
+            await waitFor(() => expect(container.querySelectorAll('.financial-cc-pay-btn').length).toBeGreaterThan(0));
+            const ccPayButtons = Array.from(container.querySelectorAll('.financial-cc-pay-btn'));
             ccPayButtons.forEach(btn => {
               paymentButtonLabels.add(btn.textContent.trim());
             });
 
             // Check loan Log Payment buttons
-            const loanPayButtons = container.querySelectorAll('[data-testid="log-payment-button"]');
+            await showSection(container, 'loans');
+            const loanPayButtons = Array.from(container.querySelectorAll('[data-testid="log-payment-button"]'));
             loanPayButtons.forEach(btn => {
               paymentButtonLabels.add(btn.textContent.trim());
             });
@@ -414,13 +340,8 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue(paymentMethods);
 
             const { unmount, container } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
-
-            // Wait for modal to render
-            await waitFor(() => {
-              expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
-            });
 
             // Collect all button labels
             const allButtons = container.querySelectorAll('button');

@@ -95,7 +95,7 @@ describe('InvestmentRow bank balance (spec 4.1a)', () => {
     render(<InvestmentRow investment={investment} bankAccounts={[link()]} />);
 
     const main = screen.getByTestId('investment-row-1').querySelector('.investment-row-main');
-    const children = [...main.children].map(child => child.className);
+    const children = [...main.children].map(child => child.classList[0]);
     expect(children).toEqual(['investment-row-info', 'bank-balance', 'investment-row-actions']);
   });
 

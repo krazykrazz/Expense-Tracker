@@ -24,9 +24,9 @@ Frontend: `frontend/src/components/financial/FinancialOverviewModal.jsx`, `front
 
 ### Payment Method Management
 
-Open the **Financial** button in the month selector; payment methods appear in the **Payment Methods** section of the Financial Overview modal:
+Open the **Financial** button in the month selector; payment methods appear in the **Payment Methods** tab of the Financial Overview modal (the **Overview** tab lists the active credit cards with their balances):
 
-- **Active / Inactive tabs**; credit cards are listed in a summary grid (Card, Current, Statement, Cycle) with **View** and **Pay** buttons, followed by **Other Payment Methods**
+- **Active / Inactive tabs**; credit cards are listed in a summary grid (Card, Current, Statement, Cycle) with a **Pay** button and a bar showing how much of the limit is used (green under 30%, amber under 70%, red above; click the row to open the card), followed by **Other Payment Methods** (click one to edit it)
 - **+ Add** opens `PaymentMethodForm` (Add/Edit Payment Method)
 - **Deactivate / Activate** from the edit form, or **Deactivate** in the credit card detail view; inactive cards can be **Reactivated** from the Inactive tab. The last active payment method cannot be deactivated
 - Inactive methods are hidden from new-expense dropdowns; when editing an expense that uses one, it is shown under an "Inactive" group with an "(inactive)" suffix
@@ -167,13 +167,13 @@ A new database is seeded (`backend/database/schema.js`) with: Cash (`cash`), Deb
 ### Creating a Payment Method
 
 1. Click **Financial** in the month selector
-2. In the Payment Methods section, click **+ Add**
+2. In the Payment Methods tab, click **+ Add**
 3. Select the type and fill in Display Name; for credit cards also Full Name, Payment Due Day and Statement Closing Day (Credit Limit is optional)
 4. Click **Create**
 
 ### Logging a Credit Card Payment
 
-1. In the Payment Methods section, click **Pay** on a card (or **View** → **💳 Log Payment**)
+1. In the Payment Methods tab, click **Pay** on a card (or open the card → **💳 Log Payment**)
 2. Enter amount, date and optional notes
 3. Click **Record Payment**
 

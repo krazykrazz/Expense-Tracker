@@ -1,0 +1,73 @@
+/* Composition bars (header) and meters (card utilization, mortgage equity) */
+
+.fo-composition {
+  width: 100%;
+  margin-top: var(--spacing-2, 8px);
+}
+
+.fo-composition-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-muted);
+}
+
+.fo-seg {
+  display: block;
+  height: 100%;
+}
+
+.fo-composition-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px var(--spacing-3, 12px);
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.fo-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.fo-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+/* Palettes by position: assets (property, investments), liabilities (largest loans, then Other) */
+.fo-palette-assets .fo-seg-0 { background: var(--color-primary); }
+.fo-palette-assets .fo-seg-1 { background: var(--color-positive); }
+.fo-palette-liabilities .fo-seg-0 { background: var(--color-negative); }
+.fo-palette-liabilities .fo-seg-1 { background: var(--color-warning); }
+.fo-palette-liabilities .fo-seg-2 { background: light-dark(#7c3aed, #a78bfa); }
+.fo-palette-liabilities .fo-seg-3 { background: var(--border-strong); }
+
+.fo-meter {
+  display: inline-block;
+  width: 120px;
+  max-width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  border: 1px solid var(--border-default);
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.fo-meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--text-tertiary);
+}
+
+.fo-meter-good .fo-meter-fill { background: var(--color-positive); }
+.fo-meter-warn .fo-meter-fill { background: var(--color-warning); }
+.fo-meter-high .fo-meter-fill { background: var(--color-negative); }

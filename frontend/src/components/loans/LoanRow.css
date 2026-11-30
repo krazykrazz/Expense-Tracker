@@ -34,6 +34,7 @@
 }
 
 .loan-row-info {
+  display: block;
   flex: 1;
   min-width: 0;
 }
@@ -112,6 +113,14 @@
   color: var(--financial-text-secondary, #64748b);
 }
 
+.loan-row-equity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  font-weight: var(--font-medium);
+  color: var(--color-positive-text);
+}
+
 .loan-row-balance {
   display: inline-block;
   font-weight: var(--font-semibold);
@@ -139,103 +148,6 @@
   flex-shrink: 0;
 }
 
-/* Use shared financial action button classes from FinancialOverviewModal.css */
-.loan-row-log-payment-button {
-  /* Inherits from .financial-action-btn-primary */
-  padding: var(--financial-btn-padding, 6px 14px);
-  font-size: var(--financial-btn-font-size, 13px);
-  font-weight: 600;
-  background: var(--financial-btn-primary-bg, #047857);
-  color: white;
-  border: 1px solid var(--financial-btn-primary-bg, #047857);
-  border-radius: var(--financial-btn-border-radius, 6px);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 150ms ease;
-}
-
-.loan-row-log-payment-button:hover:not(:disabled) { 
-  background: var(--financial-btn-primary-hover, #065f46);
-  border-color: var(--financial-btn-primary-hover, #065f46);
-}
-
-.loan-row-log-payment-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.loan-row-view-button {
-  /* Inherits from .financial-action-btn-secondary */
-  padding: var(--financial-btn-padding, 6px 14px);
-  font-size: var(--financial-btn-font-size, 13px);
-  font-weight: 600;
-  background: var(--financial-btn-secondary-bg, #f8fafc);
-  color: var(--financial-text-primary, #334155);
-  border: 1px solid var(--financial-btn-secondary-border, #cbd5e1);
-  border-radius: var(--financial-btn-border-radius, 6px);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 150ms ease;
-}
-
-.loan-row-view-button:hover:not(:disabled) { 
-  background: var(--financial-btn-secondary-hover, #e2e8f0);
-  border-color: var(--financial-btn-secondary-border-hover, #94a3b8);
-}
-
-.loan-row-view-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.loan-row-edit-button {
-  /* Inherits from .financial-action-btn-secondary */
-  padding: var(--financial-btn-padding, 6px 14px);
-  font-size: var(--financial-btn-font-size, 13px);
-  font-weight: 600;
-  background: var(--financial-btn-secondary-bg, #f8fafc);
-  color: var(--financial-text-primary, #334155);
-  border: 1px solid var(--financial-btn-secondary-border, #cbd5e1);
-  border-radius: var(--financial-btn-border-radius, 6px);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 150ms ease;
-}
-
-.loan-row-edit-button:hover:not(:disabled) { 
-  background: var(--financial-btn-secondary-hover, #e2e8f0);
-  border-color: var(--financial-btn-secondary-border-hover, #94a3b8);
-}
-
-.loan-row-edit-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.loan-row-delete-button {
-  /* Inherits from .financial-action-btn-danger */
-  padding: var(--financial-btn-padding, 6px 14px);
-  font-size: var(--financial-btn-font-size, 13px);
-  font-weight: 600;
-  background: var(--financial-btn-secondary-bg, #f8fafc);
-  color: var(--financial-btn-danger-text, #dc2626);
-  border: 1px solid var(--financial-btn-secondary-border, #cbd5e1);
-  border-radius: var(--financial-btn-border-radius, 6px);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 150ms ease;
-}
-
-.loan-row-delete-button:hover:not(:disabled) { 
-  background: var(--financial-btn-danger-hover-bg, #fee2e2);
-  border-color: var(--financial-btn-danger-border-hover, #dc2626);
-}
-
-.loan-row-delete-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 @media (max-width: 768px) {
   .loan-row-content {
     flex-direction: column;
@@ -255,11 +167,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .loan-row,
-  .loan-row-log-payment-button,
-  .loan-row-view-button,
-  .loan-row-edit-button,
-  .loan-row-delete-button {
+  .loan-row {
     transition: none;
   }
 

@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import * as fc from 'fast-check';
 import InvestmentRow from './InvestmentRow';
 
@@ -44,7 +44,6 @@ describe('InvestmentRow Property-Based Tests', () => {
       fc.property(
         investmentRowPropsArb(),
         ({ investment, needsUpdate }) => {
-          const onUpdateValue = vi.fn();
           const onViewDetails = vi.fn();
           const onEdit = vi.fn();
           const onDelete = vi.fn();
@@ -53,7 +52,6 @@ describe('InvestmentRow Property-Based Tests', () => {
             <InvestmentRow
               investment={investment}
               needsUpdate={needsUpdate}
-              onUpdateValue={onUpdateValue}
               onViewDetails={onViewDetails}
               onEdit={onEdit}
               onDelete={onDelete}
@@ -84,35 +82,40 @@ describe('InvestmentRow Property-Based Tests', () => {
   });
 
   /**
-   * **Feature: financial-overview-ui-consistency, Property 2: Investment row has exactly one action button and no Update Value button**
+   * **Feature: financial-overview-ui-consistency, Property 2: Investment row opens its detail view and has no Update Value button**
    *
-   * For any investment, rendering InvestmentRow should produce output that contains a View Details
-   * button and should NOT contain any element with the text "Update Value".
+   * For any investment, rendering InvestmentRow should produce one button that opens the detail view
+   * and should NOT contain any element with the text "Update Value".
    *
-   * **Validates: Requirements 2.2**
+   * **Validates: Requirements 2.2; financial-overview-revamp slice 2**
    */
-  it('Property 2: renders View Details button and no Update Value button', () => {
+  it('Property 2: the row opens its detail view and has no Update Value button', () => {
     fc.assert(
       fc.property(
         investmentArb(),
         (investment) => {
-          const { unmount } = render(
+          const onViewDetails = vi.fn();
+          const { container, unmount } = render(
             <InvestmentRow
               investment={investment}
-              onUpdateValue={vi.fn()}
-              onViewDetails={vi.fn()}
+              onViewDetails={onViewDetails}
               onEdit={vi.fn()}
               onDelete={vi.fn()}
             />
           );
 
-          // No Update Value button
-          expect(screen.queryByText(/Update Value/i)).toBeNull();
+          try {
+            // No Update Value button
+            expect(within(container).queryByText(/Update Value/i)).toBeNull();
 
-          // View button is present
-          expect(screen.getByText(/^View$/i)).toBeInTheDocument();
-
-          unmount();
+            // The row's open button opens the detail view
+            const open = container.querySelector('button.financial-row-open');
+            expect(open.getAttribute('title')).toBe(`View details for ${investment.name}`);
+            fireEvent.click(open);
+            expect(onViewDetails).toHaveBeenCalledWith(investment);
+          } finally {
+            unmount();
+          }
         }
       ),
       { numRuns: 100 }
@@ -122,13 +125,12 @@ describe('InvestmentRow Property-Based Tests', () => {
   /**
    * **Feature: financial-overview-styling-consistency, Property 8: No Icon-Based Actions**
    *
-   * For all action elements in the Financial Overview Modal, they should be button elements,
-   * not icon-based actions. Investment rows should use button elements with text labels
-   * (View Details, Edit, Delete) instead of icon-only buttons (✏️, 🗑️).
+   * Actions are text-labelled buttons, not icon-only ones: the ⋯ menu button has an accessible name and its items
+   * read "Edit" and "Delete".
    *
-   * **Validates: Requirements 7.9**
+   * **Validates: Requirements 7.9; financial-overview-revamp slice 2**
    */
-  it('Property 8: uses button elements with text labels, not icon-only actions', () => {
+  it('Property 8: actions have text labels, not icon-only names', () => {
     fc.assert(
       fc.property(
         investmentArb(),
@@ -142,29 +144,16 @@ describe('InvestmentRow Property-Based Tests', () => {
             />
           );
 
-          // All action buttons should be button elements
-          const buttons = container.querySelectorAll('.investment-row-actions button');
-          expect(buttons.length).toBeGreaterThanOrEqual(3);
-
-          // Check that buttons have text content (not just icons)
-          const viewBtn = screen.getByText('View');
-          const editBtn = screen.getByText('Edit');
-          const deleteBtn = screen.getByText('Delete');
-
-          expect(viewBtn.tagName).toBe('BUTTON');
-          expect(editBtn.tagName).toBe('BUTTON');
-          expect(deleteBtn.tagName).toBe('BUTTON');
-
-          // Verify buttons don't contain only emoji/icons
-          expect(viewBtn.textContent).not.toMatch(/^[✏️🗑️👁️]+$/);
-          expect(editBtn.textContent).not.toMatch(/^[✏️🗑️👁️]+$/);
-          expect(deleteBtn.textContent).not.toMatch(/^[✏️🗑️👁️]+$/);
-
-          // Verify buttons use shared CSS classes
-          expect(editBtn.className).toContain('financial-action-btn');
-          expect(deleteBtn.className).toContain('financial-action-btn');
-
-          unmount();
+          try {
+            const menuButton = container.querySelector('.row-menu-button');
+            expect(menuButton.getAttribute('aria-label')).toBe(`More actions for ${investment.name}`);
+            fireEvent.click(menuButton);
+            const items = within(container).getAllByRole('menuitem');
+            expect(items.map(i => i.tagName)).toEqual(['BUTTON', 'BUTTON']);
+            expect(items.map(i => i.textContent)).toEqual(['Edit', 'Delete']);
+          } finally {
+            unmount();
+          }
         }
       ),
       { numRuns: 100 }

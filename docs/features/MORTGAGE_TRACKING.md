@@ -15,7 +15,7 @@ Enhanced loan tracking with dedicated mortgage support including amortization sc
 - **Estimated Property Value**: For equity calculations; also counted in the Financial Overview net worth (see below)
 
 ### Net Worth (Financial Overview)
-The Financial Overview modal header shows **Assets**, **Liabilities** and **Net Worth**. Assets = total investment value (RESPs are not counted) + estimated property value of active (not paid off) mortgages; Liabilities = remaining balance of all active loans, including mortgages. Net Worth = Assets − Liabilities. Hovering Assets shows the investments / property split.
+The Financial Overview modal header shows **Assets**, **Liabilities** and **Net Worth**. Assets = total investment value (RESPs are not counted) + estimated property value of active (not paid off) mortgages; Liabilities = remaining balance of all active loans, including mortgages. Net Worth = Assets − Liabilities. Hovering Assets shows the investments / property split, and a bar under Assets and Liabilities shows each part's share (property / investments; each active loan, the smallest ones grouped as "Other"). A mortgage with a property value shows its equity (value − balance, and the share of the value) with a small bar in the Loans tab and on the Overview.
 
 ### Interest and Balances
 - Variable rates accrue monthly interest at the nominal rate (`rate / 12`). Fixed rates use Canadian semi-annual compounding: the monthly rate is `(1 + rate/2)^(1/6) − 1` (and `(1 + rate/2)^(2/26) − 1` per bi-weekly period). The same rate conversion is used by the balance engine, amortization schedule, minimum payment and projections

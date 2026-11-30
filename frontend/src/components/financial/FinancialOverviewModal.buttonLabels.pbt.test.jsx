@@ -71,7 +71,8 @@ vi.mock('../../utils/validation', () => ({
 vi.mock('../../utils/formatters', () => ({
   formatCurrency: (v) => `${Number(v || 0).toFixed(2)}`,
   formatDate: (d) => d || '',
-  formatCAD: (v) => `${Number(v || 0).toFixed(2)}`
+  formatCAD: (v) => `${Number(v || 0).toFixed(2)}`,
+  formatMonthYear: (y, m) => `${y}-${m}`
 }));
 
 vi.mock('../loans/LoanDetailView', () => ({ default: () => null }));

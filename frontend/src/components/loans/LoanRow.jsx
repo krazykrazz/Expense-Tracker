@@ -1,6 +1,8 @@
 import React from 'react';
 import { formatCurrency } from '../../utils/formatters';
 import RowMenu from '../shared/RowMenu';
+import { MeterBar } from '../financial/FinancialBars';
+import { mortgageEquity, formatShare } from '../../utils/financialOverview';
 import './LoanRow.css';
 
 /**
@@ -26,6 +28,7 @@ const LoanRow = ({ loan, needsUpdate = false, fixedExpenseCount = 0, onLogPaymen
   };
 
   const typeBadge = getTypeBadge();
+  const equity = loan_type === 'mortgage' ? mortgageEquity(currentBalance, loan.estimated_property_value) : null;
 
   return (
     <div className={`loan-row financial-row-stretch ${needsUpdate ? 'needs-update' : ''}`} data-testid={`loan-row-${id}`}>
@@ -54,6 +57,12 @@ const LoanRow = ({ loan, needsUpdate = false, fixedExpenseCount = 0, onLogPaymen
           </span>
           <span className="loan-row-details">
             Rate: {currentRate != null && currentRate > 0 ? `${currentRate}%` : 'N/A'} | Balance: <span className="loan-row-balance-badge">{formatCurrency(currentBalance)}</span>
+            {equity && (
+              <span className="loan-row-equity">
+                <MeterBar fraction={equity.fraction} tone="good" label={`Equity ${formatShare(equity.fraction)} of the property value`} />
+                Equity {formatCurrency(equity.amount)} ({formatShare(equity.fraction)})
+              </span>
+            )}
           </span>
         </button>
         <div className="loan-row-actions">

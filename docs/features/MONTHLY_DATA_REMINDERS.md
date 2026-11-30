@@ -18,7 +18,7 @@ The reminder system solves this by notifying users when data is missing for the 
 ### Investment Value Reminders
 - Displays when one or more investments have no `investment_values` entry for the month (a value written from a linked bank account counts, so a bank-linked investment is filled in by the next sync)
 - Message: "Update N investment value(s) for <Month>"
-- Clicking the banner opens the Financial Overview modal on the Investments section, with investments needing updates highlighted
+- Clicking the banner opens the Financial Overview modal on the Investments tab, with investments needing updates highlighted (the Overview tab lists them in its "to update" strip)
 - Dismissible (until the selected month changes or the page reloads)
 
 ### Loan Update Reminders
@@ -27,7 +27,7 @@ The reminder system solves this by notifying users when data is missing for the 
   - **Lines of credit** (balance-tracked): no `loan_balances` entry for the month
 - Only loans that are not paid off and whose `start_date` is on or before the 1st of the month are considered
 - Message: "Update N loan balance(s) for <Month>"
-- Clicking the banner opens the Financial Overview modal on the Loans section, with loans needing updates highlighted
+- Clicking the banner opens the Financial Overview modal on the Loans tab, with loans needing updates highlighted (the Overview tab lists them in its "to update" strip)
 - Dismissible (until the selected month changes or the page reloads)
 
 ### Visual Design

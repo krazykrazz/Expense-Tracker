@@ -200,6 +200,7 @@
 .financial-net-worth-item.net-worth {
   background: var(--bg-muted);
   border-color: var(--border-strong);
+  justify-content: center;
 }
 
 .financial-net-worth-label {
@@ -295,9 +296,31 @@
   font-size: var(--text-sm, 13px);
   font-weight: var(--font-medium, 500);
   color: var(--text-primary, #0f172a);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.financial-cc-name-line {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2, 8px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.financial-cc-util {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.financial-cc-util-text {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .financial-cc-amount {
@@ -837,14 +860,29 @@
     display: inline;
   }
 
+  /* One compact row of three boxes so the sticky header leaves room for the content */
   .financial-net-worth-summary {
-    flex-direction: column;
-    gap: var(--spacing-2, 8px);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
 
   .financial-net-worth-item {
-    flex-direction: row;
-    justify-content: space-between;
+    padding: 6px 4px;
+  }
+
+  .financial-net-worth-label {
+    font-size: 10px;
+    letter-spacing: 0.03em;
+    margin-bottom: 2px;
+  }
+
+  .financial-net-worth-value {
+    font-size: var(--text-xs, 12px);
+  }
+
+  .financial-net-worth-item .fo-composition {
+    display: none;
   }
 }
 

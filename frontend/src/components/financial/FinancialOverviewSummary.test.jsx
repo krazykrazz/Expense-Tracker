@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import FinancialOverviewSummary from './FinancialOverviewSummary';
-import { summarizeFinancialOverview } from '../../utils/financialOverview';
+import { summarizeFinancialOverview, composition, formatShare, cardUtilization, mortgageEquity } from '../../utils/financialOverview';
+import { testEach } from '../../test-utils/parameterized';
 
 const paymentMethods = [
   { id: 1, type: 'credit_card', display_name: 'CIBC MC', is_active: true, current_balance: 2662.17, credit_limit: 12000 },
@@ -12,7 +13,7 @@ const paymentMethods = [
 ];
 const loans = [
   { id: 10, name: 'Poplar HELOC', loan_type: 'line_of_credit', currentBalance: 8575, currentRate: 5.2, is_paid_off: false },
-  { id: 11, name: 'Poplar Mortgage', loan_type: 'mortgage', currentBalance: 312345.25, currentRate: 3.8, is_paid_off: false },
+  { id: 11, name: 'Poplar Mortgage', loan_type: 'mortgage', currentBalance: 312345.25, currentRate: 3.8, is_paid_off: false, estimated_property_value: 1050000 },
   { id: 12, name: 'Old Car', loan_type: 'loan', currentBalance: 0, currentRate: 0, is_paid_off: true }
 ];
 const investments = [
@@ -52,6 +53,43 @@ describe('summarizeFinancialOverview', () => {
   });
 });
 
+describe('bar helpers', () => {
+  it('splits a total into parts largest first, merging the rest into Other past the limit', () => {
+    const { total, segments } = composition([
+      { key: 'a', label: 'HELOC', value: 8575 },
+      { key: 'b', label: 'Mortgage', value: 312345.25 },
+      { key: 'c', label: 'Car', value: 0 },
+      { key: 'd', label: 'Grove Homes', value: 12345.53 },
+      { key: 'e', label: 'Student', value: 1000 },
+      { key: 'f', label: 'Phone', value: 500 }
+    ], 4);
+
+    expect(total).toBeCloseTo(334765.78, 2);
+    expect(segments.map(s => s.label)).toEqual(['Mortgage', 'Grove Homes', 'HELOC', 'Other']);
+    expect(segments[3].value).toBe(1500);
+    expect(segments.reduce((t, s) => t + s.fraction, 0)).toBeCloseTo(1, 10);
+    expect(composition([{ key: 'x', label: 'X', value: 0 }])).toEqual({ total: 0, segments: [] });
+  });
+
+  testEach([
+    { fraction: 0, label: '0%' },
+    { fraction: 0.004, label: '<1%' },
+    { fraction: 0.2218, label: '22%' },
+    { fraction: 1.25, label: '125%' }
+  ]).it('formats a share of $fraction as $label', ({ fraction, label }) => {
+    expect(formatShare(fraction)).toBe(label);
+  });
+
+  it('measures card use against the limit and mortgage equity against the property value', () => {
+    expect(cardUtilization(2662.17, 12000)).toBeCloseTo(0.2218, 4);
+    expect(cardUtilization(-20, 1000)).toBe(0);
+    expect(cardUtilization(500, null)).toBeNull();
+    expect(mortgageEquity(312345.25, 1050000)).toEqual({ amount: 737654.75, fraction: expect.closeTo(0.703, 3) });
+    expect(mortgageEquity(600000, 500000).fraction).toBe(0);
+    expect(mortgageEquity(300000, null)).toBeNull();
+  });
+});
+
 describe('FinancialOverviewSummary', () => {
   const handlers = () => ({ onOpenTab: vi.fn(), onOpenCard: vi.fn(), onOpenLoan: vi.fn(), onOpenInvestment: vi.fn() });
 
@@ -60,12 +98,15 @@ describe('FinancialOverviewSummary', () => {
 
     const cards = screen.getByTestId('overview-cards');
     expect(within(cards).getByText('$6,114.70 owed')).toBeInTheDocument();
-    expect(within(cards).getByText('of $12,000.00 limit')).toBeInTheDocument();
+    expect(within(cards).getByText('22% of $12,000.00 limit')).toBeInTheDocument();
+    expect(within(cards).getByRole('img', { name: '22% of the limit used' })).toBeInTheDocument();
+    expect(within(within(cards).getByRole('button', { name: /WS VISA/ })).queryByRole('img')).not.toBeInTheDocument();
     expect(within(cards).queryByText('Old AMEX')).not.toBeInTheDocument();
 
     const loanBlock = screen.getByTestId('overview-loans');
     expect(within(loanBlock).getByText('$320,920.25')).toBeInTheDocument();
-    expect(within(loanBlock).getByText('Mortgage · 3.8%')).toBeInTheDocument();
+    expect(within(loanBlock).getByText('Mortgage · 3.8% · equity $737,654.75 (70%)')).toBeInTheDocument();
+    expect(within(loanBlock).getByRole('img', { name: 'Equity 70% of the property value' })).toBeInTheDocument();
     expect(within(loanBlock).queryByText('Old Car')).not.toBeInTheDocument();
 
     const inv = screen.getByTestId('overview-investments');
@@ -92,12 +133,24 @@ describe('FinancialOverviewSummary', () => {
     expect(h.onOpenTab).toHaveBeenCalledWith('loans');
   });
 
-  it('marks items that need this month\'s update', () => {
-    render(<FinancialOverviewSummary paymentMethods={[]} loans={loans} investments={investments} highlightLoanIds={[10]} highlightInvestmentIds={[25]} {...handlers()} />);
+  it('lists what needs this month\'s update once, at the top, and opens it from there', () => {
+    const h = handlers();
+    render(<FinancialOverviewSummary paymentMethods={[]} loans={loans} investments={investments} highlightLoanIds={[10, 12]} highlightInvestmentIds={[25]} monthLabel="November 2026" {...h} />);
 
-    expect(within(screen.getByRole('button', { name: /Poplar HELOC/ })).getByText('Update needed')).toBeInTheDocument();
-    expect(within(screen.getByRole('button', { name: /Kids RESP/ })).getByText('Update needed')).toBeInTheDocument();
-    expect(within(screen.getByRole('button', { name: /Poplar Mortgage/ })).queryByText('Update needed')).not.toBeInTheDocument();
+    const strip = screen.getByTestId('overview-update-strip');
+    expect(strip).toHaveTextContent('2 to update for November 2026:');
+    expect(within(strip).getAllByRole('button').map(b => b.textContent)).toEqual(['Poplar HELOC balance', 'Kids RESP value']);
+    expect(screen.queryByText('Update needed')).not.toBeInTheDocument();
+
+    fireEvent.click(within(strip).getByRole('button', { name: 'Poplar HELOC balance' }));
+    expect(h.onOpenLoan).toHaveBeenCalledWith(10);
+    fireEvent.click(within(strip).getByRole('button', { name: 'Kids RESP value' }));
+    expect(h.onOpenInvestment).toHaveBeenCalledWith(25);
+  });
+
+  it('shows no update strip when nothing is waiting', () => {
+    render(<FinancialOverviewSummary paymentMethods={[]} loans={loans} investments={investments} {...handlers()} />);
+    expect(screen.queryByTestId('overview-update-strip')).not.toBeInTheDocument();
   });
 
   it('shows an empty state per area and no kids\' savings group without RESPs', () => {

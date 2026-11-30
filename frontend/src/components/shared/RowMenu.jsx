@@ -58,7 +58,7 @@ const RowMenu = ({ label, items, disabled = false }) => {
   };
 
   return (
-    <div className="row-menu" ref={rootRef}>
+    <div className={`row-menu${open ? ' open' : ''}`} ref={rootRef}>
       <button
         ref={buttonRef}
         type="button"

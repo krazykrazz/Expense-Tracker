@@ -1,3 +1,55 @@
+.fo-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3, 12px);
+}
+
+.fo-update-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2, 8px);
+  padding: var(--spacing-2, 8px) var(--spacing-3, 12px);
+  border: 1px solid var(--color-warning);
+  border-left-width: 4px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-warning-light);
+  font-size: var(--text-sm, 13px);
+}
+
+.fo-update-strip-title {
+  font-weight: var(--font-semibold, 600);
+  color: var(--color-warning-text);
+}
+
+.fo-update-strip-item {
+  padding: 2px var(--spacing-2, 8px);
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-xs, 12px);
+  cursor: pointer;
+}
+
+.fo-update-strip-item:hover {
+  border-color: var(--color-warning);
+}
+
+.fo-update-strip-item:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.fo-update-strip-what {
+  color: var(--text-secondary);
+}
+
+.fo-summary-row-text .fo-meter {
+  margin-top: 3px;
+}
+
 .fo-summary-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -106,14 +158,7 @@
   color: var(--text-secondary);
 }
 
-.fo-summary-update {
-  font-size: 11px;
-  font-weight: var(--font-semibold, 600);
-  color: var(--color-warning-text);
-  background: var(--color-warning-light);
-  border-radius: 999px;
-  padding: 1px 8px;
-}
+
 
 .fo-summary-more {
   align-self: flex-start;

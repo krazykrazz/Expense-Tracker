@@ -14,7 +14,7 @@ Up to 14 cards in a 4-column grid:
 2. **Fixed Expenses** - Total fixed (monthly recurring) costs
 3. **Variable Expenses** - Total day-to-day spending
 4. **Balance** - Income minus expenses, labelled Surplus / Deficit / Break Even
-5. **Net Worth** - Year-end investments minus loan balances, with an Assets / Liabilities breakdown
+5. **Net Worth** - Year-end investments (RESPs are not counted) minus loan balances, with an Assets / Liabilities breakdown
 6. **Average Monthly** - Total expenses ÷ months that have expenses
 7. **Highest Month** - Month with the highest expenses (N/A if none)
 8. **Lowest Month** - Month with the lowest non-zero expenses (N/A if none)

@@ -43,7 +43,7 @@ Some feature documents still mention labels like `v4.x` or `v5.x`. Those are pre
 - [Fixed Interest Rate Loans](FIXED_INTEREST_RATE_LOANS.md) - Locked-in rates for traditional loans
 - [Estimated Months Left](ESTIMATED_MONTHS_LEFT_FEATURE.md) - Remaining-term field for loans
 - [Total Debt Over Time](TOTAL_DEBT_FEATURE.md) - Total outstanding debt trend
-- [Investment Tracking](INVESTMENT_TRACKING.md) - TFSA/RRSP value history
+- [Investment Tracking](INVESTMENT_TRACKING.md) - TFSA/RRSP/RESP value history
 
 ### Medical and Tax
 - [Medical Expense People Tracking](MEDICAL_EXPENSE_PEOPLE_TRACKING.md) - Assign medical expenses to family members

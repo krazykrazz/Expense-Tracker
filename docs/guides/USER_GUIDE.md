@@ -316,7 +316,7 @@ Click **"Financial"** in the month selector and scroll to the Investments sectio
 ### Adding Investments
 
 1. Click **"+ Add"** in the Investments section
-2. Select the type: TFSA or RRSP
+2. Select the type: TFSA, RRSP or RESP
 3. Enter the investment name and initial value
 
 ### Tracking Values

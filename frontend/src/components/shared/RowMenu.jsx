@@ -1,5 +1,14 @@
-import { useState, useRef, useEffect, useId } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react';
 import './RowMenu.css';
+
+/** The nearest ancestor that clips or scrolls (the modal body), else the viewport. */
+const clipBottom = (el) => {
+  for (let node = el?.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if (/(auto|scroll|hidden|clip)/.test(overflowY)) return node.getBoundingClientRect().bottom;
+  }
+  return window.innerHeight;
+};
 
 /**
  * A row's secondary actions behind a ⋯ button (menu button pattern): Enter / Space / ArrowDown open it on the first
@@ -10,7 +19,9 @@ import './RowMenu.css';
  */
 const RowMenu = ({ label, items, disabled = false }) => {
   const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
   const rootRef = useRef(null);
+  const listRef = useRef(null);
   const buttonRef = useRef(null);
   const itemRefs = useRef([]);
   const focusOnOpen = useRef(0);
@@ -22,6 +33,13 @@ const RowMenu = ({ label, items, disabled = false }) => {
     setOpen(false);
     if (returnFocus) buttonRef.current?.focus();
   };
+
+  // Open upward when the list would run past the bottom of the scrolling container (the last rows of a list)
+  useLayoutEffect(() => {
+    if (!open) { setUp(false); return; }
+    const list = listRef.current;
+    if (list && list.getBoundingClientRect().bottom > clipBottom(rootRef.current)) setUp(true);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,7 +93,7 @@ const RowMenu = ({ label, items, disabled = false }) => {
         <span aria-hidden="true">⋯</span>
       </button>
       {open && (
-        <div className="row-menu-list" role="menu" id={menuId} aria-label={label} onKeyDown={handleMenuKeyDown}>
+        <div ref={listRef} className={`row-menu-list${up ? ' up' : ''}`} role="menu" id={menuId} aria-label={label} onKeyDown={handleMenuKeyDown}>
           {items.map((item, i) => (
             <button
               key={item.label}

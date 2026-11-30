@@ -829,7 +829,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
 
 // ─── InvestmentsSection ───────────────────────────────────────────────────────
 
-const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsChange, openItemId = null, onOpenItemHandled }) => {
+const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsChange, onInvestmentsChange, openItemId = null, onOpenItemHandled }) => {
   const bankLinks = useInvestmentBankLinks();
   const [investments, setInvestments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -849,13 +849,14 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
       const list = data || [];
       setInvestments(list);
       if (onTotalInvestmentsChange) onTotalInvestmentsChange(netWorthInvestmentTotal(list));
+      if (onInvestmentsChange) onInvestmentsChange(list);
     } catch (err) {
       setError(err.message || 'Unable to load investments.');
       logger.error('Error fetching investments:', err);
     } finally {
       setLoading(false);
     }
-  }, [onTotalInvestmentsChange]);
+  }, [onTotalInvestmentsChange, onInvestmentsChange]);
 
   useEffect(() => { fetchInvestments(); }, [fetchInvestments]);
 
@@ -1103,12 +1104,14 @@ const FinancialOverviewModal = ({
   const [highlightLoanIds, setHighlightLoanIds] = useState([]);
   const [highlightInvestmentIds, setHighlightInvestmentIds] = useState([]);
   const [creditCardMethods, setCreditCardMethods] = useState([]);
+  const [creditCardsLoaded, setCreditCardsLoaded] = useState(false);
   const [selectedCreditCard, setSelectedCreditCard] = useState(null);
   const [showPaymentMethodForm, setShowPaymentMethodForm] = useState(false);
   const [editingPaymentMethod, setEditingPaymentMethod] = useState(null);
   const [activeTab, setActiveTab] = useState(() => tabFor(initialTab));
   const [overviewLoans, setOverviewLoans] = useState(null);
   const [overviewInvestments, setOverviewInvestments] = useState(null);
+  const [overviewError, setOverviewError] = useState(false);
   const [openItem, setOpenItem] = useState(null);
 
   // Each opening starts on the tab it was asked for (reminders and the expense form link to a section)
@@ -1125,6 +1128,7 @@ const FinancialOverviewModal = ({
       ]);
       setOverviewLoans(loansData || []);
       setOverviewInvestments(investmentsData || []);
+      setOverviewError(false);
       const debt = (loansData || [])
         .filter(l => !l.is_paid_off)
         .reduce((sum, l) => sum + (l.currentBalance || 0), 0);
@@ -1135,6 +1139,7 @@ const FinancialOverviewModal = ({
         setTotalPropertyValue(sumActivePropertyValue(loansData));
       }
     } catch (err) {
+      setOverviewError(true);
       logger.error('Error fetching totals in FinancialOverviewModal:', err);
     }
   }, [_testNetWorth]);
@@ -1143,6 +1148,7 @@ const FinancialOverviewModal = ({
     try {
       const pmData = await getPaymentMethods();
       setCreditCardMethods(pmData || []);
+      setCreditCardsLoaded(true);
     } catch (err) {
       logger.error('Error fetching payment methods in FinancialOverviewModal:', err);
     }
@@ -1171,7 +1177,9 @@ const FinancialOverviewModal = ({
     Promise.all([fetchReminders(), fetchTotals(), fetchCreditCards()]);
   }, [isOpen, year, month, fetchTotals, fetchCreditCards]);
 
-  useSyncEvent(['loan', 'investment', 'credit_card'], () => { if (isOpen && activeTab === 'overview') refreshOverview(); });
+  // Changes from other browser tabs: the header totals (and the Overview) follow on every tab, since the section
+  // that would have reported them may not be mounted
+  useSyncEvent(['loan', 'investment', 'credit_card'], () => { if (isOpen) refreshOverview(); });
 
   const selectTab = (tab) => {
     if (tab === activeTab) return;
@@ -1219,7 +1227,7 @@ const FinancialOverviewModal = ({
   if (!isOpen) return null;
 
   const tabCounts = {
-    'payment-methods': creditCardMethods.filter(m => m.is_active).length,
+    'payment-methods': creditCardsLoaded ? creditCardMethods.filter(m => m.is_active).length : null,
     loans: overviewLoans ? overviewLoans.length : null,
     investments: overviewInvestments ? overviewInvestments.length : null,
   };
@@ -1259,7 +1267,14 @@ const FinancialOverviewModal = ({
         >
           {activeTab === 'overview' && (
             overviewLoans === null || overviewInvestments === null ? (
-              <div className="financial-section-loading">Loading...</div>
+              overviewError ? (
+                <div className="financial-section-error" role="alert">
+                  <div>Unable to load the overview.</div>
+                  <button type="button" className="financial-error-retry-button" onClick={refreshOverview}>Retry</button>
+                </div>
+              ) : (
+                <div className="financial-section-loading">Loading...</div>
+              )
             ) : (
               <FinancialOverviewSummary
                 paymentMethods={creditCardMethods}
@@ -1312,6 +1327,7 @@ const FinancialOverviewModal = ({
               onUpdate={onUpdate}
               highlightIds={highlightInvestmentIds}
               onTotalInvestmentsChange={setTotalInvestments}
+              onInvestmentsChange={setOverviewInvestments}
               openItemId={openItem?.tab === 'investments' ? openItem.id : null}
               onOpenItemHandled={clearOpenItem}
             />

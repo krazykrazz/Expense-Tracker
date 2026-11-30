@@ -117,11 +117,11 @@ The application supports multi-device access with automatic data synchronization
 
 ### Viewing Payment Methods
 
-Click **"Financial"** in the month selector. The Financial Overview shows Payment Methods, Loans and Investments sections, with net worth in the header. Payment methods are split into **Active** and **Inactive** tabs.
+Click **"Financial"** in the month selector. The Financial Overview shows net worth in the header and four tabs: **Overview** (each area's total and main items at a glance: credit cards with their balances, active loans, the largest investments and any RESPs; click a row to open it, or **View all →** to open its tab), **Payment Methods**, **Loans** and **Investments**. Reminders and links elsewhere in the app open the matching tab. Payment methods are split into **Active** and **Inactive** tabs.
 
 ### Adding Payment Methods
 
-1. Click **"+ Add"** in the Payment Methods section
+1. Click **"+ Add"** in the Payment Methods tab
 2. Select the type: Cash, Cheque, Debit, or Credit Card
 3. Enter the display name and full name
 4. For credit cards, enter the credit limit, payment due day and statement closing day (both required)
@@ -279,11 +279,11 @@ Use **"📋 Copy from Previous Month"** in the income modal, or **"📋 Carry Fo
 
 ### Viewing Loans
 
-Click **"Financial"** in the month selector. The Loans section has **Active Loans** and **Paid Off** tabs, and a **📊 View Total Debt Trend** button.
+Click **"Financial"** in the month selector and open the **Loans** tab. It has **Active Loans** and **Paid Off** tabs, and a **📊 View Total Debt Trend** button.
 
 ### Adding Loans
 
-1. Click **"+ Add"** in the Loans section
+1. Click **"+ Add"** in the Loans tab
 2. Select the loan type:
    - **Loan**: Traditional loans (car loans, student loans) with paydown progress tracking
    - **Line of Credit**: Revolving credit (HELOCs) with balance/rate visualization
@@ -311,11 +311,11 @@ Convert existing balance entries to payment format using the migration tool in t
 
 ### Viewing Investments
 
-Click **"Financial"** in the month selector and scroll to the Investments section.
+Click **"Financial"** in the month selector and open the **Investments** tab.
 
 ### Adding Investments
 
-1. Click **"+ Add"** in the Investments section
+1. Click **"+ Add"** in the Investments tab
 2. Select the type: TFSA, RRSP or RESP
 3. Enter the investment name and initial value
 

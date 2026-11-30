@@ -13,8 +13,18 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, cleanup, within } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, within, fireEvent } from '@testing-library/react';
 import * as fc from 'fast-check';
+
+// Each section is on its own tab: select it and wait for its section
+const SECTION_TABS = { payments: ['Payment Methods', 'payment-methods-section'], loans: ['Loans', 'loans-section'], investments: ['Investments', 'investments-section'] };
+const showSection = async (container, key) => {
+  const [label, testId] = SECTION_TABS[key];
+  fireEvent.click(within(container).getByRole('tab', { name: new RegExp(`^${label}`) }));
+  await waitFor(() => expect(within(container).getByTestId(testId)).toBeInTheDocument());
+  return within(container).getByTestId(testId);
+};
+const buttonsLabelled = (container, label) => Array.from(container.querySelectorAll('button')).filter(btn => btn.textContent.trim() === label);
 
 // ── Mock all dependencies ─────────────────────────────────────────────────────
 
@@ -183,40 +193,26 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             const { unmount, container } = render(
               <FinancialOverviewModal {...defaultModalProps} />
             );
+            await screen.findByRole('tab', { name: 'Overview' });
 
-            // Wait for all sections to render
-            await waitFor(() => {
-              expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
-              expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-              expect(screen.getByTestId('investments-section')).toBeInTheDocument();
-            });
-
-            // Collect all View button labels
+            // Collect all View button labels, section by section
             const viewButtonLabels = new Set();
 
-            // Check credit card View buttons
-            const ccButtons = container.querySelectorAll('.financial-cc-view-btn');
-            ccButtons.forEach(btn => {
+            // Credit card and other payment method View buttons
+            const pmSection = await showSection(container, 'payments');
+            pmSection.querySelectorAll('.financial-cc-view-btn').forEach(btn => {
               viewButtonLabels.add(btn.textContent.trim());
             });
 
-            // Check other payment method View buttons
-            const otherButtons = container.querySelectorAll('.financial-cc-view-btn');
-            otherButtons.forEach(btn => {
-              viewButtonLabels.add(btn.textContent.trim());
-            });
-
-            // Check loan View buttons (using test ID or class)
-            const loanSection = screen.getByTestId('loans-section');
-            const loanViewButtons = within(loanSection).getAllByText(/^View$/);
-            loanViewButtons.forEach(btn => {
+            // Check loan View buttons
+            const loanSection = await showSection(container, 'loans');
+            within(loanSection).queryAllByText(/^View$/).forEach(btn => {
               viewButtonLabels.add(btn.textContent.trim());
             });
 
             // Check investment View buttons
-            const investmentSection = screen.getByTestId('investments-section');
-            const investmentViewButtons = within(investmentSection).getAllByText(/^View$/);
-            investmentViewButtons.forEach(btn => {
+            const investmentSection = await showSection(container, 'investments');
+            within(investmentSection).getAllByText(/^View$/).forEach(btn => {
               viewButtonLabels.add(btn.textContent.trim());
             });
 
@@ -251,18 +247,13 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             const { unmount, container } = render(
               <FinancialOverviewModal {...defaultModalProps} />
             );
+            await screen.findByRole('tab', { name: 'Overview' });
 
-            // Wait for sections to render
-            await waitFor(() => {
-              expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-              expect(screen.getByTestId('investments-section')).toBeInTheDocument();
-            });
-
-            // Collect all Edit button labels
-            const editButtons = container.querySelectorAll('button');
-            const editButtonLabels = Array.from(editButtons)
-              .filter(btn => btn.textContent.trim() === 'Edit')
-              .map(btn => btn.textContent.trim());
+            // Collect all Edit button labels from the Loans and Investments tabs
+            await showSection(container, 'loans');
+            const editButtonLabels = buttonsLabelled(container, 'Edit').map(btn => btn.textContent.trim());
+            await showSection(container, 'investments');
+            editButtonLabels.push(...buttonsLabelled(container, 'Edit').map(btn => btn.textContent.trim()));
 
             // Verify that all Edit buttons have exactly "Edit" label
             editButtonLabels.forEach(label => {
@@ -295,18 +286,13 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             const { unmount, container } = render(
               <FinancialOverviewModal {...defaultModalProps} />
             );
+            await screen.findByRole('tab', { name: 'Overview' });
 
-            // Wait for sections to render
-            await waitFor(() => {
-              expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-              expect(screen.getByTestId('investments-section')).toBeInTheDocument();
-            });
-
-            // Collect all Delete button labels
-            const deleteButtons = container.querySelectorAll('button');
-            const deleteButtonLabels = Array.from(deleteButtons)
-              .filter(btn => btn.textContent.trim() === 'Delete')
-              .map(btn => btn.textContent.trim());
+            // Collect all Delete button labels from the Loans and Investments tabs
+            await showSection(container, 'loans');
+            const deleteButtonLabels = buttonsLabelled(container, 'Delete').map(btn => btn.textContent.trim());
+            await showSection(container, 'investments');
+            deleteButtonLabels.push(...buttonsLabelled(container, 'Delete').map(btn => btn.textContent.trim()));
 
             // Verify that all Delete buttons have exactly "Delete" label
             deleteButtonLabels.forEach(label => {
@@ -345,24 +331,22 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             const { unmount, container } = render(
               <FinancialOverviewModal {...defaultModalProps} />
             );
-
-            // Wait for sections to render
-            await waitFor(() => {
-              expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
-              expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-            });
+            await screen.findByRole('tab', { name: 'Overview' });
 
             // Collect all Pay/Log Payment button labels
             const paymentButtonLabels = new Set();
 
             // Check credit card Pay buttons
-            const ccPayButtons = container.querySelectorAll('.financial-cc-pay-btn');
+            await showSection(container, 'payments');
+            await waitFor(() => expect(container.querySelectorAll('.financial-cc-pay-btn').length).toBeGreaterThan(0));
+            const ccPayButtons = Array.from(container.querySelectorAll('.financial-cc-pay-btn'));
             ccPayButtons.forEach(btn => {
               paymentButtonLabels.add(btn.textContent.trim());
             });
 
             // Check loan Log Payment buttons
-            const loanPayButtons = container.querySelectorAll('[data-testid="log-payment-button"]');
+            await showSection(container, 'loans');
+            const loanPayButtons = Array.from(container.querySelectorAll('[data-testid="log-payment-button"]'));
             loanPayButtons.forEach(btn => {
               paymentButtonLabels.add(btn.textContent.trim());
             });
@@ -414,13 +398,8 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue(paymentMethods);
 
             const { unmount, container } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
-
-            // Wait for modal to render
-            await waitFor(() => {
-              expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
-            });
 
             // Collect all button labels
             const allButtons = container.querySelectorAll('button');

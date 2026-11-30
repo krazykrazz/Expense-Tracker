@@ -41,7 +41,7 @@ The Investment Tracking feature enables users to monitor their investment portfo
 ## User Interface
 
 ### Investments Section (Financial Overview Modal)
-Open the Financial Overview modal with the "Financial" button in the month selector. The "📈 Investments (N)" section is rendered by `InvestmentsSection` in `frontend/src/components/financial/FinancialOverviewModal.jsx`, with one `InvestmentRow` per investment, laid out by `InvestmentGroups` (`frontend/src/components/financial/InvestmentGroups.jsx`).
+Open the Financial Overview modal with the "Financial" button in the month selector and select the **Investments** tab (the **Overview** tab shows the four largest investments that count toward net worth, the total, and RESPs apart as "Kids' savings"; clicking one opens its detail view). The "📈 Investments (N)" section is rendered by `InvestmentsSection` in `frontend/src/components/financial/FinancialOverviewModal.jsx`, with one `InvestmentRow` per investment, laid out by `InvestmentGroups` (`frontend/src/components/financial/InvestmentGroups.jsx`). The Overview tab is `FinancialOverviewSummary.jsx`.
 
 **Features**:
 - A summary strip: total investments and the amount of each type

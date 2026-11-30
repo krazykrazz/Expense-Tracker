@@ -1,10 +1,10 @@
 /**
- * @invariant Unified view section correctness: Section headers show correct item counts, payment method
- * subsection visibility matches content, row content is complete, and Add button disabled state matches loading.
+ * @invariant Financial Overview section correctness: tab counts and section headers show correct item counts, payment
+ * method subsection visibility matches content, row content is complete, and Add button disabled state matches loading.
  *
- * Property-based tests for FinancialOverviewModal unified view.
+ * Property-based tests for FinancialOverviewModal sections.
  *
- * Property 7: Unified view section headers show correct item counts
+ * Property 7: Tab counts and section headers show correct item counts
  * Property 3: Payment method subsection visibility matches content
  * Property 4: Payment method row content completeness
  * Property 5: Payment Methods section item count equals total active methods
@@ -156,15 +156,14 @@ describe('FinancialOverviewModal PBT', () => {
   });
 
   /**
-   * Feature: financial-overview-ui-consistency, Property 7: Unified view section headers show correct item counts
-   * Validates: Requirements 3.1, 3.3, 3.4
+   * Feature: financial-overview-revamp, Property 7: Tab counts and section headers agree with the data
+   * Validates: financial-overview-revamp slice 1, requirement 2
    *
    * For any combination of payment methods (0..N), loans (0..M), and investments (0..K),
-   * the Financial Overview SHALL render three section headers with counts matching
-   * the number of items in each category.
+   * each section tab's count and that section's own header count SHALL equal the number of items in it.
    */
-  describe('Property 7: Unified view section headers show correct item counts', () => {
-    it('section header counts match array lengths for any combination of items', async () => {
+  describe('Property 7: Tab counts and section headers show correct item counts', () => {
+    it('tab counts and section header counts match array lengths for any combination of items', async () => {
       await fc.assert(
         fc.asyncProperty(
           fc.array(creditCardArb, { minLength: 0, maxLength: 3 }).map(uniqueById),
@@ -186,22 +185,36 @@ describe('FinancialOverviewModal PBT', () => {
             const { unmount, container } = render(
               <FinancialOverviewModal {...defaultModalProps} />
             );
+            const view = within(container);
 
             await waitFor(() => {
-              expect(within(container).getByTestId('loans-section')).toHaveTextContent(`Loans (${loans.length})`);
+              expect(view.getByRole('tab', { name: `Loans ${loans.length}` })).toBeInTheDocument();
             });
+            expect(view.getByRole('tab', { name: `Investments ${investments.length}` })).toBeInTheDocument();
+            expect(view.getByRole('tab', { name: `Payment Methods ${totalPmCount}` })).toBeInTheDocument();
 
-            expect(within(container).getByTestId('investments-section')).toHaveTextContent(`Investments (${investments.length})`);
-            expect(within(container).getByTestId('payment-methods-section')).toHaveTextContent(`Payment Methods (${totalPmCount})`);
-
+            fireEvent.click(view.getByRole('tab', { name: /^Loans/ }));
+            await waitFor(() => {
+              expect(view.getByTestId('loans-section')).toHaveTextContent(`Loans (${loans.length})`);
+            });
             if (loans.length === 0) {
-              expect(within(container).getByTestId('loans-section')).toHaveTextContent(/No active loans/i);
+              expect(view.getByTestId('loans-section')).toHaveTextContent(/No active loans/i);
             }
+
+            fireEvent.click(view.getByRole('tab', { name: /^Investments/ }));
+            await waitFor(() => {
+              expect(view.getByTestId('investments-section')).toHaveTextContent(`Investments (${investments.length})`);
+            });
             if (investments.length === 0) {
-              expect(within(container).getByTestId('investments-section')).toHaveTextContent(/No investments yet/i);
+              expect(view.getByTestId('investments-section')).toHaveTextContent(/No investments yet/i);
             }
+
+            fireEvent.click(view.getByRole('tab', { name: /^Payment Methods/ }));
+            await waitFor(() => {
+              expect(view.getByTestId('payment-methods-section')).toHaveTextContent(`Payment Methods (${totalPmCount})`);
+            });
             if (totalPmCount === 0) {
-              expect(within(container).getByTestId('payment-methods-section')).toHaveTextContent(/No payment methods/i);
+              expect(view.getByTestId('payment-methods-section')).toHaveTextContent(/No payment methods/i);
             }
 
             unmount();
@@ -236,7 +249,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue(paymentMethods);
 
             const { unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             await waitFor(() => {
@@ -285,7 +298,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue(paymentMethods);
 
             const { unmount, container } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             await waitFor(() => {
@@ -329,7 +342,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue(paymentMethods);
 
             const { unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             await waitFor(() => {
@@ -372,7 +385,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue(paymentMethods);
 
             const { unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             await waitFor(() => {
@@ -469,7 +482,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue(paymentMethods);
 
             const { unmount, container } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             // Wait for the component to render and finish loading
@@ -562,7 +575,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue(paymentMethods);
 
             const { unmount, container } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             // Wait for the component to render and finish loading
@@ -718,7 +731,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([deactivatedCard]);
 
             const { container } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             // Wait for the component to render
@@ -837,7 +850,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([inactiveMethod]);
 
             const { unmount, container } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             // Wait for the component to render
@@ -887,7 +900,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([reactivatedMethod]);
             
             const { container: newContainer } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             // Wait for the component to render with updated data
@@ -950,7 +963,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
 
             const { container, unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="loans" />
             );
 
             await waitFor(() => {
@@ -982,7 +995,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
 
             const { container, unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="investments" />
             );
 
             await waitFor(() => {
@@ -1014,7 +1027,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue(methods);
 
             const { container, unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="payment-methods" />
             );
 
             await waitFor(() => {
@@ -1058,7 +1071,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
 
             const { container, unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="loans" />
             );
 
             await waitFor(() => {
@@ -1090,7 +1103,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
 
             const { container, unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="investments" />
             );
 
             await waitFor(() => {
@@ -1125,7 +1138,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
 
             const { container, unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="loans" />
             );
 
             await waitFor(() => {
@@ -1168,7 +1181,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
 
             const { container, unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="loans" />
             );
 
             await waitFor(() => {
@@ -1200,7 +1213,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
 
             const { container, unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="investments" />
             );
 
             await waitFor(() => {
@@ -1235,7 +1248,7 @@ describe('FinancialOverviewModal PBT', () => {
             paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
 
             const { container, unmount } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
+              <FinancialOverviewModal {...defaultModalProps} initialTab="loans" />
             );
 
             await waitFor(() => {

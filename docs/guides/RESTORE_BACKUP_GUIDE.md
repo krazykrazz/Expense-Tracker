@@ -8,7 +8,7 @@ All database backups include:
 - **Fixed Expenses**: Monthly fixed expenses with categories
 - **Loans**: Loan and line of credit records with balance history
 - **Budgets**: Budget limits and tracking data
-- **Investments**: Investment accounts (TFSA, RRSP) with monthly value history
+- **Investments**: Investment accounts (TFSA, RRSP, RESP) with monthly value history
 - **Configuration**: Recurring expenses and other settings
 
 ## Restore Process

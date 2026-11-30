@@ -512,6 +512,42 @@ const MIGRATIONS = [
         await runSql(db, 'PRAGMA foreign_keys = ON');
       }
     }
+  },
+  {
+    // Spec 4.1c (Q13): RESP joins TFSA and RRSP as an investment type. SQLite can't alter a CHECK, so the table is
+    // rebuilt. Foreign keys are off while it is swapped: otherwise dropping it would delete every investment_values
+    // row (CASCADE) and unlink every budget allocation and bank account (SET NULL).
+    name: 'investments_resp_type_v1',
+    async apply(db) {
+      const [table] = await allSql(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'investments'");
+      if (!table || table.sql.includes("'RESP'")) return;
+
+      await runSql(db, 'PRAGMA foreign_keys = OFF');
+      try {
+        await runSql(db, 'BEGIN TRANSACTION');
+        try {
+          await runSql(db, `CREATE TABLE investments_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            type TEXT NOT NULL CHECK(type IN ('TFSA', 'RRSP', 'RESP')),
+            initial_value REAL NOT NULL CHECK(initial_value >= 0),
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+          )`);
+          await runSql(db, `INSERT INTO investments_new (id, name, type, initial_value, created_at, updated_at)
+            SELECT id, name, type, initial_value, created_at, updated_at FROM investments`);
+          await runSql(db, 'DROP TABLE investments');
+          await runSql(db, 'ALTER TABLE investments_new RENAME TO investments');
+          await runSql(db, 'CREATE INDEX IF NOT EXISTS idx_investments_type ON investments(type)');
+          await runSql(db, 'COMMIT');
+        } catch (err) {
+          await runSql(db, 'ROLLBACK').catch(() => {});
+          throw err;
+        }
+      } finally {
+        await runSql(db, 'PRAGMA foreign_keys = ON');
+      }
+    }
   }
 ];
 

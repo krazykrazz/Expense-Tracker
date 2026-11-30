@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { API_ENDPOINTS } from '../../config';
 import { getAllLoans, createLoan, updateLoan, deleteLoan } from '../../services/loanApi';
 import { getFixedExpensesByLoan } from '../../services/fixedExpenseApi';
@@ -16,6 +16,8 @@ import { cardBalanceProps } from '../bank-import/cardBalanceCheck';
 import CreditCardPaymentForm from '../credit-cards/CreditCardPaymentForm';
 import LoanRow from '../loans/LoanRow';
 import InvestmentRow from '../loans/InvestmentRow';
+import InvestmentGroups from './InvestmentGroups';
+import { netWorthInvestmentTotal } from '../../utils/investmentGroups';
 import { validateName, validateAmount } from '../../utils/validation';
 import { formatCurrency, formatDate, formatCAD } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
@@ -43,8 +45,8 @@ const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0 }
   const netWorth = totalAssets - totalDebt;
   const isPositive = netWorth >= 0;
   const assetsTitle = totalPropertyValue > 0
-    ? `Investments ${formatCurrency(totalInvestments)} + property value ${formatCurrency(totalPropertyValue)}`
-    : 'Investments plus estimated property value of active mortgages';
+    ? `Investments ${formatCurrency(totalInvestments)} + property value ${formatCurrency(totalPropertyValue)} (RESPs are not counted)`
+    : 'Investments plus estimated property value of active mortgages (RESPs are not counted)';
 
   return (
     <div className="financial-net-worth-summary">
@@ -857,8 +859,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
       const data = await getAllInvestments();
       const list = data || [];
       setInvestments(list);
-      const total = list.reduce((sum, i) => sum + (i.currentValue || 0), 0);
-      if (onTotalInvestmentsChange) onTotalInvestmentsChange(total);
+      if (onTotalInvestmentsChange) onTotalInvestmentsChange(netWorthInvestmentTotal(list));
     } catch (err) {
       setError(err.message || 'Unable to load investments.');
       logger.error('Error fetching investments:', err);
@@ -869,15 +870,33 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
 
   useEffect(() => { fetchInvestments(); }, [fetchInvestments]);
 
+  // The form is at the top of the list: bring it into view when it opens from a row or group lower down, below
+  // the modal's sticky header
+  const formRef = useRef(null);
+  useEffect(() => {
+    const form = formRef.current;
+    if (!showAddForm || !form) return;
+    const header = form.closest('.financial-modal-container')?.querySelector('.financial-modal-header');
+    form.style.scrollMarginTop = `${(header?.offsetHeight || 0) + 12}px`;
+    form.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [showAddForm, editingInvestmentId]);
+
   useSyncEvent('investment', () => fetchInvestments());
 
   const clearForm = () => { setFormData({ name: '', type: 'TFSA', initial_value: '' }); setValidationErrors({}); };
+
+  const handleAddOfType = (type) => {
+    setFormData({ name: '', type, initial_value: '' });
+    setValidationErrors({});
+    setEditingInvestmentId(null);
+    setShowAddForm(true);
+  };
 
   const validateForm = () => {
     const errors = {};
     const nameError = validateName(formData.name);
     if (nameError) errors.name = nameError;
-    if (!['TFSA', 'RRSP'].includes(formData.type)) errors.type = 'Must be TFSA or RRSP';
+    if (!['TFSA', 'RRSP', 'RESP'].includes(formData.type)) errors.type = 'Must be TFSA, RRSP or RESP';
     const amountError = validateAmount(formData.initial_value);
     if (amountError) errors.initial_value = amountError;
     setValidationErrors(errors);
@@ -906,7 +925,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
     const errors = {};
     const nameError = validateName(formData.name);
     if (nameError) errors.name = nameError;
-    if (!['TFSA', 'RRSP'].includes(formData.type)) errors.type = 'Must be TFSA or RRSP';
+    if (!['TFSA', 'RRSP', 'RESP'].includes(formData.type)) errors.type = 'Must be TFSA, RRSP or RESP';
     if (Object.keys(errors).length > 0) { setValidationErrors(errors); setError('Please fix validation errors.'); return; }
     setLoading(true);
     try {
@@ -1004,7 +1023,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
         ) : (
           <>
             {showAddForm && (
-              <div className="investments-form-section">
+              <div className="investments-form-section" ref={formRef}>
                 <h3>{editingInvestmentId ? 'Edit Investment' : 'Add New Investment'}</h3>
                 <div className="investments-form">
                   <div className="investments-input-group">
@@ -1017,6 +1036,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
                     <select value={formData.type} onChange={(e) => setFormData({ ...formData, type: e.target.value })} className={`form-input ${validationErrors.type ? 'input-error' : ''}`} disabled={loading}>
                       <option value="TFSA">TFSA</option>
                       <option value="RRSP">RRSP</option>
+                      <option value="RESP">RESP</option>
                     </select>
                     {validationErrors.type && <span className="validation-error">{validationErrors.type}</span>}
                   </div>
@@ -1035,11 +1055,16 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
               </div>
             )}
 
-            <div className="financial-section-list">
-              {investments.length === 0 ? (
+            {investments.length === 0 ? (
+              <div className="financial-section-list">
                 <div className="financial-section-empty">No investments yet. Add one to get started.</div>
-              ) : (
-                investments.map((investment) => (
+              </div>
+            ) : (
+              <InvestmentGroups
+                investments={investments}
+                addDisabled={loading || showAddForm}
+                onAdd={handleAddOfType}
+                renderRow={(investment) => (
                   <InvestmentRow
                     key={investment.id}
                     investment={investment}
@@ -1050,9 +1075,9 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
                     onEdit={handleEditInvestment}
                     onDelete={handleDelete}
                   />
-                ))
-              )}
-            </div>
+                )}
+              />
+            )}
           </>
         )}
       </div>
@@ -1119,8 +1144,7 @@ const FinancialOverviewModal = ({
         const debt = (loansData || [])
           .filter(l => !l.is_paid_off)
           .reduce((sum, l) => sum + (l.currentBalance || 0), 0);
-        const assets = (investmentsData || [])
-          .reduce((sum, i) => sum + (i.currentValue || 0), 0);
+        const assets = netWorthInvestmentTotal(investmentsData);
         if (!_testNetWorth) {
           setTotalDebt(debt);
           setTotalInvestments(assets);

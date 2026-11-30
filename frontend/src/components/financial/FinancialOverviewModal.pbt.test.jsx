@@ -282,10 +282,10 @@ describe('FinancialOverviewModal PBT', () => {
    *
    * For any non-credit-card payment method with a name and type, rendering its row in the
    * Other Payment Methods subsection should produce output containing the method name,
-   * a type badge, and a View button.
+   * a type badge, and the button that opens it.
    */
   describe('Property 4: Payment method row content completeness', () => {
-    it('each non-CC method row contains name, type badge, and view button', async () => {
+    it('each non-CC method row contains name, type badge, and the button that opens it', async () => {
       await fc.assert(
         fc.asyncProperty(
           nonCreditCardArb,
@@ -308,7 +308,7 @@ describe('FinancialOverviewModal PBT', () => {
             const subsection = within(container).getByTestId('other-subsection');
             expect(subsection).toHaveTextContent(method.display_name.trim());
             expect(subsection.querySelector('[data-testid="type-badge"]')).toBeInTheDocument();
-            expect(subsection.querySelector('.financial-cc-view-btn')).toBeInTheDocument();
+            expect(subsection.querySelector('button.financial-row-open')).toHaveAttribute('title', `View details for ${method.display_name}`);
 
             unmount();
           }

@@ -16,7 +16,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import fc from 'fast-check';
 import LoanRow from '../loans/LoanRow';
 import PaymentMethodForm from '../credit-cards/PaymentMethodForm';
@@ -91,8 +91,9 @@ describe('Financial Overview Styling Consistency - Bug Condition Exploration', (
         />
       );
       
-      // EXPECTED TO FAIL: Buttons contain emoji characters
+      // Edit and Delete are in the row's ⋯ menu; the row itself opens the details
       const viewButton = screen.getByTitle(`View details for ${mockLoan.name}`);
+      fireEvent.click(screen.getByRole('button', { name: `More actions for ${mockLoan.name}` }));
       const editButton = screen.getByTitle(`Edit ${mockLoan.name}`);
       const deleteButton = screen.getByTitle(`Delete ${mockLoan.name}`);
       const logPaymentButton = screen.getByTitle(`Log payment for ${mockLoan.name}`);
@@ -100,8 +101,8 @@ describe('Financial Overview Styling Consistency - Bug Condition Exploration', (
       // Check that buttons use text labels instead of emoji
       expect(
         viewButton.textContent,
-        'View button should contain "View" text, not emoji 👁️'
-      ).toMatch(/^View$/);
+        'The row\'s open button should show the loan, not an emoji 👁️'
+      ).toContain(mockLoan.name);
       
       expect(
         editButton.textContent,
@@ -226,15 +227,14 @@ describe('Financial Overview Styling Consistency - Bug Condition Exploration', (
       
       // Wait for credit card section to render
       setTimeout(() => {
-        const viewButtons = container.querySelectorAll('.financial-cc-view-btn');
-        if (viewButtons.length > 0) {
-          const viewButton = viewButtons[0];
+        const payButtons = container.querySelectorAll('.financial-cc-pay-btn');
+        if (payButtons.length > 0) {
+          const payButton = payButtons[0];
           
-          // EXPECTED TO FAIL: Button should contain "View" text, not emoji
           expect(
-            viewButton.textContent,
-            'Credit card view button should contain "View" text, not emoji 👁️'
-          ).toMatch(/^View$/);
+            payButton.textContent,
+            'Credit card Pay button should contain "Pay" text, not an emoji'
+          ).toMatch(/^Pay$/);
         }
       }, 100);
     });

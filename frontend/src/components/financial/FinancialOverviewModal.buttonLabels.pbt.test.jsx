@@ -1,20 +1,20 @@
 /**
- * @invariant Button label consistency: For all financial sections (payment methods, loans, investments),
- * action buttons use consistent labels (View, Edit, Delete, Pay).
+ * @invariant Button label consistency: For all financial sections (payment methods, loans, investments), every row
+ * opens through a "View details for <name>" button, loans and investments keep Edit / Delete in one "More actions
+ * for <name>" menu, and the visible primary actions read Pay / Log Payment. Randomized names and list sizes catch
+ * label or count drift across sections.
  *
  * Property-based tests for button label consistency across financial sections.
  *
- * Feature: financial-overview-styling-consistency
+ * Feature: financial-overview-styling-consistency, financial-overview-revamp (slice 2)
  * Property 7: Button Label Consistency
  * Validates: Requirements 7.7
- *
- * For all financial sections (payment methods, loans, investments), action button labels
- * should be consistent (View, Edit, Delete, Pay).
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, cleanup, within, fireEvent } from '@testing-library/react';
 import * as fc from 'fast-check';
+import { uiPbtOptions } from '../../test/pbtArbitraries';
 
 // Each section is on its own tab: select it and wait for its section
 const SECTION_TABS = { payments: ['Payment Methods', 'payment-methods-section'], loans: ['Loans', 'loans-section'], investments: ['Investments', 'investments-section'] };
@@ -171,7 +171,7 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
    * - Pay/Log Payment buttons use consistent labels ("Pay" or "Log Payment")
    */
   describe('Property 7: Button Label Consistency', () => {
-    it('all View buttons across sections use consistent "View" or "View Details" labels', async () => {
+    it('every row in every tab opens through a "View details for <name>" button', async () => {
       await fc.assert(
         fc.asyncProperty(
           fc.array(creditCardArb, { minLength: 1, maxLength: 3 }).map(uniqueById),
@@ -195,44 +195,29 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             );
             await screen.findByRole('tab', { name: 'Overview' });
 
-            // Collect all View button labels, section by section
-            const viewButtonLabels = new Set();
+            const openTitles = (section) => Array.from(section.querySelectorAll('button.financial-row-open')).map(b => b.getAttribute('title'));
 
-            // Credit card and other payment method View buttons
             const pmSection = await showSection(container, 'payments');
-            pmSection.querySelectorAll('.financial-cc-view-btn').forEach(btn => {
-              viewButtonLabels.add(btn.textContent.trim());
-            });
+            await waitFor(() => expect(openTitles(pmSection)).toHaveLength(paymentMethods.length));
+            expect(openTitles(pmSection).sort()).toEqual(paymentMethods.map(m => `View details for ${m.display_name}`).sort());
 
-            // Check loan View buttons
             const loanSection = await showSection(container, 'loans');
-            within(loanSection).queryAllByText(/^View$/).forEach(btn => {
-              viewButtonLabels.add(btn.textContent.trim());
-            });
+            expect(openTitles(loanSection).sort()).toEqual(loans.map(l => `View details for ${l.name}`).sort());
 
-            // Check investment View buttons
             const investmentSection = await showSection(container, 'investments');
-            within(investmentSection).getAllByText(/^View$/).forEach(btn => {
-              viewButtonLabels.add(btn.textContent.trim());
-            });
+            expect(openTitles(investmentSection).sort()).toEqual(investments.map(i => `View details for ${i.name}`).sort());
 
-            // Verify that View button labels are from the allowed set
-            const allowedViewLabels = new Set(['View']);
-            viewButtonLabels.forEach(label => {
-              expect(allowedViewLabels.has(label)).toBe(true);
-            });
-
-            // Verify that we found at least some View buttons
-            expect(viewButtonLabels.size).toBeGreaterThan(0);
+            // No separate View buttons remain
+            expect(buttonsLabelled(container, 'View')).toHaveLength(0);
 
             unmount();
           }
         ),
-        { numRuns: 100 }
+        uiPbtOptions()
       );
     });
 
-    it('all Edit buttons across sections use "Edit" label', async () => {
+    it('every loan and investment row has one "More actions for <name>" menu and no loose Edit / Delete buttons', async () => {
       await fc.assert(
         fc.asyncProperty(
           fc.array(loanArb, { minLength: 1, maxLength: 3 }).map(uniqueById),
@@ -249,64 +234,20 @@ describe('FinancialOverviewModal Button Label Consistency PBT', () => {
             );
             await screen.findByRole('tab', { name: 'Overview' });
 
-            // Collect all Edit button labels from the Loans and Investments tabs
+            const menuLabels = () => Array.from(container.querySelectorAll('.row-menu-button')).map(b => b.getAttribute('aria-label'));
+
             await showSection(container, 'loans');
-            const editButtonLabels = buttonsLabelled(container, 'Edit').map(btn => btn.textContent.trim());
+            expect(menuLabels().sort()).toEqual(loans.map(l => `More actions for ${l.name}`).sort());
+            expect([...buttonsLabelled(container, 'Edit'), ...buttonsLabelled(container, 'Delete')]).toHaveLength(0);
+
             await showSection(container, 'investments');
-            editButtonLabels.push(...buttonsLabelled(container, 'Edit').map(btn => btn.textContent.trim()));
-
-            // Verify that all Edit buttons have exactly "Edit" label
-            editButtonLabels.forEach(label => {
-              expect(label).toBe('Edit');
-            });
-
-            // Verify we found Edit buttons (loans + investments)
-            const expectedEditButtonCount = loans.length + investments.length;
-            expect(editButtonLabels.length).toBe(expectedEditButtonCount);
+            expect(menuLabels().sort()).toEqual(investments.map(i => `More actions for ${i.name}`).sort());
+            expect([...buttonsLabelled(container, 'Edit'), ...buttonsLabelled(container, 'Delete')]).toHaveLength(0);
 
             unmount();
           }
         ),
-        { numRuns: 100 }
-      );
-    });
-
-    it('all Delete buttons across sections use "Delete" label', async () => {
-      await fc.assert(
-        fc.asyncProperty(
-          fc.array(loanArb, { minLength: 1, maxLength: 3 }).map(uniqueById),
-          fc.array(investmentArb, { minLength: 1, maxLength: 3 }).map(uniqueById),
-          async (loans, investments) => {
-            cleanup();
-
-            loanApi.getAllLoans.mockResolvedValue(loans);
-            investmentApi.getAllInvestments.mockResolvedValue(investments);
-            paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
-
-            const { unmount, container } = render(
-              <FinancialOverviewModal {...defaultModalProps} />
-            );
-            await screen.findByRole('tab', { name: 'Overview' });
-
-            // Collect all Delete button labels from the Loans and Investments tabs
-            await showSection(container, 'loans');
-            const deleteButtonLabels = buttonsLabelled(container, 'Delete').map(btn => btn.textContent.trim());
-            await showSection(container, 'investments');
-            deleteButtonLabels.push(...buttonsLabelled(container, 'Delete').map(btn => btn.textContent.trim()));
-
-            // Verify that all Delete buttons have exactly "Delete" label
-            deleteButtonLabels.forEach(label => {
-              expect(label).toBe('Delete');
-            });
-
-            // Verify we found Delete buttons (loans + investments)
-            const expectedDeleteButtonCount = loans.length + investments.length;
-            expect(deleteButtonLabels.length).toBe(expectedDeleteButtonCount);
-
-            unmount();
-          }
-        ),
-        { numRuns: 100 }
+        uiPbtOptions()
       );
     });
 

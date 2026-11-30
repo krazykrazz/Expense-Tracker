@@ -27,6 +27,9 @@ import LoanRow from '../loans/LoanRow';
 import PaymentMethodForm from '../credit-cards/PaymentMethodForm';
 import FinancialOverviewModal from './FinancialOverviewModal';
 
+// Edit and Delete are in the row's ⋯ menu (financial-overview-revamp slice 2)
+const openRowMenu = (name) => fireEvent.click(screen.getByRole('button', { name: `More actions for ${name}` }));
+
 // Mock dependencies
 vi.mock('../../config', () => ({
   API_ENDPOINTS: {
@@ -215,6 +218,7 @@ describe('Financial Overview Preservation Tests', () => {
               />
             );
             
+            openRowMenu(loan.name);
             const editButton = screen.getByTitle(`Edit ${loan.name}`);
             fireEvent.click(editButton);
             
@@ -254,6 +258,7 @@ describe('Financial Overview Preservation Tests', () => {
               />
             );
             
+            openRowMenu(loan.name);
             const deleteButton = screen.getByTitle(`Delete ${loan.name}`);
             fireEvent.click(deleteButton);
             
@@ -419,6 +424,7 @@ describe('Financial Overview Preservation Tests', () => {
             
             // EXPECTED TO PASS: All buttons should be present in DOM
             const viewButton = screen.getByTitle(`View details for ${loan.name}`);
+            openRowMenu(loan.name);
             const editButton = screen.getByTitle(`Edit ${loan.name}`);
             const deleteButton = screen.getByTitle(`Delete ${loan.name}`);
             
@@ -471,6 +477,7 @@ describe('Financial Overview Preservation Tests', () => {
             
             // EXPECTED TO PASS: All buttons should have descriptive title attributes
             const viewButton = screen.getByTitle(`View details for ${loan.name}`);
+            openRowMenu(loan.name);
             const editButton = screen.getByTitle(`Edit ${loan.name}`);
             const deleteButton = screen.getByTitle(`Delete ${loan.name}`);
             

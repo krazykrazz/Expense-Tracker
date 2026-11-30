@@ -7,7 +7,7 @@
 | Slice | PR | What |
 |-------|----|------|
 | 1 | (this PR) | Wider modal, section tabs with an Overview tab, working deep links (`initialTab`), removal of the unused `CreditCardSummary` |
-| 2 | planned | Quieter rows: the row opens its detail view, Edit / Delete move into a ⋯ menu |
+| 2 | (this PR) | Quieter rows: the row opens its detail view, Edit / Delete move into a ⋯ menu |
 | 3 | planned | Visual summaries: composition bars in the header, card utilization and mortgage equity bars, one "needs update" strip |
 
 **Order change (2026-11-30):** the proposal put quieter rows in slice 1. They moved to slice 2 because five test suites (`FinancialOverviewModal.buttonLabels`, `.buttonStyling`, `.buttonStylingProperties`, `.preservation`, `.faultCondition`) enforce identical View / Edit / Delete buttons across sections; changing the rows means rewriting those suites, which is best reviewed on its own. Slice 1 alone fixes the main complaint (length and width).
@@ -92,8 +92,15 @@ The owner (2026-11-30): "It's a long list still (categorized at least), a bit na
 - **Found for slice 3:** on phones the sticky header (three stacked net worth boxes plus tabs) takes about 330px of an 844px screen. The header redesign with composition bars should make it a single compact row there.
 
 ### Slice 2
-- [ ] Row anatomy and ⋯ menu (`LoanRow`, `InvestmentRow`, card and other-method rows)
-- [ ] Rewrite the button consistency PBT suites
+- [x] Row anatomy and ⋯ menu (`LoanRow`, `InvestmentRow`, card and other-method rows)
+- [x] Rewrite the button consistency suites
+
+**As built (slice 2):**
+- **One target per row:** the row's info is a real `<button class="financial-row-open">` (title "View details for <name>") whose `::after` covers the row (`.financial-row-stretch`), so a click anywhere opens it and keyboard / screen reader users get one named control. Other buttons and anything with hover text (bank badge, bank balance, card balance check) sit above it.
+- **Visible primary action only:** card **Pay** (now the primary colour), loan **Log Payment** (when tracking is on); inactive payment methods keep **Reactivate** visible, since it is their only action (requirement 1 said menu; a menu with one item is worse). Card and other-method rows had no Edit / Delete, so they have no menu.
+- **`RowMenu`** (`components/shared/RowMenu.jsx`): menu button pattern; Enter / Space / ArrowDown open on the first item, ArrowUp on the last, arrows wrap, Home / End, Escape and outside clicks close, focus returns to the button; items keep the old hover text ("Edit Car Loan").
+- **Tests:** `FinancialOverviewModal.buttonStyling` / `.buttonStylingProperties` (PBT over random props comparing classes in jsdom, which has no stylesheet; also built on the dead `CreditCardRow`) are replaced by the parameterized `FinancialOverviewRows.test.jsx`; `.buttonLabels` now checks every row opens through "View details for <name>" and every loan / investment has one "More actions for <name>" menu; `.preservation`, `.faultCondition`, `.pbt`, `LoanRow.pbt`, `InvestmentRow.pbt` open the menu where they used Edit / Delete. `RowMenu.test.jsx` covers the keyboard and focus rules.
+- **Cleanup:** deleted the unused `CreditCardRow` (component, CSS, PBT; never rendered since the card grid moved into `PaymentMethodsSection`), the unused `onUpdateValue` prop and the old View / Edit / Delete CSS in `LoanRow.css`.
 
 ### Slice 3
 - [ ] Header composition bars

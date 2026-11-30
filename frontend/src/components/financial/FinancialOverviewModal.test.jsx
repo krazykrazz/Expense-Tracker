@@ -954,7 +954,8 @@ describe('FinancialOverviewModal', () => {
       loanApi.updateLoan.mockResolvedValue({});
       render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
 
-      fireEvent.click(await screen.findByTitle('Edit House'));
+      fireEvent.click(await screen.findByRole('button', { name: 'More actions for House' }));
+      fireEvent.click(screen.getByTitle('Edit House'));
 
       const propertyInput = screen.getByLabelText('Estimated Property Value');
       expect(propertyInput).toHaveValue(500000);

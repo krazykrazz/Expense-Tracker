@@ -64,22 +64,18 @@ const BankConnectionCard = ({
               </span>
               <span className="bank-account-controls">
                 {account.type === 'investment' ? (
-                  account.subtype === 'resp' ? (
-                    <span className="bank-import-muted" title="An RESP isn't one of the investment types (TFSA, RRSP) yet">Can&apos;t be linked yet</span>
-                  ) : (
-                    <select
-                      className="bank-account-mapping"
-                      value={account.investmentId ?? ''}
-                      onChange={(event) => onLinkInvestment(account.id, event.target.value)}
-                      disabled={mappingId === account.id}
-                      aria-label={`Investment for ${account.name}`}
-                    >
-                      <option value="">Don&apos;t link</option>
-                      {investments.map(investment => (
-                        <option key={investment.id} value={investment.id}>{investment.name} ({investment.type})</option>
-                      ))}
-                    </select>
-                  )
+                  <select
+                    className="bank-account-mapping"
+                    value={account.investmentId ?? ''}
+                    onChange={(event) => onLinkInvestment(account.id, event.target.value)}
+                    disabled={mappingId === account.id}
+                    aria-label={`Investment for ${account.name}`}
+                  >
+                    <option value="">Don&apos;t link</option>
+                    {investments.map(investment => (
+                      <option key={investment.id} value={investment.id}>{investment.name} ({investment.type})</option>
+                    ))}
+                  </select>
                 ) : (
                   <>
                     {account.paymentMethodId != null && importAccountId !== account.id && (

@@ -161,12 +161,12 @@ describe('BankConnections', () => {
       expect(kinds).toEqual(['RRSP', 'RESP', 'chequing']);
     });
 
-    it('does not offer an RESP for linking, and leaves deposit accounts on payment methods', async () => {
+    it('offers an RESP for linking like any other investment account, and leaves deposit accounts on payment methods', async () => {
       render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />);
 
       await screen.findByLabelText('Investment for RRSP');
-      expect(screen.queryByLabelText('Investment for RESP')).not.toBeInTheDocument();
-      expect(screen.getByText("Can't be linked yet")).toBeInTheDocument();
+      expect(screen.getByLabelText('Investment for RESP')).toBeInTheDocument();
+      expect(screen.queryByText("Can't be linked yet")).not.toBeInTheDocument();
       expect(screen.getByLabelText('Payment method for Shared')).toBeInTheDocument();
       expect(screen.queryByLabelText('Investment for Shared')).not.toBeInTheDocument();
     });

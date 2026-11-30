@@ -55,6 +55,7 @@ Phase 1 (the PoC) is archived at [`specs/archive/plaid-integration/spec.md`](../
 | 1.35.0 | #562 | 4.1b, investments only (owner, 2026-11-27): after each sync a linked investment's value for the current business month is written from its accounts' balance (`investment_values.source = 'bank'`, migration `investment_values_source_v1`) and kept up to date until the month ends; a hand-entered or edited month is never overwritten. Loans are deferred: none of the active loans is reachable through Plaid. With it, the loan payment prompt waits 5 days after the due date when the fixed expense is paid from a bank-imported payment method (3.4 records the payment from the Inbox), and a new Discord notification, `loan_payment_unconfirmed` (default on), says when such a payment is still not recorded after that wait, and when it is. See 4.1b |
 | next | (this PR) | 3.1/3.2 change (owner, 2026-11-27, after a $3,383.73 CIBC payment debit sat unnoticed in Not expenses while CIBC wasn't updating): card payments land in **To review** (only transfers go to Not expenses), and **whichever side arrives first records the payment**: the debit gets **Record payment** for any card (suggested from its pair or its wording), taking the card's credit along when it is already there. The side that arrives later, and both sides of a payment entered by hand, link themselves (`plaidCardPaymentService.autoLink`, after each sync, file import and hand-entered payment) when exactly one payment fits and it is the only row fitting it (a debit also only when its card credit or its text names that payment's card); otherwise **Link** as before. See 3.2 |
 | next | (PR after #566) | Workflow polish (owner, 2026-11-27: "workflows should be intuitive"): **Not an expense = done** (3.1: the row leaves the Inbox, status `ignored` with bucket `not_expense`, Undo returns it to To review; Not expenses rows get **Done** and **Mark all done**; the Ignored tab is **Done & ignored**). **Unlink from bank** on an added/matched expense, a confirmed fixed expense or income (`POST /transactions/:id/unlink`; splits, card payments, insurance and reimbursements keep their own undo). A **stuck-bank strip** at the top of the Inbox (stale data → Log in again, needs login → Reconnect, gone → Open Connections). **One primary action on deposits** (the rest under More…). **Pending charges can be split** (3.9). **Update to $X** pre-ticked only within 5% (fixed expenses get the checkbox too). |
+| next | (this PR) | 4.1c RESP accounts (owner, 2026-11-30: "the next logical slice … would be support for RESP investment accounts"; closes Q13): RESP is an investment type (migration `investments_resp_type_v1` rebuilds `investments`), addable on the Financial page and in the investment's Edit, and a Wealthsimple RESP account links like an RRSP: the bank balance shows next to the entered value and, through 4.1b, fills the month's value. See 4.1c |
 
 **As built (#526):**
 - **Near-miss Match.** `matchFit(txn, expense)` returns the amount difference in cents and the date gap; `findMatchCandidates` sorts by absolute difference, then date gap, and adds `amountDiff`. Tolerance `max($1.00, 1%)` of the bank amount (`nearAmountCents`); a credit never matches a near miss. `GET /inbox` candidates carry `amountDiff` and `canUseBankAmount` (a plain expense: no original cost, not insurance-tracked). `POST /inbox/:id/match { expenseId, updateAmount? }`: `updateAmount` sets the amount through `expenseService.updateExpense` **before** linking (a refused change links nothing) and puts it back when the link then fails. Never silent: plain Match keeps the amount (the expense pill shows the difference, principle 3) and the choice is one explicit button.
@@ -853,7 +854,7 @@ Closes the loop on medical insurance claims (see [`MEDICAL_INSURANCE_TRACKING.md
 **Decisions (owner):**
 - The bank fills empty months and keeps the current month updated; it never overwrites a hand-entered value (Q8).
 - Several bank accounts can sum into one item.
-- RESPs stay unlinked (the `investments.type` CHECK allows TFSA/RRSP only; Q13).
+- RESPs stay unlinked (the `investments.type` CHECK allows TFSA/RRSP only; Q13). *Superseded by 4.1c.*
 
 **Requirements** (the investment mapping in 1 comes from 4.1a; 4.1b adds loans and the monthly values)
 1. Connections: each account links to what it represents, by Plaid type:
@@ -879,6 +880,27 @@ Closes the loop on medical insurance claims (see [`MEDICAL_INSURANCE_TRACKING.md
 - **Frontend:** a grouped dropdown, and `useBankAccountLinks` extended to investments and loans.
 
 **Tests:** summing; partial skip; never-overwrite-manual (PBT over sequences); rate carry-forward; month rollover; one summary event; nothing without Plaid.
+
+#### 4.1c RESP accounts
+
+> **Status: built (this PR).** The smallest slice that settles Q13: RESP becomes an investment type, and everything built for RRSP and TFSA (4.1a display, 4.1b monthly values, reminders, allocations) applies unchanged.
+
+**Why:** Wealthsimple sends three RESP accounts with a balance on every sync, and the app could neither hold one (the `investments.type` CHECK allowed TFSA and RRSP) nor link one ("Can't be linked yet").
+
+**Requirements**
+1. **Type:** `investments.type` accepts `RESP`. The Financial page's Add form and the investment's Edit offer it; the backend validation accepts it ("Type must be TFSA, RRSP or RESP").
+2. **Linking:** every `investment` account, whatever its subtype, shows the investment dropdown in Connections. The "Can't be linked yet" notice is gone. Linking, the bank balance line, monthly values from the bank, Value History icons and reminders behave as for an RRSP.
+3. **Existing data:** the migration keeps every investment's id, values, allocations and bank links.
+4. **Net worth (owner, 2026-11-30):** an RESP is money for the children, so it is **not** part of net worth for now: the Financial Overview header (Assets) and the Annual Summary (year-end `totalAssets`, `netWorth`) leave it out. It is still listed, with its own subtotal and a "Not in net worth" note, and the list's total excludes it. `GET /api/expenses/summary`'s `totalInvestmentValue` is unchanged (no screen shows it). One list per side: `EXCLUDED_FROM_NET_WORTH` in `investmentService.js`, `utils/investmentGroups.js`.
+
+**Design**
+- **Migration** `investments_resp_type_v1` (and `schema.js`): SQLite can't alter a CHECK, so `investments` is rebuilt with `PRAGMA foreign_keys = OFF` around the swap (the CASCADE from `investment_values` and the SET NULL from `budget_allocations` and `plaid_accounts` would otherwise fire on `DROP TABLE`); `idx_investments_type` is recreated. Skipped when the table already allows `RESP`.
+- **Backend:** `VALID_INVESTMENT_TYPES` in `investmentService.js` gains `RESP` (the update path uses the same list).
+- **Frontend:** `FinancialOverviewModal` and `InvestmentDetailView` offer and validate `RESP`; `BankConnectionCard` drops the `subtype === 'resp'` branch.
+- **Grouped list (owner, 2026-11-30: the flat list should be friendlier):** the Investments section shows a summary strip (total and each type's amount) and one block per type in the order RRSP, TFSA, RESP, each with its subtotal, its rows and a "+ Add <type>" button that opens the form with the type chosen (`InvestmentGroups`, `utils/investmentGroups.js`). Types with no investment are left out. Amounts are the entered current values, so nothing depends on Plaid; a linked RESP (or any linked row) shows the bank balance beside it through the existing `BankBalance`.
+- **Out of scope** (separate slices if wanted): the beneficiary, government grants (CESG) and contribution room, and a link between an RESP account and a subscriber's contributions (3.3).
+
+**Tests:** the migration keeps values, allocations and bank links, and rejects an unknown type afterwards (`schema.test.js`); the service accepts `RESP` and its message names it; Connections offers the dropdown for an RESP account.
 
 ### 4.2 Credit card balance check, utilization, limit
 
@@ -1107,7 +1129,7 @@ Every PR updates the docs its change touches. Recheck after each phase.
 | Q10 | Usage/cost panel for paid plans | No; document plan limits |
 | Q11 | Plaid IP allow-list for webhooks | Optional, documented |
 | Q12 | One PR per numbered item | **Decided:** yes |
-| Q13 | Add RESP as an investment type (table rebuild)? | Open; RESPs stay unlinked until decided |
+| Q13 | Add RESP as an investment type (table rebuild)? | Yes (owner, 2026-11-30): 4.1c |
 | Q14 | R7: recalculate `current_balance` on every change, or retire it as a stored balance? | **Decided (2.4):** retired. Balances are computed; the column stays unused |
 | Q15 | CIBC only updates during a login: keep scheduled syncs for it, or treat it as "log in to update" (no scheduled syncs, no daily Needs login alert)? | Open; scheduled syncs kept for now (cheap, and they detect the expired login) |
 | Q16 | Webhooks (Phase 7) now that both banks are Classic connections with Plaid-side fetch limits? | Open; low value until a bank fetches in the background reliably |

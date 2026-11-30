@@ -24,7 +24,7 @@ The Budget Tracking & Alerts feature helps you control spending by setting month
 | **Budgets → History** | How did I do against my category budgets and planned savings? |
 | **Analytics → Cash Flow / Monthly Summary** | What actually happened? Actuals only; planned savings are not spending. Cash Flow compares what you saved with what you planned |
 | **Annual Summary** | The year's planned savings next to the actual Balance |
-| **Financial** | The TFSA/RRSP accounts themselves |
+| **Financial** | The TFSA/RRSP/RESP accounts themselves |
 
 ## Getting Started
 
@@ -139,7 +139,7 @@ Below that, **So far this month** shows your **Balance** (the same figure as the
 
 ### Savings & Investments
 
-- Click **➕ Add allocation**, enter a name and an amount, and optionally link one of your TFSA/RRSP accounts from **Financial** (picking an account fills in the name).
+- Click **➕ Add allocation**, enter a name and an amount, and optionally link one of your TFSA/RRSP/RESP accounts from **Financial** (picking an account fills in the name).
 - Allocations are a **plan only**. They are not expenses, don't count as spending, and nothing is recorded as contributed.
 - Like budgets, a month with no allocations shows last month's, and they are saved to the month when you change one. Copying income (**Manage Income → Copy from Previous Month**) or fixed expenses (**Carry Forward from Previous Month**) also saves them, so the month keeps its plan even if you later change last month's. A month that already has its own allocations is left alone.
 - If no income is recorded for the month, the Plan tab asks you to add it with **Manage Income** on the main screen instead of showing a misleading remainder.

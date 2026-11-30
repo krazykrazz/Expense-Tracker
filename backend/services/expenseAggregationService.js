@@ -187,7 +187,10 @@ class ExpenseAggregationService {
     ]);
 
     // Calculate net worth components
-    const totalAssets = yearEndInvestments.reduce((sum, inv) => sum + inv.value, 0);
+    // An RESP is money set aside for the children, so it is not part of net worth
+    const totalAssets = yearEndInvestments
+      .filter(inv => !investmentService.EXCLUDED_FROM_NET_WORTH.includes(inv.investment_type))
+      .reduce((sum, inv) => sum + inv.value, 0);
     const totalLiabilities = yearEndLoans.reduce((sum, loan) => sum + loan.remaining_balance, 0);
     const netWorth = totalAssets - totalLiabilities;
 
@@ -225,7 +228,7 @@ class ExpenseAggregationService {
     return new Promise((resolve, reject) => {
       // Try to get December values first
       const decemberQuery = `
-        SELECT iv.*, i.name as investment_name
+        SELECT iv.*, i.name as investment_name, i.type as investment_type
         FROM investment_values iv
         JOIN investments i ON iv.investment_id = i.id
         WHERE iv.year = ? AND iv.month = 12
@@ -245,7 +248,7 @@ class ExpenseAggregationService {
         
         // Otherwise, get the most recent value for each investment in that year
         const fallbackQuery = `
-          SELECT iv.*, i.name as investment_name
+          SELECT iv.*, i.name as investment_name, i.type as investment_type
           FROM investment_values iv
           JOIN investments i ON iv.investment_id = i.id
           WHERE iv.year = ?

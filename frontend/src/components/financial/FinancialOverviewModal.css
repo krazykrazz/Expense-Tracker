@@ -10,7 +10,7 @@
 .financial-modal-container {
   background: var(--bg-card, white);
   border-radius: var(--radius-xl, 16px);
-  max-width: var(--modal-width-lg);
+  max-width: var(--modal-width-xl);
   width: 90%;
   max-height: 88vh;
   overflow-y: auto;
@@ -200,6 +200,7 @@
 .financial-net-worth-item.net-worth {
   background: var(--bg-muted);
   border-color: var(--border-strong);
+  justify-content: center;
 }
 
 .financial-net-worth-label {
@@ -295,9 +296,31 @@
   font-size: var(--text-sm, 13px);
   font-weight: var(--font-medium, 500);
   color: var(--text-primary, #0f172a);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.financial-cc-name-line {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2, 8px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.financial-cc-util {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.financial-cc-util-text {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .financial-cc-amount {
@@ -319,34 +342,28 @@
   gap: 4px;
 }
 
-.financial-cc-pay-btn,
-.financial-cc-view-btn {
-  padding: 2px 10px;
+.financial-cc-pay-btn {
+  padding: 2px 12px;
   font-size: var(--text-xs, 11px);
   font-weight: var(--font-semibold, 600);
-  background: var(--bg-muted, #f8fafc);
-  color: var(--text-primary, #0f172a);
-  border: 1px solid var(--border-default, #e2e8f0);
+  background: var(--color-primary-strong);
+  color: white;
+  border: 1px solid var(--color-primary-strong);
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s, border-color 0.15s;
 }
 
-.financial-cc-view-btn {
-  background: var(--color-primary-strong);
-  color: white;
-  border-color: var(--color-primary-strong);
-}
-
-.financial-cc-view-btn:hover {
+.financial-cc-pay-btn:hover {
   background: var(--color-primary-strong-hover);
   border-color: var(--color-primary-strong-hover);
 }
 
-.financial-cc-pay-btn:hover {
-  background: var(--bg-card-hover, #f1f5f9);
-  border-color: var(--border-strong, #cbd5e1);
+/* The card name opens the card; it reads as text, the whole row is the target */
+.financial-cc-open {
+  flex: initial;
+  font-weight: inherit;
 }
 
 .financial-cc-reactivate-btn {
@@ -496,6 +513,112 @@
 .other-payment-method-reactivate-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* ── Rows that open their detail view ──
+   One real button (.financial-row-open) whose ::after covers the row, so a click anywhere opens it; other buttons and
+   anything with hover text sit above it and keep working. */
+.financial-row-stretch {
+  position: relative;
+}
+
+.financial-row-stretch :is(button, [title]):not(.financial-row-open) {
+  position: relative;
+  z-index: 2;
+}
+
+.financial-row-open {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.financial-row-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.financial-row-open:focus-visible {
+  outline: none;
+}
+
+.financial-row-open:focus-visible::after {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.financial-cc-summary-row.financial-row-stretch:hover,
+.other-payment-method-row.financial-row-stretch:hover {
+  background-color: var(--financial-bg-hover, var(--bg-muted));
+}
+
+/* ── Section tabs (in the sticky header) ── */
+.financial-tabs {
+  display: flex;
+  gap: var(--spacing-1, 4px);
+  padding: 0 var(--spacing-6, 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.financial-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.financial-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2, 8px);
+  padding: var(--spacing-2, 8px) var(--spacing-3, 12px) 10px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm, 13px);
+  font-weight: var(--font-medium, 500);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--transition-fast, 150ms ease), border-color var(--transition-fast, 150ms ease);
+}
+
+.financial-tab:hover {
+  color: var(--text-primary);
+}
+
+.financial-tab.active {
+  color: var(--text-primary);
+  font-weight: var(--font-semibold, 600);
+  border-bottom-color: var(--color-primary);
+}
+
+.financial-tab:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm, 4px);
+}
+
+.financial-tab-count {
+  font-size: 11px;
+  font-weight: var(--font-semibold, 600);
+  color: var(--text-secondary);
+  background: var(--bg-muted);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 18px;
+}
+
+.financial-tab-label-short {
+  display: none;
 }
 
 /* ── Unified Scrollable Content ── */
@@ -696,6 +819,10 @@
     padding: var(--spacing-3, 12px);
   }
 
+  .financial-tabs {
+    padding: 0 var(--spacing-3, 12px);
+  }
+
   .financial-section-header {
     flex-direction: column;
     gap: var(--spacing-2, 8px);
@@ -713,14 +840,49 @@
     font-size: var(--text-lg, 16px);
   }
 
+  /* All four tabs fit on a phone */
+  .financial-tabs {
+    gap: 0;
+    padding: 0 var(--spacing-2, 8px);
+  }
+
+  .financial-tab {
+    padding: var(--spacing-2, 8px) 6px 10px;
+    gap: 4px;
+    font-size: var(--text-xs, 12px);
+  }
+
+  .financial-tab-label-long {
+    display: none;
+  }
+
+  .financial-tab-label-short {
+    display: inline;
+  }
+
+  /* One compact row of three boxes so the sticky header leaves room for the content */
   .financial-net-worth-summary {
-    flex-direction: column;
-    gap: var(--spacing-2, 8px);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
 
   .financial-net-worth-item {
-    flex-direction: row;
-    justify-content: space-between;
+    padding: 6px 4px;
+  }
+
+  .financial-net-worth-label {
+    font-size: 10px;
+    letter-spacing: 0.03em;
+    margin-bottom: 2px;
+  }
+
+  .financial-net-worth-value {
+    font-size: var(--text-xs, 12px);
+  }
+
+  .financial-net-worth-item .fo-composition {
+    display: none;
   }
 }
 

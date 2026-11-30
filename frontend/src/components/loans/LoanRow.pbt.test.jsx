@@ -1,6 +1,6 @@
 /**
  * @invariant Loan row content completeness: For any loan, the row renders the name, type badge,
- * balance, rate, and View button with correct content and styling.
+ * balance, rate, the button that opens its detail view and its ⋯ menu.
  *
  * Property-based tests for LoanRow component.
  * Feature: financial-overview-ui-consistency
@@ -30,7 +30,7 @@ const arbitraryLoan = () =>
 // ── Property 1: Loan row content completeness ──
 
 describe('LoanRow — Property 1: content completeness', () => {
-  it('renders name, type badge, balance, and View button for any loan', () => {
+  it('renders name, type badge, balance, the open-details button and the menu for any loan', () => {
     fc.assert(
       fc.property(arbitraryLoan(), (loan) => {
         const { container, unmount } = render(<LoanRow loan={loan} />);
@@ -48,10 +48,11 @@ describe('LoanRow — Property 1: content completeness', () => {
         expect(detailsEl).not.toBeNull();
         expect(detailsEl.textContent).toContain('Balance:');
 
-        // View button is present with shared class
-        const viewButton = container.querySelector('.financial-cc-view-btn');
-        expect(viewButton).not.toBeNull();
-        expect(viewButton.textContent).toBe('View');
+        // The row opens the detail view through one button; Edit / Delete are behind the ⋯ menu
+        const openButton = container.querySelector('button.financial-row-open');
+        expect(openButton).not.toBeNull();
+        expect(openButton.getAttribute('title')).toBe(`View details for ${loan.name}`);
+        expect(container.querySelector('.row-menu-button').getAttribute('aria-label')).toBe(`More actions for ${loan.name}`);
 
         unmount();
       }),

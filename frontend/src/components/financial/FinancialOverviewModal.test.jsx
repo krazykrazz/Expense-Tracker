@@ -64,7 +64,8 @@ vi.mock('../../utils/validation', () => ({
 vi.mock('../../utils/formatters', () => ({
   formatCurrency: (v) => `$${Number(v || 0).toFixed(2)}`,
   formatDate: (d) => d || '',
-  formatCAD: (v) => `$${Number(v || 0).toFixed(2)}`
+  formatCAD: (v) => `$${Number(v || 0).toFixed(2)}`,
+  formatMonthYear: (y, m) => `${y}-${m}`
 }));
 
 // Mock child components
@@ -191,13 +192,17 @@ describe('FinancialOverviewModal', () => {
       });
     });
 
-    it('should render all three section headers in unified view', async () => {
+    it('opens on the Overview with every area at once, and shows one section per tab', async () => {
       render(<FinancialOverviewModal {...defaultProps} />);
-      await waitFor(() => {
-        expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
-        expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-        expect(screen.getByTestId('investments-section')).toBeInTheDocument();
-      });
+      const overviewTab = await screen.findByRole('tab', { name: 'Overview' });
+      expect(overviewTab).toHaveAttribute('aria-selected', 'true');
+      expect(await screen.findByTestId('financial-overview-summary')).toBeInTheDocument();
+      expect(screen.queryByTestId('loans-section')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('tab', { name: /Loans/ }));
+      expect(await screen.findByTestId('loans-section')).toBeInTheDocument();
+      expect(screen.queryByTestId('financial-overview-summary')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('investments-section')).not.toBeInTheDocument();
     });
 
     it('should render the net worth summary header', async () => {
@@ -209,9 +214,8 @@ describe('FinancialOverviewModal', () => {
       });
     });
 
-    it('should render all sections without requiring tab clicks', async () => {
+    it('shows every area\'s items on the Overview without switching tabs', async () => {
       render(<FinancialOverviewModal {...defaultProps} />);
-      // All sections visible at once — no tab switching needed
       await waitFor(() => {
         expect(screen.getByText('Car Loan')).toBeInTheDocument();
         expect(screen.getByText('My TFSA')).toBeInTheDocument();
@@ -286,7 +290,7 @@ describe('FinancialOverviewModal', () => {
 
   describe('Section headers', () => {
     it('should show loan count in section header', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
       await waitFor(() => {
         const loansSection = screen.getByTestId('loans-section');
         expect(loansSection).toHaveTextContent('Loans (1)');
@@ -294,7 +298,7 @@ describe('FinancialOverviewModal', () => {
     });
 
     it('should show investment count in section header', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
       await waitFor(() => {
         const investmentsSection = screen.getByTestId('investments-section');
         expect(investmentsSection).toHaveTextContent('Investments (1)');
@@ -302,7 +306,7 @@ describe('FinancialOverviewModal', () => {
     });
 
     it('should show payment methods count in section header', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       await waitFor(() => {
         const pmSection = screen.getByTestId('payment-methods-section');
         expect(pmSection).toHaveTextContent('Payment Methods (1)');
@@ -312,7 +316,7 @@ describe('FinancialOverviewModal', () => {
 
   describe('Payment Methods Tabs', () => {
     it('should render Active and Inactive tabs', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       await waitFor(() => {
         const activeTab = screen.getByTestId('active-tab');
         const inactiveTab = screen.getByTestId('inactive-tab');
@@ -322,7 +326,7 @@ describe('FinancialOverviewModal', () => {
     });
 
     it('should have Active tab selected by default', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       await waitFor(() => {
         const activeTab = screen.getByTestId('active-tab');
         expect(activeTab).toHaveClass('active');
@@ -330,7 +334,7 @@ describe('FinancialOverviewModal', () => {
     });
 
     it('should switch to Inactive tab when clicked', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       await waitFor(() => {
         const inactiveTab = screen.getByTestId('inactive-tab');
         fireEvent.click(inactiveTab);
@@ -339,7 +343,7 @@ describe('FinancialOverviewModal', () => {
     });
 
     it('should switch back to Active tab when clicked', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       await waitFor(() => {
         const activeTab = screen.getByTestId('active-tab');
         const inactiveTab = screen.getByTestId('inactive-tab');
@@ -365,7 +369,7 @@ describe('FinancialOverviewModal', () => {
         [3, [{ institutionName: 'Wealthsimple', accountName: 'Visa', mask: null }]]
       ]));
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
 
       await waitFor(() => expect(screen.getAllByTestId('bank-linked-badge')).toHaveLength(2));
       expect(screen.getByRole('img', { name: 'Debit - WS linked to bank: Wealthsimple · Chequing ••5070' })).toBeInTheDocument();
@@ -386,7 +390,7 @@ describe('FinancialOverviewModal', () => {
         [4, [link({ currentBalance: null })]]
       ]));
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
 
       const balance = await screen.findByTestId('bank-balance');
       expect(balance).toHaveTextContent('Bank $700.52');
@@ -406,7 +410,7 @@ describe('FinancialOverviewModal', () => {
         }]]
       ]));
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
 
       const linked = await screen.findByTestId('investment-row-1');
       expect(within(linked).getByTestId('bank-balance')).toHaveTextContent(/Bank \$186,?331\.55/);
@@ -432,7 +436,7 @@ describe('FinancialOverviewModal', () => {
         }]
       ]));
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
 
       await waitFor(() => expect(screen.getAllByTestId('card-balance-check')).toHaveLength(2));
       const [matches, differs] = screen.getAllByTestId('card-balance-check');
@@ -453,7 +457,7 @@ describe('FinancialOverviewModal', () => {
       ];
       paymentMethodApi.getPaymentMethods.mockResolvedValue(mixedPaymentMethods);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       
       await waitFor(() => {
         const activeTab = screen.getByTestId('active-tab');
@@ -480,7 +484,7 @@ describe('FinancialOverviewModal', () => {
       ];
       paymentMethodApi.getPaymentMethods.mockResolvedValue(mixedPaymentMethods);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       
       await waitFor(() => {
         const inactiveTab = screen.getByTestId('inactive-tab');
@@ -508,7 +512,7 @@ describe('FinancialOverviewModal', () => {
       ];
       paymentMethodApi.getPaymentMethods.mockResolvedValue(mixedPaymentMethods);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       
       // Active tab should show count of 2
       await waitFor(() => {
@@ -536,7 +540,7 @@ describe('FinancialOverviewModal', () => {
       creditCardApi.getCurrentCycleStatus.mockResolvedValue(null);
       paymentMethodApi.getPaymentMethod.mockResolvedValue({ current_cycle: null });
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       
       // Switch to Inactive tab
       await waitFor(() => {
@@ -563,7 +567,7 @@ describe('FinancialOverviewModal', () => {
       ];
       paymentMethodApi.getPaymentMethods.mockResolvedValue(mixedPaymentMethods);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       
       // Switch to Inactive tab
       await waitFor(() => {
@@ -591,7 +595,7 @@ describe('FinancialOverviewModal', () => {
         .mockResolvedValueOnce([activeMethod]);
       paymentMethodApi.setPaymentMethodActive.mockResolvedValue(activeMethod);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       
       // Switch to Inactive tab
       await waitFor(() => {
@@ -622,7 +626,7 @@ describe('FinancialOverviewModal', () => {
       paymentMethodApi.getPaymentMethods.mockResolvedValue([inactiveMethod]);
       paymentMethodApi.setPaymentMethodActive.mockRejectedValue(new Error('Network error'));
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       
       // Switch to Inactive tab
       await waitFor(() => {
@@ -654,7 +658,7 @@ describe('FinancialOverviewModal', () => {
       });
       paymentMethodApi.setPaymentMethodActive.mockReturnValue(reactivatePromise);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       
       // Switch to Inactive tab
       await waitFor(() => {
@@ -682,7 +686,7 @@ describe('FinancialOverviewModal', () => {
 
   describe('Add buttons', () => {
     it('should show Add button in loans section header', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
       await waitFor(() => {
         const loansSection = screen.getByTestId('loans-section');
         const addBtn = loansSection.querySelector('.financial-section-add-button');
@@ -691,7 +695,7 @@ describe('FinancialOverviewModal', () => {
     });
 
     it('should show Add button in investments section header', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
       await waitFor(() => {
         const investmentsSection = screen.getByTestId('investments-section');
         const addBtn = investmentsSection.querySelector('.financial-section-add-button');
@@ -700,7 +704,7 @@ describe('FinancialOverviewModal', () => {
     });
 
     it('should show View Total Debt Trend button in loans section', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
       await waitFor(() => {
         expect(screen.getByText('📊 View Total Debt Trend')).toBeInTheDocument();
       });
@@ -709,7 +713,7 @@ describe('FinancialOverviewModal', () => {
 
   describe('Active/Paid-off loans toggle', () => {
     it('should show active and paid-off loan tabs within loans section', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
       await waitFor(() => {
         expect(screen.getByText(/Active Loans/)).toBeInTheDocument();
         expect(screen.getByText(/Paid Off/)).toBeInTheDocument();
@@ -724,7 +728,7 @@ describe('FinancialOverviewModal', () => {
       investmentApi.getAllInvestments.mockResolvedValue(mockInvestments);
       paymentMethodApi.getPaymentMethods.mockResolvedValue(mockPaymentMethods);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
 
       // Loans section should show loading
       await waitFor(() => {
@@ -732,7 +736,8 @@ describe('FinancialOverviewModal', () => {
         expect(loansSection).toHaveTextContent('Loading loans...');
       });
 
-      // Investments section should have loaded and show data
+      // Investments load on their own
+      fireEvent.click(screen.getByRole('tab', { name: /Investments/ }));
       await waitFor(() => {
         expect(screen.getByText('My TFSA')).toBeInTheDocument();
       });
@@ -743,7 +748,7 @@ describe('FinancialOverviewModal', () => {
     it('should show empty state for payment methods when none exist', async () => {
       paymentMethodApi.getPaymentMethods.mockResolvedValue([]);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       await waitFor(() => {
         const pmSection = screen.getByTestId('payment-methods-section');
         expect(pmSection).toHaveTextContent(/No payment methods/i);
@@ -753,7 +758,7 @@ describe('FinancialOverviewModal', () => {
     it('should show empty state for investments when none exist', async () => {
       investmentApi.getAllInvestments.mockResolvedValue([]);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
       await waitFor(() => {
         const investmentsSection = screen.getByTestId('investments-section');
         expect(investmentsSection).toHaveTextContent(/No investments yet/i);
@@ -765,7 +770,7 @@ describe('FinancialOverviewModal', () => {
         { ...mockLoans[0], is_paid_off: true }
       ]);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
       await waitFor(() => {
         expect(screen.getByText(/No active loans/i)).toBeInTheDocument();
       });
@@ -774,7 +779,7 @@ describe('FinancialOverviewModal', () => {
 
   describe('Add buttons open correct forms (Req 10.2, 10.3, 10.4)', () => {
     it('should open loan creation form when Add button in loans section is clicked', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
       await waitFor(() => {
         expect(screen.getByTestId('loans-section')).toBeInTheDocument();
       });
@@ -790,7 +795,7 @@ describe('FinancialOverviewModal', () => {
     });
 
     it('should open investment creation form when Add button in investments section is clicked', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
       await waitFor(() => {
         expect(screen.getByTestId('investments-section')).toBeInTheDocument();
       });
@@ -806,7 +811,7 @@ describe('FinancialOverviewModal', () => {
     });
 
     it('should open PaymentMethodForm when Add button in payment methods section is clicked', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
       await waitFor(() => {
         expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
       });
@@ -823,7 +828,7 @@ describe('FinancialOverviewModal', () => {
 
   describe('Total Debt Trend (Req 10.5)', () => {
     it('should open TotalDebtView when View Total Debt Trend button is clicked', async () => {
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
       await waitFor(() => {
         expect(screen.getByText('📊 View Total Debt Trend')).toBeInTheDocument();
       });
@@ -849,7 +854,7 @@ describe('FinancialOverviewModal', () => {
       paymentMethodApi.getPaymentMethod.mockResolvedValue({ current_cycle: null });
       creditCardApi.getCurrentCycleStatus.mockResolvedValue(null);
 
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
 
       // Wait for credit card row to appear and click View Details
       await waitFor(() => {
@@ -867,31 +872,73 @@ describe('FinancialOverviewModal', () => {
       // Close it
       fireEvent.click(screen.getByText('Close'));
 
-      // Should return to unified view — CreditCardDetailView gone, sections still visible
+      // Should return to the section it was opened from
       await waitFor(() => {
         expect(screen.queryByTestId('credit-card-detail-view')).not.toBeInTheDocument();
       });
-      expect(screen.getByTestId('loans-section')).toBeInTheDocument();
-      expect(screen.getByTestId('investments-section')).toBeInTheDocument();
+      expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
     });
   });
 
-  describe('Unified view replaces tabs (Req 3.2)', () => {
-    it('should not render any tab navigation buttons for switching between sections', async () => {
+  describe('Section tabs', () => {
+    it('opens on the tab a reminder or the expense form asks for', async () => {
+      const { rerender } = render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
+      expect(await screen.findByTestId('investments-section')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Investments/ })).toHaveAttribute('aria-selected', 'true');
+
+      rerender(<FinancialOverviewModal {...defaultProps} isOpen={false} initialTab={null} />);
+      rerender(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
+      expect(await screen.findByTestId('payment-methods-section')).toBeInTheDocument();
+
+      rerender(<FinancialOverviewModal {...defaultProps} isOpen={false} initialTab={null} />);
+      rerender(<FinancialOverviewModal {...defaultProps} initialTab="unknown" />);
+      expect(await screen.findByTestId('financial-overview-summary')).toBeInTheDocument();
+    });
+
+    it('shows counts on the tabs and moves between tabs with the arrow keys', async () => {
       render(<FinancialOverviewModal {...defaultProps} />);
-      await waitFor(() => {
-        expect(screen.getByTestId('payment-methods-section')).toBeInTheDocument();
-      });
+      const loansTab = await screen.findByRole('tab', { name: 'Loans 1' });
+      expect(screen.getByRole('tab', { name: 'Investments 1' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Payment Methods 1' })).toBeInTheDocument();
 
-      // There should be no top-level tab buttons like "Loans", "Investments", "Payment Methods"
-      // that switch between sections (the loans active/paid-off toggle is fine — it's within a section)
-      const container = document.querySelector('.financial-unified-content');
-      expect(container).toBeInTheDocument();
+      const overviewTab = screen.getByRole('tab', { name: 'Overview' });
+      overviewTab.focus();
+      fireEvent.keyDown(overviewTab, { key: 'ArrowRight' });
+      expect(screen.getByRole('tab', { name: 'Payment Methods 1' })).toHaveAttribute('aria-selected', 'true');
+      fireEvent.keyDown(document.activeElement, { key: 'End' });
+      expect(screen.getByRole('tab', { name: 'Investments 1' })).toHaveAttribute('aria-selected', 'true');
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+      expect(overviewTab).toHaveAttribute('aria-selected', 'true');
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' });
+      expect(screen.getByRole('tab', { name: 'Investments 1' })).toHaveAttribute('aria-selected', 'true');
+      expect(loansTab).toHaveAttribute('aria-selected', 'false');
+    });
 
-      // All three sections should be visible simultaneously
-      expect(screen.getByTestId('payment-methods-section')).toBeVisible();
-      expect(screen.getByTestId('loans-section')).toBeVisible();
-      expect(screen.getByTestId('investments-section')).toBeVisible();
+    it('opens a loan or an investment from the Overview in its tab, with its detail view', async () => {
+      render(<FinancialOverviewModal {...defaultProps} />);
+
+      fireEvent.click(await screen.findByRole('button', { name: /Car Loan/ }));
+      expect(await screen.findByTestId('loan-detail-view')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Loans/ })).toHaveAttribute('aria-selected', 'true');
+
+      fireEvent.click(screen.getByText('Close'));
+      expect(await screen.findByTestId('loans-section')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+      fireEvent.click(await screen.findByRole('button', { name: /My TFSA/ }));
+      expect(await screen.findByTestId('investment-detail-view')).toBeInTheDocument();
+    });
+
+    it('reloads the Overview when coming back to it, so changes made in a tab show', async () => {
+      render(<FinancialOverviewModal {...defaultProps} />);
+      await screen.findByTestId('financial-overview-summary');
+      fireEvent.click(screen.getByRole('tab', { name: /Investments/ }));
+      await screen.findByTestId('investments-section');
+
+      investmentApi.getAllInvestments.mockResolvedValue([...mockInvestments, { id: 2, name: 'New RRSP', type: 'RRSP', currentValue: 5000 }]);
+      fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+
+      expect(await screen.findByRole('button', { name: /New RRSP/ })).toBeInTheDocument();
     });
   });
 
@@ -906,9 +953,10 @@ describe('FinancialOverviewModal', () => {
     it('edits the property value and omits an unchanged renewal date', async () => {
       loanApi.getAllLoans.mockResolvedValue([mortgage]);
       loanApi.updateLoan.mockResolvedValue({});
-      render(<FinancialOverviewModal {...defaultProps} />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
 
-      fireEvent.click(await screen.findByTitle('Edit House'));
+      fireEvent.click(await screen.findByRole('button', { name: 'More actions for House' }));
+      fireEvent.click(screen.getByTitle('Edit House'));
 
       const propertyInput = screen.getByLabelText('Estimated Property Value');
       expect(propertyInput).toHaveValue(500000);
@@ -937,6 +985,40 @@ describe('FinancialOverviewModal', () => {
         expect(screen.getByTestId('assets-value')).toHaveTextContent('$525000.00');
         expect(screen.getByTestId('net-worth-value')).toHaveTextContent('$225000.00');
       });
+    });
+
+    it('shows what assets and liabilities are made of under the header figures', async () => {
+      loanApi.getAllLoans.mockResolvedValue([
+        mortgage,
+        { ...mockLoans[0], id: 9, name: 'Car Loan', currentBalance: 100000 },
+        { ...mortgage, id: 8, name: 'Old House', is_paid_off: true, currentBalance: 0 }
+      ]);
+      render(<FinancialOverviewModal {...defaultProps} />);
+
+      expect(await screen.findByRole('img', { name: 'Assets: Property 95%, Investments 5%' })).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: 'Liabilities: House 75%, Car Loan 25%' })).toBeInTheDocument();
+      expect(screen.getByTestId('composition-liabilities')).toHaveTextContent('House 75%Car Loan 25%');
+    });
+
+    it('shows no bar for a total made of a single part', async () => {
+      render(<FinancialOverviewModal {...defaultProps} />);
+      await screen.findByTestId('financial-overview-summary');
+      expect(screen.queryByTestId('composition-assets')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('composition-liabilities')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Card utilization', () => {
+    it('shows how much of each active card\'s limit is used in the Payment Methods tab', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([
+        { id: 10, type: 'credit_card', display_name: 'Visa', is_active: true, current_balance: 4000, credit_limit: 5000 },
+        { id: 11, type: 'credit_card', display_name: 'No Limit', is_active: true, current_balance: 100, credit_limit: null }
+      ]);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
+
+      const meter = await screen.findByRole('img', { name: '80% of $5000.00 limit used' });
+      expect(meter).toHaveClass('fo-meter-high');
+      expect(screen.getAllByTestId('fo-meter')).toHaveLength(1);
     });
   });
 

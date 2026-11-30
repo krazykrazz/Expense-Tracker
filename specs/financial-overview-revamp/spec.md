@@ -120,7 +120,10 @@ The owner (2026-11-30): "It's a long list still (categorized at least), a bit na
 ## Follow-up (owner, 2026-11-30, after reviewing on staging)
 
 - **Headings stand out more:** each Overview block has a shaded header band with its icon (💳 🏦 📈), a coloured top accent (blue, red, green) and a 16px bold title and total.
-- **All investments visible:** 
+- **All investments visible:** "the mockup showed a taller window"; rather than make the modal taller, the Investments block lists every investment (up to 10, then "+N more") on one-line rows with a type tag. On staging data (7 investments) the Overview is 641px tall at 1440×900, shorter than with four two-line rows.
+- **Bank figures on the Overview** (owner: "it has to be all three, otherwise more clicks are introduced to get the same info"): with a bank connected, each card's balance carries the same match / differs pill and hover text as the Payment Methods tab; deposit accounts with a bank balance are listed under "Bank accounts" with their total ("In the bank") and the block is titled "Cards & accounts"; linked investments, RESPs included, show "Bank $X · as of …" under their name. The hooks (`useBankAccountLinks`, `useInvestmentBankLinks`, `useCardBalanceChecks`) run in `FinancialOverviewSummary`; only one tab is mounted at a time, so nothing is fetched twice. Without Plaid every hook returns an empty Map and the Overview is unchanged. Neither staging nor the preview has Plaid configured, so this was checked with the Plaid responses mocked in the browser.
+
+## Out of scope
 
 - A net worth trend over time (needs an endpoint returning month-end totals).
 - Backend changes.

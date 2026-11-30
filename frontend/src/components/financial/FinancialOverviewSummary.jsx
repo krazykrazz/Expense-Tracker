@@ -234,15 +234,23 @@ const FinancialOverviewSummary = ({
                 <span>Kids&apos; savings (RESP)</span>
                 <span className="fo-summary-note">Not in net worth · {formatCurrency(s.kidsSavingsTotal)}</span>
               </div>
-              {s.kidsSavings.map(investment => (
-                <Row
-                  key={investment.id}
-                  name={investment.name}
-                  amount={formatCurrency(investment.currentValue)}
-                  muted
-                  onClick={() => onOpenInvestment(investment.id)}
-                />
-              ))}
+              {s.kidsSavings.map(investment => {
+                const accounts = investmentLinks.get(investment.id);
+                const balance = bankBalanceOf(accounts);
+                return (
+                  <Row
+                    key={investment.id}
+                    name={investment.name}
+                    badge={<BankLinkedBadge accounts={accounts} name={investment.name} balanceOnly />}
+                    detail={balance ? bankBalanceText(balance) : null}
+                    detailTitle={balance ? bankBalanceTitle(balance) : undefined}
+                    detailStale={balance?.stale}
+                    amount={formatCurrency(investment.currentValue)}
+                    muted
+                    onClick={() => onOpenInvestment(investment.id)}
+                  />
+                );
+              })}
             </div>
           )}
         </Block>

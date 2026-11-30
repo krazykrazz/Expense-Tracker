@@ -176,7 +176,8 @@ describe('FinancialOverviewSummary', () => {
       [4, [link({ accountType: 'depository', currentBalance: 700.52, availableBalance: null })]]
     ]));
     useInvestmentBankLinks.mockReturnValue(new Map([
-      [21, [link({ accountType: 'investment', currentBalance: 186331.55 })]]
+      [21, [link({ accountType: 'investment', currentBalance: 186331.55 })]],
+      [25, [link({ accountType: 'investment', currentBalance: 8120.40 })]]
     ]));
     useCardBalanceChecks.mockReturnValue(new Map([
       [1, { paymentMethodId: 1, status: 'match', tracker: 2662.17, difference: 0, bank: { owed: 2662.17, includesPending: true, asOf: now }, causes: [], unexplained: 0, futureDated: { amount: 0, count: 0 } }]
@@ -202,7 +203,8 @@ describe('FinancialOverviewSummary', () => {
 
     const rrsp = within(screen.getByTestId('overview-investments')).getByRole('button', { name: /Kevin Managed RRSP/ });
     expect(rrsp).toHaveTextContent(/Bank \$186,331\.55 · as of/);
-    expect(within(screen.getByTestId('overview-investments')).getAllByText(/^Bank \$/)).toHaveLength(1);
+    expect(within(screen.getByTestId('overview-kids-savings')).getByRole('button', { name: /Kids RESP/ })).toHaveTextContent(/Bank \$8,120\.40/);
+    expect(within(screen.getByTestId('overview-investments')).getAllByText(/^Bank \$/)).toHaveLength(2);
   });
 
   it('without a bank connection the block stays "Credit cards" with no bank figures', () => {

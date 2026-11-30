@@ -1,6 +1,12 @@
 import React from 'react';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, formatCAD } from '../../utils/formatters';
 import { loanTypeLabel, summarizeFinancialOverview, cardUtilization, mortgageEquity, formatShare } from '../../utils/financialOverview';
+import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
+import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
+import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
+import { cardBalanceProps } from '../bank-import/cardBalanceCheck';
+import { bankBalanceOf, bankBalanceText, bankBalanceTitle, formatBankTime } from '../bank-import/bankBalanceUtils';
+import BankLinkedBadge from '../bank-import/BankLinkedBadge';
 import { MeterBar, utilizationTone } from './FinancialBars';
 import './FinancialOverviewSummary.css';
 
@@ -15,14 +21,23 @@ const Block = ({ title, icon, accent, total, testId, children, footer }) => (
   </section>
 );
 
-const Row = ({ name, tag, detail, meter, amount, onClick, muted = false }) => (
+/**
+ * @param {{badge?: React.ReactNode, amountProps?: {className?: string, attrs?: object, srText?: string|null},
+ *   detailTitle?: string, detailStale?: boolean}} props amountProps: the bank check pill (cardBalanceProps)
+ */
+const Row = ({ name, tag, badge, detail, detailTitle, detailStale = false, meter, amount, amountProps, onClick, muted = false }) => (
   <button type="button" className={`fo-summary-row${detail || meter ? '' : ' compact'}`} onClick={onClick} title={`Open ${name}`}>
     <span className="fo-summary-row-text">
-      <span className="fo-summary-row-name">{name}{tag && <span className="fo-summary-tag">{tag}</span>}</span>
-      {detail && <span className="fo-summary-row-detail">{detail}</span>}
+      <span className="fo-summary-row-name">{name}{tag && <span className="fo-summary-tag">{tag}</span>}{badge}</span>
+      {detail && (
+        <span className={`fo-summary-row-detail${detailStale ? ' stale' : ''}`} title={detailTitle}>{detail}</span>
+      )}
       {meter}
     </span>
-    <span className={`fo-summary-row-amount${muted ? ' muted' : ''}`}>{amount}</span>
+    <span className={`fo-summary-row-amount${muted ? ' muted' : ''}${amountProps?.className || ''}`} {...(amountProps?.attrs || {})}>
+      {amount}
+      {amountProps?.srText && <span className="sr-only">{amountProps.srText}</span>}
+    </span>
   </button>
 );
 
@@ -67,6 +82,21 @@ const FinancialOverviewSummary = ({
   onOpenInvestment
 }) => {
   const s = summarizeFinancialOverview({ paymentMethods, loans, investments });
+  const bankLinks = useBankAccountLinks();
+  const investmentLinks = useInvestmentBankLinks();
+  const balanceChecks = useCardBalanceChecks(paymentMethods);
+
+  // Deposit accounts whose bank balance we have; other non-card methods (cash, unlinked) stay a count
+  const bankAccounts = (paymentMethods || [])
+    .filter(m => m.is_active && m.type !== 'credit_card')
+    .map(m => ({ method: m, balance: bankBalanceOf(bankLinks.get(m.id)) }))
+    .filter(a => a.balance);
+  const bankTotal = bankAccounts.reduce((sum, a) => sum + a.balance.total, 0);
+  const unlistedOtherCount = s.otherMethodCount - bankAccounts.length;
+  const bankWhen = (balance) => [
+    balance.asOf ? `as of ${formatBankTime(balance.asOf)}` : null,
+    balance.stale ? 'may be out of date' : null
+  ].filter(Boolean).join(' · ') || null;
 
   const toUpdate = [
     ...(loans || []).filter(l => !l.is_paid_off && highlightLoanIds.includes(l.id))
@@ -80,14 +110,14 @@ const FinancialOverviewSummary = ({
       <UpdateStrip items={toUpdate} monthLabel={monthLabel} />
       <div className="fo-summary-grid">
         <Block
-          title="Credit cards"
+          title={bankAccounts.length > 0 ? 'Cards & accounts' : 'Credit cards'}
           icon="💳"
           accent="cards"
           testId="overview-cards"
           total={s.cards.length > 0 ? `${formatCurrency(s.cardsOwed)} owed` : null}
           footer={(
             <LinkButton onClick={() => onOpenTab('payment-methods')}>
-              {s.otherMethodCount > 0 ? `Other payment methods (${s.otherMethodCount}) · ` : ''}View all →
+              {unlistedOtherCount > 0 ? `Other payment methods (${unlistedOtherCount}) · ` : ''}View all →
             </LinkButton>
           )}
         >
@@ -99,15 +129,37 @@ const FinancialOverviewSummary = ({
               <Row
                 key={card.id}
                 name={card.display_name}
+                badge={<BankLinkedBadge accounts={bankLinks.get(card.id)} name={card.display_name} />}
                 detail={used !== null ? `${formatShare(used)} of ${formatCurrency(card.credit_limit)} limit` : null}
                 meter={used !== null ? (
                   <MeterBar fraction={used} tone={utilizationTone(used)} label={`${formatShare(used)} of the limit used`} />
                 ) : null}
                 amount={formatCurrency(card.current_balance)}
+                amountProps={cardBalanceProps(balanceChecks.get(card.id))}
                 onClick={() => onOpenCard(card)}
               />
             );
           })}
+          {bankAccounts.length > 0 && (
+            <div className="fo-summary-subgroup" data-testid="overview-bank-accounts">
+              <div className="fo-summary-subgroup-header">
+                <span>Bank accounts</span>
+                <span className="fo-summary-note">In the bank · {formatCAD(bankTotal)}</span>
+              </div>
+              {bankAccounts.map(({ method, balance }) => (
+                <Row
+                  key={method.id}
+                  name={method.display_name}
+                  badge={<BankLinkedBadge accounts={bankLinks.get(method.id)} name={method.display_name} />}
+                  detail={bankWhen(balance)}
+                  detailTitle={bankBalanceTitle(balance)}
+                  detailStale={balance.stale}
+                  amount={formatCAD(balance.total)}
+                  onClick={() => onOpenTab('payment-methods')}
+                />
+              ))}
+            </div>
+          )}
         </Block>
 
         <Block
@@ -154,15 +206,23 @@ const FinancialOverviewSummary = ({
         >
           {s.investmentCount === 0 ? (
             <p className="fo-summary-empty">No investments yet</p>
-          ) : s.topInvestments.map(investment => (
-            <Row
-              key={investment.id}
-              name={investment.name}
-              tag={investment.type}
-              amount={formatCurrency(investment.currentValue)}
-              onClick={() => onOpenInvestment(investment.id)}
-            />
-          ))}
+          ) : s.topInvestments.map(investment => {
+            const accounts = investmentLinks.get(investment.id);
+            const balance = bankBalanceOf(accounts);
+            return (
+              <Row
+                key={investment.id}
+                name={investment.name}
+                tag={investment.type}
+                badge={<BankLinkedBadge accounts={accounts} name={investment.name} balanceOnly />}
+                detail={balance ? bankBalanceText(balance) : null}
+                detailTitle={balance ? bankBalanceTitle(balance) : undefined}
+                detailStale={balance?.stale}
+                amount={formatCurrency(investment.currentValue)}
+                onClick={() => onOpenInvestment(investment.id)}
+              />
+            );
+          })}
           {s.moreInvestmentCount > 0 && (
             <button type="button" className="fo-summary-more" onClick={() => onOpenTab('investments')}>
               +{s.moreInvestmentCount} more

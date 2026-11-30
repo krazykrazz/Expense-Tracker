@@ -1,8 +1,22 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import FinancialOverviewSummary from './FinancialOverviewSummary';
 import { summarizeFinancialOverview, composition, formatShare, cardUtilization, mortgageEquity } from '../../utils/financialOverview';
 import { testEach } from '../../test-utils/parameterized';
+import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
+import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
+import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
+
+vi.mock('../../hooks/useBankAccountLinks', () => ({ useBankAccountLinks: vi.fn() }));
+vi.mock('../../hooks/useInvestmentBankLinks', () => ({ useInvestmentBankLinks: vi.fn() }));
+vi.mock('../../hooks/useCardBalanceChecks', () => ({ useCardBalanceChecks: vi.fn() }));
+
+// Without Plaid every hook returns an empty Map
+beforeEach(() => {
+  useBankAccountLinks.mockReturnValue(new Map());
+  useInvestmentBankLinks.mockReturnValue(new Map());
+  useCardBalanceChecks.mockReturnValue(new Map());
+});
 
 const paymentMethods = [
   { id: 1, type: 'credit_card', display_name: 'CIBC MC', is_active: true, current_balance: 2662.17, credit_limit: 12000 },
@@ -152,6 +166,54 @@ describe('FinancialOverviewSummary', () => {
   it('shows no update strip when nothing is waiting', () => {
     render(<FinancialOverviewSummary paymentMethods={[]} loans={loans} investments={investments} {...handlers()} />);
     expect(screen.queryByTestId('overview-update-strip')).not.toBeInTheDocument();
+  });
+
+  it('with a bank connected, checks card balances, lists bank accounts and shows investment bank balances', () => {
+    const now = new Date().toISOString();
+    const link = (extra) => ({ institutionName: 'Wealthsimple', accountName: 'Account', mask: '5070', bankStatus: 'ok', balanceCurrency: 'CAD', balanceAsOf: now, ...extra });
+    useBankAccountLinks.mockReturnValue(new Map([
+      [1, [link({ accountType: 'credit', currentBalance: 2662.17 })]],
+      [4, [link({ accountType: 'depository', currentBalance: 700.52, availableBalance: null })]]
+    ]));
+    useInvestmentBankLinks.mockReturnValue(new Map([
+      [21, [link({ accountType: 'investment', currentBalance: 186331.55 })]]
+    ]));
+    useCardBalanceChecks.mockReturnValue(new Map([
+      [1, { paymentMethodId: 1, status: 'match', tracker: 2662.17, difference: 0, bank: { owed: 2662.17, includesPending: true, asOf: now }, causes: [], unexplained: 0, futureDated: { amount: 0, count: 0 } }]
+    ]));
+    const h = handlers();
+    render(<FinancialOverviewSummary paymentMethods={paymentMethods} loans={[]} investments={investments} {...h} />);
+
+    const cards = screen.getByTestId('overview-cards');
+    expect(within(cards).getByRole('heading')).toHaveTextContent('Cards & accounts');
+    const pill = within(cards).getByTestId('card-balance-check');
+    expect(pill).toHaveClass('bank-pill-confirmed');
+    expect(pill).toHaveTextContent('$2,662.17 (matches the bank)');
+    expect(within(cards).getAllByTestId('card-balance-check')).toHaveLength(1);
+
+    const accounts = within(cards).getByTestId('overview-bank-accounts');
+    expect(accounts).toHaveTextContent('In the bank · $700.52');
+    const debit = within(accounts).getByRole('button', { name: /Debit - WS/ });
+    expect(debit).toHaveTextContent(/as of/);
+    fireEvent.click(debit);
+    expect(h.onOpenTab).toHaveBeenCalledWith('payment-methods');
+    // Cash isn't linked, so it stays in the count
+    expect(within(cards).getByRole('button', { name: /Other payment methods \(1\)/ })).toBeInTheDocument();
+
+    const rrsp = within(screen.getByTestId('overview-investments')).getByRole('button', { name: /Kevin Managed RRSP/ });
+    expect(rrsp).toHaveTextContent(/Bank \$186,331\.55 · as of/);
+    expect(within(screen.getByTestId('overview-investments')).getAllByText(/^Bank \$/)).toHaveLength(1);
+  });
+
+  it('without a bank connection the block stays "Credit cards" with no bank figures', () => {
+    render(<FinancialOverviewSummary paymentMethods={paymentMethods} loans={[]} investments={investments} {...handlers()} />);
+
+    const cards = screen.getByTestId('overview-cards');
+    expect(within(cards).getByRole('heading')).toHaveTextContent('Credit cards');
+    expect(screen.queryByTestId('card-balance-check')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('overview-bank-accounts')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Bank \$/)).not.toBeInTheDocument();
+    expect(within(cards).getByRole('button', { name: /Other payment methods \(2\)/ })).toBeInTheDocument();
   });
 
   it('shows an empty state per area and no kids\' savings group without RESPs', () => {

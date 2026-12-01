@@ -620,7 +620,12 @@ function makeCategoryAnomaly(place, category, overrides = {}) {
 const arbVendorTxnCountBelow = fc.integer({ min: 1, max: MIN_VENDOR_TXN - 1 });
 const arbVendorTxnCountAtOrAbove = fc.integer({ min: MIN_VENDOR_TXN, max: 40 });
 
-const arbCategoryName = fc.constantFrom('Groceries', 'Dining Out', 'Gas', 'Entertainment', 'Clothing', 'Subscriptions');
+// Seasonal-spike categories are left out: Rule 2 suppresses them in their spike month (Entertainment in December),
+// which would make the Rule 4 / Rule 5 pass-through properties fail on the calendar date
+const arbCategoryName = fc.constantFrom(
+  ...['Groceries', 'Dining Out', 'Gas', 'Entertainment', 'Clothing', 'Subscriptions']
+    .filter(category => SUPP_CFG.SEASONAL_SPIKE_MONTHS[category] == null)
+);
 const arbVendorName = fc.constantFrom('AlphaStore', 'BetaShop', 'GammaMart', 'DeltaCafe', 'EpsilonGas');
 
 /**

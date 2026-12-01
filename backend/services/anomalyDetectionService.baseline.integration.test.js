@@ -131,4 +131,32 @@ describe('AnomalyDetectionService - calculateCategoryBaseline extended fields', 
     expect(baseline.monthlyAverages).toEqual({ '2024-01': 150 });
     expect(baseline.transactionCounts).toEqual({ '2024-01': 2 });
   });
+
+  test('a detection run loads all expenses once, however many categories need a baseline', async () => {
+    const expenseRepository = require('../repositories/expenseRepository');
+    const daysAgo = (n) => {
+      const d = new Date();
+      d.setDate(d.getDate() - n);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    // Recent expenses at places with no history, in several categories, so each falls back to its category baseline
+    const categories = ['Groceries', 'Dining Out', 'Gas', 'Entertainment'];
+    for (const [i, type] of categories.entries()) {
+      for (let m = 1; m <= 4; m++) await insertExpense({ date: daysAgo(30 * m + 5), amount: 40 + m, type, place: `${type} usual ${m}` });
+      await insertExpense({ date: daysAgo(2 + i), amount: 45, type, place: `${type} new place` });
+    }
+
+    const findAll = jest.spyOn(expenseRepository, 'findAll');
+    try {
+      await anomalyDetectionService.detectAnomalies({ lookbackDays: 30 });
+      expect(findAll.mock.calls.length).toBeLessThanOrEqual(1);
+
+      // Outside a run nothing is memoised: a direct call reads the table again
+      findAll.mockClear();
+      await anomalyDetectionService.calculateCategoryBaseline('Groceries');
+      expect(findAll).toHaveBeenCalledTimes(1);
+    } finally {
+      findAll.mockRestore();
+    }
+  });
 });

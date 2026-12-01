@@ -207,15 +207,28 @@ describe('FinancialOverviewSummary', () => {
     expect(within(screen.getByTestId('overview-investments')).getAllByText(/^Bank \$/)).toHaveLength(2);
   });
 
-  it('without a bank connection the block stays "Credit cards" with no bank figures', () => {
+  it('without a bank connection debit accounts are still listed, with no bank figures', () => {
     render(<FinancialOverviewSummary paymentMethods={paymentMethods} loans={[]} investments={investments} {...handlers()} />);
 
     const cards = screen.getByTestId('overview-cards');
-    expect(within(cards).getByRole('heading')).toHaveTextContent('Credit cards');
+    expect(within(cards).getByRole('heading')).toHaveTextContent('Cards & accounts');
     expect(screen.queryByTestId('card-balance-check')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('overview-bank-accounts')).not.toBeInTheDocument();
+    const accounts = within(cards).getByTestId('overview-bank-accounts');
+    expect(accounts).not.toHaveTextContent('In the bank');
+    expect(within(accounts).getByRole('button', { name: /Debit - WS/ })).toHaveTextContent('No bank balance');
     expect(screen.queryByText(/^Bank \$/)).not.toBeInTheDocument();
-    expect(within(cards).getByRole('button', { name: /Other payment methods \(2\)/ })).toBeInTheDocument();
+    // Cash isn't a bank account: it stays in the count
+    expect(within(cards).getByRole('button', { name: /Other payment methods \(1\)/ })).toBeInTheDocument();
+  });
+
+  it('stays "Credit cards" when there are no debit or linked accounts', () => {
+    const cardsAndCash = paymentMethods.filter(m => m.type !== 'debit');
+    render(<FinancialOverviewSummary paymentMethods={cardsAndCash} loans={[]} investments={investments} {...handlers()} />);
+
+    const cards = screen.getByTestId('overview-cards');
+    expect(within(cards).getByRole('heading')).toHaveTextContent('Credit cards');
+    expect(screen.queryByTestId('overview-bank-accounts')).not.toBeInTheDocument();
+    expect(within(cards).getByRole('button', { name: /Other payment methods \(1\)/ })).toBeInTheDocument();
   });
 
   it('shows an empty state per area and no kids\' savings group without RESPs', () => {

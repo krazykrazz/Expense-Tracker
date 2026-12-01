@@ -652,7 +652,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
       <div className="financial-section-header">
         <div className="financial-section-header-left">
           <span className="financial-section-icon">🏦</span>
-          <h3 className="financial-section-title">Loans ({loans.length})</h3>
+          <h3 className="financial-section-title">Loans ({activeLoans.length})</h3>
         </div>
         <div className="financial-section-header-actions">
           <button
@@ -1150,6 +1150,8 @@ const FinancialOverviewModal = ({
       setCreditCardMethods(pmData || []);
       setCreditCardsLoaded(true);
     } catch (err) {
+      // Show the rest of the Overview rather than wait forever
+      setCreditCardsLoaded(true);
       logger.error('Error fetching payment methods in FinancialOverviewModal:', err);
     }
   }, []);
@@ -1228,7 +1230,8 @@ const FinancialOverviewModal = ({
 
   const tabCounts = {
     'payment-methods': creditCardsLoaded ? creditCardMethods.filter(m => m.is_active).length : null,
-    loans: overviewLoans ? overviewLoans.length : null,
+    // Active items only, like the payment methods count; paid-off loans are counted in their own sub-tab
+    loans: overviewLoans ? overviewLoans.filter(l => !l.is_paid_off).length : null,
     investments: overviewInvestments ? overviewInvestments.length : null,
   };
 
@@ -1266,7 +1269,7 @@ const FinancialOverviewModal = ({
           aria-labelledby={`financial-tab-${activeTab}`}
         >
           {activeTab === 'overview' && (
-            overviewLoans === null || overviewInvestments === null ? (
+            overviewLoans === null || overviewInvestments === null || !creditCardsLoaded ? (
               overviewError ? (
                 <div className="financial-section-error" role="alert">
                   <div>Unable to load the overview.</div>

@@ -86,12 +86,14 @@ const FinancialOverviewSummary = ({
   const investmentLinks = useInvestmentBankLinks();
   const balanceChecks = useCardBalanceChecks(paymentMethods);
 
-  // Deposit accounts whose bank balance we have; other non-card methods (cash, unlinked) stay a count
+  // Debit accounts are always listed (with the bank balance when linked); cash and cheque aren't managed, so they stay
+  // a count. Any other method with a bank balance is listed too.
   const bankAccounts = (paymentMethods || [])
     .filter(m => m.is_active && m.type !== 'credit_card')
     .map(m => ({ method: m, balance: bankBalanceOf(bankLinks.get(m.id)) }))
-    .filter(a => a.balance);
-  const bankTotal = bankAccounts.reduce((sum, a) => sum + a.balance.total, 0);
+    .filter(a => a.balance || a.method.type === 'debit');
+  const linkedAccounts = bankAccounts.filter(a => a.balance);
+  const bankTotal = linkedAccounts.reduce((sum, a) => sum + a.balance.total, 0);
   const unlistedOtherCount = s.otherMethodCount - bankAccounts.length;
   const bankWhen = (balance) => [
     balance.asOf ? `as of ${formatBankTime(balance.asOf)}` : null,
@@ -144,9 +146,9 @@ const FinancialOverviewSummary = ({
             <div className="fo-summary-subgroup" data-testid="overview-bank-accounts">
               <div className="fo-summary-subgroup-header">
                 <span>Bank accounts</span>
-                <span className="fo-summary-note">In the bank · {formatCAD(bankTotal)}</span>
+                {linkedAccounts.length > 0 && <span className="fo-summary-note">In the bank · {formatCAD(bankTotal)}</span>}
               </div>
-              {bankAccounts.map(({ method, balance }) => (
+              {bankAccounts.map(({ method, balance }) => balance ? (
                 <Row
                   key={method.id}
                   name={method.display_name}
@@ -155,6 +157,14 @@ const FinancialOverviewSummary = ({
                   detailTitle={bankBalanceTitle(balance)}
                   detailStale={balance.stale}
                   amount={formatCAD(balance.total)}
+                  onClick={() => onOpenTab('payment-methods')}
+                />
+              ) : (
+                <Row
+                  key={method.id}
+                  name={method.display_name}
+                  amount="No bank balance"
+                  muted
                   onClick={() => onOpenTab('payment-methods')}
                 />
               ))}

@@ -161,7 +161,8 @@ describe('FinancialOverviewModal PBT', () => {
    * Validates: financial-overview-revamp slice 1, requirement 2
    *
    * For any combination of payment methods (0..N), loans (0..M), and investments (0..K),
-   * each section tab's count and that section's own header count SHALL equal the number of items in it.
+   * each section tab's count and that section's own header count SHALL equal the number of active items in it
+   * (paid-off loans are counted in their own sub-tab).
    */
   describe('Property 7: Tab counts and section headers show correct item counts', () => {
     it('tab counts and section header counts match array lengths for any combination of items', async () => {
@@ -178,6 +179,7 @@ describe('FinancialOverviewModal PBT', () => {
             const safeOthers = otherMethods.filter(m => !usedIds.has(m.id));
             const paymentMethods = [...creditCards, ...safeOthers];
             const totalPmCount = paymentMethods.length;
+            const activeLoanCount = loans.filter(l => !l.is_paid_off).length;
 
             loanApi.getAllLoans.mockResolvedValue(loans);
             investmentApi.getAllInvestments.mockResolvedValue(investments);
@@ -189,16 +191,16 @@ describe('FinancialOverviewModal PBT', () => {
             const view = within(container);
 
             await waitFor(() => {
-              expect(view.getByRole('tab', { name: `Loans ${loans.length}` })).toBeInTheDocument();
+              expect(view.getByRole('tab', { name: `Loans ${activeLoanCount}` })).toBeInTheDocument();
             });
             expect(view.getByRole('tab', { name: `Investments ${investments.length}` })).toBeInTheDocument();
             expect(view.getByRole('tab', { name: `Payment Methods ${totalPmCount}` })).toBeInTheDocument();
 
             fireEvent.click(view.getByRole('tab', { name: /^Loans/ }));
             await waitFor(() => {
-              expect(view.getByTestId('loans-section')).toHaveTextContent(`Loans (${loans.length})`);
+              expect(view.getByTestId('loans-section')).toHaveTextContent(`Loans (${activeLoanCount})`);
             });
-            if (loans.length === 0) {
+            if (activeLoanCount === 0) {
               expect(view.getByTestId('loans-section')).toHaveTextContent(/No active loans/i);
             }
 

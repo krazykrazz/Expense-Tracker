@@ -36,7 +36,7 @@ The owner (2026-11-30): "It's a long list still (categorized at least), a bit na
 ### Slice 1
 
 1. **Width:** the modal uses `--modal-width-xl` (1200px) and stays `width: 90%` below that; phones keep the full-width layout.
-2. **Tabs:** under the net worth header, a tab bar: **Overview**, **Payment Methods n**, **Loans n**, **Investments n**, where n is the count the section's own header shows (active payment methods, all loans, all investments), so the two never disagree. Only the selected tab's content is shown. The bar stays in the sticky header so it is reachable while scrolling a long tab.
+2. **Tabs:** under the net worth header, a tab bar: **Overview**, **Payment Methods n**, **Loans n**, **Investments n**, where n is the count the section's own header shows (active payment methods, active loans, all investments), so the two never disagree. Only the selected tab's content is shown. The bar stays in the sticky header so it is reachable while scrolling a long tab.
 3. **Accessibility:** `role="tablist"` / `tab` / `tabpanel`, `aria-selected`, `aria-controls`; Left / Right / Home / End move between tabs.
 4. **Overview tab:** one block per area in a responsive grid (three columns on desktop, one on phones):
    - **Credit cards:** each active card with its current balance, and "of $limit" when a limit is set; the total owed; a link to the other payment methods count.
@@ -68,7 +68,7 @@ The owner (2026-11-30): "It's a long list still (categorized at least), a bit na
 - **Data:** `fetchTotals` keeps the loans and investments lists it already fetches (`overviewLoans`, `overviewInvestments`); payment methods are already in `creditCardMethods`. A `refreshOverview` re-runs `fetchTotals` + `fetchCreditCards`; it runs on selecting Overview again and on the sync events above.
 - **Component:** `FinancialOverviewSummary.jsx` (new, in `components/financial/`) renders the three blocks from props (`paymentMethods`, `loans`, `investments`, `highlightLoanIds`, `highlightInvestmentIds`, `onOpenTab(tab)`, `onOpenCard(card)`, `onOpenLoan(id)`, `onOpenInvestment(id)`). Pure presentation; summary maths in `utils/financialOverview.js` (owed total, active loans sorted, investments split by net worth).
 - **Opening an item from Overview:** cards use the modal's existing `handleCreditCardViewDetails`. For loans and investments the modal switches to the tab and passes `openItemId`; `LoansSection` / `InvestmentsSection` select it once their list has loaded and call `onOpenItemHandled()`, so closing the detail view returns to that tab's list.
-- **Tab counts:** computed in the modal from the same data, matching the section headers (active payment methods, all loans, all investments).
+- **Tab counts:** computed in the modal from the same data, matching the section headers (active payment methods, active loans, all investments).
 - **CSS:** `.financial-modal-container` → `--modal-width-xl`; a `.financial-tabs` bar inside `.financial-modal-header`; `.financial-overview-grid` (`repeat(auto-fit, minmax(300px, 1fr))`). Theme tokens only (`--bg-*`, `--text-*`, `--border-*`).
 - **Cleanup:** delete the unused `CreditCardSummary`.
 
@@ -86,7 +86,7 @@ The owner (2026-11-30): "It's a long list still (categorized at least), a bit na
 
 **As built (slice 1):**
 - Measured on a copy of staging at 1440×900: the Overview is 674px tall with nothing to scroll (was 2,065px for the single list); Loans and Payment Methods fit too; Investments (7) is 1,136px.
-- Tab counts match each section's own header (all loans, not only active), so the badge and the header never disagree.
+- Tab counts match each section's own header, so the badge and the header never disagree. (Originally all loans; changed to active loans only in the follow-up below.)
 - On phones (≤480px) Payment Methods is labelled "Payments" (the accessible name stays "Payment Methods n") and the tabs are tighter, so all four fit at 390px.
 - "+N more" sits right under the listed investments, above Kids' savings, so it can't read as more RESPs.
 - **Found for slice 3:** on phones the sticky header (three stacked net worth boxes plus tabs) takes about 330px of an 844px screen. The header redesign with composition bars should make it a single compact row there.
@@ -123,6 +123,7 @@ The owner (2026-11-30): "It's a long list still (categorized at least), a bit na
 - **All investments visible:** "the mockup showed a taller window"; rather than make the modal taller, the Investments block lists every investment (up to 10, then "+N more") on one-line rows with a type tag. On staging data (7 investments) the Overview is 641px tall at 1440×900, shorter than with four two-line rows.
 - **Bank figures on the Overview** (owner: "it has to be all three, otherwise more clicks are introduced to get the same info"): with a bank connected, each card's balance carries the same match / differs pill and hover text as the Payment Methods tab; deposit accounts with a bank balance are listed under "Bank accounts" with their total ("In the bank") and the block is titled "Cards & accounts"; linked investments, RESPs included, show "Bank $X · as of …" under their name. The hooks (`useBankAccountLinks`, `useInvestmentBankLinks`, `useCardBalanceChecks`) run in `FinancialOverviewSummary`; only one tab is mounted at a time, so nothing is fetched twice. Without Plaid every hook returns an empty Map and the Overview is unchanged. Neither staging nor the preview has Plaid configured, so this was checked with the Plaid responses mocked in the browser.
 - **Audit fixes (2026-11-30):** the last row's ⋯ menu was clipped by `.financial-section { overflow: hidden }` (removed) and now opens upward when it would run past the bottom of the scrolling panel; the Investments tab count went stale after an add (`InvestmentsSection` reports its list back through `onInvestmentsChange`); changes from other browser tabs refresh the header totals on every tab, not only on the Overview; a failed Overview load shows "Unable to load the overview." with Retry instead of "Loading..." forever; the Payment Methods tab shows no count until the list has loaded (it read "0" while loading).
+- **Counts are active items only** (owner: is it misleading to count inactive / paid-off items?): the Loans tab badge and the "Loans (n)" header now count active loans only, like payment methods (already active-only everywhere: tab badge, Overview "Other payment methods (n)"); the Active Loans / Paid Off sub-tabs still show the split. Investments have no inactive state.
 
 ## Out of scope
 

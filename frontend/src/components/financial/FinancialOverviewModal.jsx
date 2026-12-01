@@ -652,7 +652,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
       <div className="financial-section-header">
         <div className="financial-section-header-left">
           <span className="financial-section-icon">🏦</span>
-          <h3 className="financial-section-title">Loans ({loans.length})</h3>
+          <h3 className="financial-section-title">Loans ({activeLoans.length})</h3>
         </div>
         <div className="financial-section-header-actions">
           <button
@@ -1228,7 +1228,8 @@ const FinancialOverviewModal = ({
 
   const tabCounts = {
     'payment-methods': creditCardsLoaded ? creditCardMethods.filter(m => m.is_active).length : null,
-    loans: overviewLoans ? overviewLoans.length : null,
+    // Active items only, like the payment methods count; paid-off loans are counted in their own sub-tab
+    loans: overviewLoans ? overviewLoans.filter(l => !l.is_paid_off).length : null,
     investments: overviewInvestments ? overviewInvestments.length : null,
   };
 

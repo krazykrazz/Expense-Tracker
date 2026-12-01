@@ -317,6 +317,11 @@ When auditing for performance issues, check these verified patterns:
   loop — replaced with single GROUP BY query with date range bounds.
 - `spendingPatternsService.checkDataSufficiency()` loaded all expenses to get
   min/max/count — replaced with `SELECT MIN(date), MAX(date), COUNT(*)`.
+- `anomalyDetectionService.calculateCategoryBaseline()` ran `findAll()` (every expense) on EACH
+  call, and a detection run called it once per category in two loops: 29 full-table loads, 6-10s
+  on a cold `/api/analytics/anomalies` (cached 5 min, cleared on every expense change), which
+  slowed every request fired alongside it on page load (fixed 2026-12: `_cycleCategoryBaseline`
+  loads once per run). Look for per-item helpers that reload a whole table inside a loop.
 - Missing WAL mode on production database — only test DB had it enabled.
 - Missing compound indexes on expenses (date+type, date+method, week, place+type).
 - Missing index on `activity_logs(timestamp)`.

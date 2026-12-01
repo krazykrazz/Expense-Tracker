@@ -130,65 +130,95 @@ class AnomalyDetectionService {
   async calculateCategoryBaseline(category) {
     try {
       const expenses = await expenseRepository.findAll();
-      
-      if (!expenses || expenses.length === 0) {
-        return { category, mean: 0, stdDev: 0, count: 0, monthsWithData: 0, hasValidBaseline: false, monthlyAverages: {}, transactionCounts: {} };
-      }
-
-      const categoryExpenses = expenses.filter(e => e.type === category);
-      
-      if (categoryExpenses.length === 0) {
-        return { category, mean: 0, stdDev: 0, count: 0, monthsWithData: 0, hasValidBaseline: false, monthlyAverages: {}, transactionCounts: {} };
-      }
-
-      const expensesByMonth = this._groupExpensesByMonth(categoryExpenses);
-      const monthsWithData = Object.keys(expensesByMonth).length;
-
-      // Compute monthly totals and transaction counts
-      const monthlyAverages = {};
-      const transactionCounts = {};
-      const monthlyTotals = [];
-      for (const [monthKey, monthExpenses] of Object.entries(expensesByMonth)) {
-        const monthTotal = parseFloat(monthExpenses.reduce((sum, e) => sum + e.amount, 0).toFixed(2));
-        monthlyAverages[monthKey] = monthTotal;
-        transactionCounts[monthKey] = monthExpenses.length;
-        monthlyTotals.push(monthTotal);
-      }
-
-      // mean/stdDev are computed from monthly totals (not per-transaction amounts)
-      // so that "You usually spend $X/mo" messages are accurate
-      const mean = monthlyTotals.length > 0
-        ? monthlyTotals.reduce((sum, t) => sum + t, 0) / monthlyTotals.length
-        : 0;
-      const squaredDiffs = monthlyTotals.map(t => Math.pow(t - mean, 2));
-      const variance = squaredDiffs.length > 0
-        ? squaredDiffs.reduce((sum, d) => sum + d, 0) / squaredDiffs.length
-        : 0;
-      const stdDev = Math.sqrt(variance);
-
-      // Per-transaction stats for amount-level anomaly detection
-      const transactionAmounts = categoryExpenses.map(e => e.amount);
-      const transactionMean = transactionAmounts.reduce((sum, a) => sum + a, 0) / transactionAmounts.length;
-      const txSquaredDiffs = transactionAmounts.map(a => Math.pow(a - transactionMean, 2));
-      const txVariance = txSquaredDiffs.reduce((sum, d) => sum + d, 0) / transactionAmounts.length;
-      const transactionStdDev = Math.sqrt(txVariance);
-
-      return {
-        category,
-        mean: parseFloat(mean.toFixed(2)),
-        stdDev: parseFloat(stdDev.toFixed(2)),
-        transactionMean: parseFloat(transactionMean.toFixed(2)),
-        transactionStdDev: parseFloat(transactionStdDev.toFixed(2)),
-        count: transactionAmounts.length,
-        monthsWithData,
-        hasValidBaseline: transactionAmounts.length >= ANALYTICS_CONFIG.MIN_OCCURRENCES_FOR_PATTERN,
-        monthlyAverages,
-        transactionCounts
-      };
+      return this._baselineFromExpenses(category, expenses);
     } catch (error) {
       logger.error('Error calculating category baseline:', error);
       throw error;
     }
+  }
+
+  /**
+   * calculateCategoryBaseline for one detection run: all expenses are loaded once and each category's baseline is
+   * computed once, instead of reloading the whole table for every category in each loop that needs a baseline
+   * (29 full loads, about 6s of a cold run on a real database).
+   * @param {string} category
+   */
+  async _cycleCategoryBaseline(category) {
+    // Outside a detection run (direct calls), nothing is memoised
+    if (!this._categoryBaselineCache) return this.calculateCategoryBaseline(category);
+    if (!this._categoryBaselineCache.has(category)) {
+      if (!this._allExpensesPromise) this._allExpensesPromise = expenseRepository.findAll();
+      const promise = this._allExpensesPromise.then(expenses => this._baselineFromExpenses(category, expenses));
+      this._categoryBaselineCache.set(category, promise);
+      // A failed load must not be reused by the rest of the run
+      promise.catch((error) => {
+        logger.error('Error calculating category baseline:', error);
+        this._categoryBaselineCache?.delete(category);
+        this._allExpensesPromise = null;
+      });
+    }
+    return this._categoryBaselineCache.get(category);
+  }
+
+  /**
+   * @param {string} category
+   * @param {Array} expenses - every expense (all categories)
+   */
+  _baselineFromExpenses(category, expenses) {
+    if (!expenses || expenses.length === 0) {
+      return { category, mean: 0, stdDev: 0, count: 0, monthsWithData: 0, hasValidBaseline: false, monthlyAverages: {}, transactionCounts: {} };
+    }
+
+    const categoryExpenses = expenses.filter(e => e.type === category);
+    
+    if (categoryExpenses.length === 0) {
+      return { category, mean: 0, stdDev: 0, count: 0, monthsWithData: 0, hasValidBaseline: false, monthlyAverages: {}, transactionCounts: {} };
+    }
+
+    const expensesByMonth = this._groupExpensesByMonth(categoryExpenses);
+    const monthsWithData = Object.keys(expensesByMonth).length;
+
+    // Compute monthly totals and transaction counts
+    const monthlyAverages = {};
+    const transactionCounts = {};
+    const monthlyTotals = [];
+    for (const [monthKey, monthExpenses] of Object.entries(expensesByMonth)) {
+      const monthTotal = parseFloat(monthExpenses.reduce((sum, e) => sum + e.amount, 0).toFixed(2));
+      monthlyAverages[monthKey] = monthTotal;
+      transactionCounts[monthKey] = monthExpenses.length;
+      monthlyTotals.push(monthTotal);
+    }
+
+    // mean/stdDev are computed from monthly totals (not per-transaction amounts)
+    // so that "You usually spend $X/mo" messages are accurate
+    const mean = monthlyTotals.length > 0
+      ? monthlyTotals.reduce((sum, t) => sum + t, 0) / monthlyTotals.length
+      : 0;
+    const squaredDiffs = monthlyTotals.map(t => Math.pow(t - mean, 2));
+    const variance = squaredDiffs.length > 0
+      ? squaredDiffs.reduce((sum, d) => sum + d, 0) / squaredDiffs.length
+      : 0;
+    const stdDev = Math.sqrt(variance);
+
+    // Per-transaction stats for amount-level anomaly detection
+    const transactionAmounts = categoryExpenses.map(e => e.amount);
+    const transactionMean = transactionAmounts.reduce((sum, a) => sum + a, 0) / transactionAmounts.length;
+    const txSquaredDiffs = transactionAmounts.map(a => Math.pow(a - transactionMean, 2));
+    const txVariance = txSquaredDiffs.reduce((sum, d) => sum + d, 0) / transactionAmounts.length;
+    const transactionStdDev = Math.sqrt(txVariance);
+
+    return {
+      category,
+      mean: parseFloat(mean.toFixed(2)),
+      stdDev: parseFloat(stdDev.toFixed(2)),
+      transactionMean: parseFloat(transactionMean.toFixed(2)),
+      transactionStdDev: parseFloat(transactionStdDev.toFixed(2)),
+      count: transactionAmounts.length,
+      monthsWithData,
+      hasValidBaseline: transactionAmounts.length >= ANALYTICS_CONFIG.MIN_OCCURRENCES_FOR_PATTERN,
+      monthlyAverages,
+      transactionCounts
+    };
   }
 
   /**
@@ -244,6 +274,9 @@ class AnomalyDetectionService {
       this._vendorBaselineCache = null;
       this._dismissedExpenseIdsCache = null;
       this._dismissedAnomalyTypesCache = null;
+      // Category baselines are memoised for this run only (released in finally)
+      this._categoryBaselineCache = new Map();
+      this._allExpensesPromise = null;
       let budgetData = null;
       try {
         budgetData = await this._fetchBudgetData();
@@ -352,7 +385,7 @@ class AnomalyDetectionService {
           // Step 2: Build explanation (needs baseline)
           try {
             if (!baselineCache[anomaly.category]) {
-              baselineCache[anomaly.category] = await this.calculateCategoryBaseline(anomaly.category);
+              baselineCache[anomaly.category] = await this._cycleCategoryBaseline(anomaly.category);
             }
             anomaly.explanation = this._buildExplanation(anomaly, baselineCache[anomaly.category]);
           } catch (err) {
@@ -534,6 +567,9 @@ class AnomalyDetectionService {
     } catch (error) {
       logger.error('Error detecting anomalies:', error);
       throw error;
+    } finally {
+      this._categoryBaselineCache = null;
+      this._allExpensesPromise = null;
     }
   }
 
@@ -580,7 +616,7 @@ class AnomalyDetectionService {
 
       // Category-level fallback: insufficient vendor history
       if (!categoryBaselines[expense.type]) {
-        categoryBaselines[expense.type] = await this.calculateCategoryBaseline(expense.type);
+        categoryBaselines[expense.type] = await this._cycleCategoryBaseline(expense.type);
       }
       const baseline = categoryBaselines[expense.type];
       // Use per-transaction stats for amount-level anomaly detection

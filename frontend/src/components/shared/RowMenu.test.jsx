@@ -66,6 +66,22 @@ describe('RowMenu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
+  it('opens upward when the list would run past the bottom of the window', () => {
+    const { button } = setup();
+    fireEvent.click(button);
+    expect(screen.getByRole('menu')).not.toHaveClass('up');
+    fireEvent.click(button);
+
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ top: window.innerHeight - 10, bottom: window.innerHeight + 60, left: 0, right: 0, width: 0, height: 70 });
+    try {
+      fireEvent.click(button);
+      expect(screen.getByRole('menu')).toHaveClass('up');
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it('skips a disabled item when moving', () => {
     const { button } = setup({ disabled: true });
     fireEvent.keyDown(button, { key: 'ArrowDown' });

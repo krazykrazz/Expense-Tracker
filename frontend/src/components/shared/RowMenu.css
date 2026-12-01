@@ -57,6 +57,11 @@
   flex-direction: column;
 }
 
+.row-menu-list.up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
 .row-menu-item {
   padding: var(--spacing-2, 8px) var(--spacing-3, 12px);
   background: transparent;

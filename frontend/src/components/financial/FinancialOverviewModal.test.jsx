@@ -940,6 +940,42 @@ describe('FinancialOverviewModal', () => {
 
       expect(await screen.findByRole('button', { name: /New RRSP/ })).toBeInTheDocument();
     });
+
+    it('keeps the Investments tab count current when an investment is added in that tab', async () => {
+      investmentApi.createInvestment.mockResolvedValue({ id: 2 });
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
+      await screen.findByRole('tab', { name: 'Investments 1' });
+
+      investmentApi.getAllInvestments.mockResolvedValue([...mockInvestments, { id: 2, name: 'Kids RESP', type: 'RESP', currentValue: 0, initial_value: 0 }]);
+      const section = await screen.findByTestId('investments-section');
+      fireEvent.click(section.querySelector('.financial-section-add-button'));
+      fireEvent.change(screen.getByPlaceholderText('e.g., My TFSA'), { target: { value: 'Kids RESP' } });
+      fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '0' } });
+      fireEvent.click(screen.getByText('Create Investment'));
+
+      expect(await screen.findByRole('tab', { name: 'Investments 2' })).toBeInTheDocument();
+    });
+
+    it('updates the net worth header from another browser tab whichever tab is showing', async () => {
+      render(<FinancialOverviewModal {...defaultProps} initialTab="loans" />);
+      await waitFor(() => expect(screen.getByTestId('assets-value')).toHaveTextContent('$25000.00'));
+
+      investmentApi.getAllInvestments.mockResolvedValue([{ ...mockInvestments[0], currentValue: 30000 }]);
+      window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'investment' } }));
+
+      await waitFor(() => expect(screen.getByTestId('assets-value')).toHaveTextContent('$30000.00'));
+      expect(screen.getByTestId('loans-section')).toBeInTheDocument();
+    });
+
+    it('says so and offers a retry when the Overview can\'t load', async () => {
+      loanApi.getAllLoans.mockRejectedValue(new Error('offline'));
+      render(<FinancialOverviewModal {...defaultProps} />);
+
+      expect(await screen.findByText('Unable to load the overview.')).toBeInTheDocument();
+      loanApi.getAllLoans.mockResolvedValue(mockLoans);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByTestId('financial-overview-summary')).toBeInTheDocument();
+    });
   });
 
   describe('Mortgages', () => {

@@ -45,7 +45,7 @@ export const mortgageEquity = (balance, propertyValue) => {
  * The Financial Overview's Overview tab figures, from the lists the modal already loads.
  * @param {{paymentMethods?: Array<object>, loans?: Array<object>, investments?: Array<object>, topInvestments?: number}} data
  */
-export function summarizeFinancialOverview({ paymentMethods = [], loans = [], investments = [], topInvestments = 4 } = {}) {
+export function summarizeFinancialOverview({ paymentMethods = [], loans = [], investments = [], topInvestments = 10 } = {}) {
   const activeMethods = (paymentMethods || []).filter(method => method.is_active);
   const cards = activeMethods.filter(method => method.type === 'credit_card');
   const otherMethods = activeMethods.filter(method => method.type !== 'credit_card');

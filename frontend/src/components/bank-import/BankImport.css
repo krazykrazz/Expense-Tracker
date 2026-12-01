@@ -718,6 +718,7 @@
 .method-pill.bank-pill-confirmed,
 .fixed-expense-payment.bank-pill-confirmed,
 .financial-cc-amount.bank-pill-confirmed,
+.fo-summary-row-amount.bank-pill-confirmed,
 .cc-bank-line.bank-pill-confirmed {
   color: light-dark(var(--color-positive-text), #4ade80);
   background-color: var(--color-positive-light, #dcfce7);
@@ -736,6 +737,7 @@
 .method-pill.bank-pill-cancelled,
 .fixed-expense-payment.bank-pill-differs,
 .financial-cc-amount.bank-pill-differs,
+.fo-summary-row-amount.bank-pill-differs,
 .cc-bank-line.bank-pill-differs {
   color: light-dark(#9a3412, hsl(15 79% 78%));
   background-color: light-dark(#ffedd5, hsl(34 55% 17%));
@@ -753,6 +755,7 @@
 :root[data-theme='dark'] .method-pill.bank-pill-confirmed,
 :root[data-theme='dark'] .fixed-expense-payment.bank-pill-confirmed,
 :root[data-theme='dark'] .financial-cc-amount.bank-pill-confirmed,
+:root[data-theme='dark'] .fo-summary-row-amount.bank-pill-confirmed,
 :root[data-theme='dark'] .cc-bank-line.bank-pill-confirmed {
   color: #4ade80;
   background-color: rgba(34, 197, 94, 0.14);
@@ -769,6 +772,7 @@
 :root[data-theme='dark'] .method-pill.bank-pill-cancelled,
 :root[data-theme='dark'] .fixed-expense-payment.bank-pill-differs,
 :root[data-theme='dark'] .financial-cc-amount.bank-pill-differs,
+:root[data-theme='dark'] .fo-summary-row-amount.bank-pill-differs,
 :root[data-theme='dark'] .cc-bank-line.bank-pill-differs {
   color: #fb923c;
   background-color: rgba(234, 88, 12, 0.16);
@@ -1021,7 +1025,8 @@
   font-size: var(--text-xs, 12px);
 }
 /* A card whose bank isn't syncing: its balance check may be out of date */
-.financial-cc-amount.bank-pill-stale {
+.financial-cc-amount.bank-pill-stale,
+.fo-summary-row-amount.bank-pill-stale {
   opacity: 0.65;
 }
 

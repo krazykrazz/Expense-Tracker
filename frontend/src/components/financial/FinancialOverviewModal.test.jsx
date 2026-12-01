@@ -976,6 +976,19 @@ describe('FinancialOverviewModal', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
       expect(await screen.findByTestId('financial-overview-summary')).toBeInTheDocument();
     });
+
+    it('keeps the Overview loading until the payment methods arrive (no "No credit cards" flash)', async () => {
+      let resolveMethods;
+      paymentMethodApi.getPaymentMethods.mockReturnValue(new Promise(resolve => { resolveMethods = resolve; }));
+      render(<FinancialOverviewModal {...defaultProps} />);
+
+      expect(await screen.findByRole('tab', { name: 'Loans 1' })).toBeInTheDocument();
+      expect(screen.getByText('Loading...')).toBeInTheDocument();
+      expect(screen.queryByText('No credit cards')).not.toBeInTheDocument();
+
+      resolveMethods([]);
+      expect(await screen.findByTestId('financial-overview-summary')).toBeInTheDocument();
+    });
   });
 
   describe('Mortgages', () => {

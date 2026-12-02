@@ -3,49 +3,54 @@
 /**
  * Frontend Bundle Size Budget Checker
  *
- * Reads the built index.html, adds up the files it loads up front and compares
- * them with bundle-budget.json. Lazy chunks (modals) are not counted.
+ * Reads the Vite build manifest (`vite build --manifest`), adds up the entry chunk, the chunks it imports statically
+ * and their CSS, and compares them with bundle-budget.json. Lazy chunks (modals) are not counted.
  *
  * Usage:
- *   node scripts/check-bundle-size.js [dist-dir]     (default: frontend/dist)
+ *   node scripts/check-bundle-size.js [dist-dir]     (default: frontend/dist; needs dist/.vite/manifest.json)
  */
 
 const fs = require('fs');
 const path = require('path');
 
-function attr(tag, name) {
-  const match = tag.match(new RegExp(`${name}="([^"]+)"`));
-  return match ? match[1] : null;
-}
-
-function initialFiles(html) {
-  const files = { entryJs: [], preloadJs: [], css: [] };
-  for (const tag of html.match(/<(script|link)\b[^>]*>/g) || []) {
-    if (tag.startsWith('<script')) {
-      const src = attr(tag, 'src');
-      if (src && attr(tag, 'type') === 'module') files.entryJs.push(src);
-    } else if (attr(tag, 'rel') === 'modulepreload') {
-      files.preloadJs.push(attr(tag, 'href'));
-    } else if (attr(tag, 'rel') === 'stylesheet') {
-      files.css.push(attr(tag, 'href'));
-    }
+function loadManifest(distDir) {
+  const manifestPath = path.join(distDir, '.vite', 'manifest.json');
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`${manifestPath} not found; build with "vite build --manifest"`);
   }
-  return files;
+  return JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
 }
 
-function sizeKb(distDir, urlPath) {
-  const file = path.join(distDir, urlPath.replace(/^\//, ''));
-  return fs.statSync(file).size / 1000;
+/** Files loaded before the first render: the entry chunk, everything it imports statically, and their CSS. */
+function initialFiles(manifest) {
+  const entry = Object.values(manifest).find((chunk) => chunk.isEntry);
+  if (!entry) throw new Error('No entry chunk in the Vite manifest');
+
+  const js = new Set();
+  const css = new Set();
+  const seen = new Set();
+  const visit = (chunk) => {
+    if (seen.has(chunk)) return;
+    seen.add(chunk);
+    js.add(chunk.file);
+    for (const file of chunk.css || []) css.add(file);
+    for (const key of chunk.imports || []) visit(manifest[key]);
+  };
+  visit(entry);
+
+  return { entryJs: entry.file, js: [...js], css: [...css] };
+}
+
+function sizeKb(distDir, file) {
+  return fs.statSync(path.join(distDir, file)).size / 1000;
 }
 
 function measure(distDir) {
-  const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
-  const files = initialFiles(html);
+  const files = initialFiles(loadManifest(distDir));
   const sum = (list) => list.reduce((total, f) => total + sizeKb(distDir, f), 0);
-  if (files.entryJs.length === 0) throw new Error('No module script found in index.html');
   return {
-    entryJs: sum(files.entryJs),
-    initialJs: sum([...files.entryJs, ...files.preloadJs]),
+    entryJs: sizeKb(distDir, files.entryJs),
+    initialJs: sum(files.js),
     initialCss: sum(files.css),
   };
 }

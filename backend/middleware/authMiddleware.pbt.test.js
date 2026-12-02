@@ -258,11 +258,16 @@ describe('Auth Middleware Property-Based Tests', () => {
     );
 
     return fc.assert(
-      fc.asyncProperty(publicEndpoint, optionalAuthHeader, async (endpoint, authHeader) => {
+      fc.asyncProperty(publicEndpoint, fc.boolean(), optionalAuthHeader, async (endpoint, mounted, authHeader) => {
         await setPasswordGateActive('testpass1234');
 
         const headers = authHeader ? { authorization: authHeader } : {};
         const req = createMockReq(endpoint.method, endpoint.path, headers);
+        if (mounted) {
+          // As server.js mounts it (`app.use('/api', authMiddleware)`): Express strips the mount point from req.path
+          req.baseUrl = '/api';
+          req.path = endpoint.path.slice('/api'.length);
+        }
         const res = createMockRes();
         let nextCalled = false;
         const next = () => { nextCalled = true; };

@@ -300,11 +300,18 @@ large restore runs.
   - Find what keeps the main chunk large: run `npx vite-bundle-visualizer` once and record the result here.
   - Find dead CSS: `TaxDeductible.css` is 2,157 lines, and `ExpenseList.css`, `FinancialOverviewModal.css` and
     `BackupSettings.css` are each over 1,500.
-- Acceptance: main chunk under 400 kB. A CI step in `frontend-build` fails when it exceeds a `bundle` budget added to `test-budget.json`.
+- Acceptance: main chunk under 400 kB. A CI step in `frontend-build` fails when it exceeds a budget stored in `bundle-budget.json`
+  (beside `test-budget.json`; see PR 9).
+- **Done (PR 9), except dead CSS.** Main chunk 526 kB → 297 kB; `react-vendor` (213 kB) and `plaid-vendor` (7 kB) split out.
+  The first download is the same size (526 kB of JavaScript); the gain is that React stays cached across releases and the app
+  chunk is smaller to parse. The CSS cleanup was not done: global CSS is still 281 kB and needs a per-selector coverage
+  analysis, which this PR does not attempt.
 
 **R17 (L, verified) — Float total in `ExpenseList.jsx:631–632`.**
 `filteredExpenses.reduce((sum, e) => sum + parseFloat(e.amount), 0)` accumulates float error. Fix: sum integer cents
-(`Math.round(amount * 100)`) and divide once.
+(`Math.round(amount * 100)`) and divide once. **Done (PR 9):** the list total and the per-day totals sum `toCents` values.
+Display was never wrong (amounts are two decimals and are rounded for display), so there is no test that fails against the
+old code; the fix removes drift from the `total / rangeDays` average.
 
 **R18 (Ongoing) — Mega-components.** Handled opportunistically: extract hooks when a file is touched.
 - Frontend: `BackupSettings.jsx` (1.7k lines), `LoanDetailView` (1.6k), `ExpenseForm` (1.55k), `TaxDeductible` (1.5k,
@@ -392,7 +399,7 @@ Order is by risk, then effort. Each row is one PR.
 | 5 | `feature/sse-ticket` | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
 | 6 | `feature/db-pragmas-and-sync-log` (done) | R9, R10, R6, part of R13 | M | Backup suites; `sseService.broadcast` PBT updated |
 | 7 | `feature/analytics-sql-aggregates` (done) | R8, R11 | M | Analytics unit + PBT; concurrency tests; cold anomaly timing still to measure on staging |
-| 8 | `feature/frontend-bundle` | R15, R17 | S–M | `vite build` sizes; bundle budget step |
+| 8 | `feature/frontend-bundle` (done, PR 9; CSS cleanup open) | R15, R17 | S–M | `vite build` sizes; bundle budget step |
 | 9 | `feature/ci-hardening` (done, except R21 rest) | R19, R20, R22 | M | CI run; `actionlint`; local hardened `docker run` |
 | 10 | ongoing | R14, R18, R25 | — | Per file when touched; R25 lint ratchet |
 
@@ -426,8 +433,8 @@ Dependencies:
 - [~] R13 Atomic config write done (PR 5); async fs in the restore deliberately not done (see R13)
 
 **Phase 3 — Frontend**
-- [ ] R15 Chunking, bundle analysis, CSS cleanup, bundle budget
-- [ ] R17 Cents-safe expense total
+- [x] R15 Chunking, bundle budget (PR 9); bundle analysis done by chunk listing; **CSS cleanup not done**
+- [x] R17 Cents-safe expense total (PR 9)
 
 **Phase 4 — CI/CD**
 - [~] R19 Lint cap = current count (PR 7). `format:check` dropped (1,195 unformatted files; see R19)
@@ -632,7 +639,18 @@ Dependencies:
 - **Found by CI (see R20):** the repository's allowed-actions list names `dorny/paths-filter` by tag, so a SHA-pinned reference
   stopped the whole CI workflow from starting; it was reverted to `@v4`.
 
-## Cross-check log
+### PR 9 — `feature/frontend-bundle` (R15, R17)
+
+- **`vite.config.js`.** `build.rolldownOptions.output.codeSplitting` groups for `react`/`react-dom`/`scheduler` and
+  `react-plaid-link`. Main chunk 526 kB → 297 kB; the Vite size warning is gone.
+- **Bundle budget.** `scripts/check-bundle-size.js` reads the built `index.html`, adds up the entry chunk, every
+  `modulepreload` chunk and the linked CSS, and compares them with `bundle-budget.json` (entry JS 340 kB, initial JS 600 kB,
+  initial CSS 320 kB; measured 297 / 526 / 281). It runs after the build in the `frontend-build` job, and
+  `bundle-budget.json` is in the `shared` path filter. Run against the old 526 kB build it fails; against the new one it
+  passes. `scripts/__tests__/check-bundle-size.test.js` covers the parsing and the limits.
+- **`ExpenseList.jsx`.** List total and day totals summed in cents (R17).
+- **Validation.** `src/components/expenses` suite (260 tests) passes; ESLint at the cap (514); CI-script tests (9 suites) pass.
+- **Not done.** Dead-CSS cleanup (281 kB global CSS). Left as a follow-up that needs real coverage data, not guesses.
 
 Second pass, 2026-12-01: every finding was re-read in source.
 

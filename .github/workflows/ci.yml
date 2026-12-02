@@ -64,7 +64,7 @@ jobs:
               - 'frontend/**'
             shared:
               - 'scripts/**'
-              - 'Dockerfile'
+              - 'bundle-budget.json'
               - 'docker-compose*.yml'
               - '.github/workflows/**'
               - '.dockerignore'
@@ -489,6 +489,9 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+      - name: Check bundle size budget
+        run: node ../scripts/check-bundle-size.js dist
 
   docker-build-smoke:
     name: Docker Build Smoke

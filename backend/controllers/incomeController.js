@@ -1,4 +1,5 @@
 const incomeService = require('../services/incomeService');
+const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Get all income sources for a specific month
@@ -26,7 +27,7 @@ async function getMonthlyIncome(req, res) {
     const result = await incomeService.getMonthlyIncome(yearNum, monthNum);
     res.status(200).json(result);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -106,7 +107,7 @@ async function deleteIncomeSource(req, res) {
     
     res.status(200).json({ message: 'Income source deleted successfully' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+        sendServerError(req, res, error);
   }
 }
 
@@ -169,7 +170,7 @@ async function getAnnualIncomeByCategory(req, res) {
     const byCategory = await incomeService.getAnnualIncomeByCategory(yearNum);
     res.status(200).json(byCategory);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 

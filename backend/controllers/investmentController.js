@@ -1,4 +1,5 @@
 const investmentService = require('../services/investmentService');
+const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Get all investments with current values
@@ -9,7 +10,7 @@ async function getAllInvestments(req, res) {
     const investments = await investmentService.getAllInvestments();
     res.status(200).json(investments);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -84,7 +85,7 @@ async function deleteInvestment(req, res) {
     
     res.status(200).json({ message: 'Investment deleted successfully' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+        sendServerError(req, res, error);
   }
 }
 

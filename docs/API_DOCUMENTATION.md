@@ -228,7 +228,7 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | GET | `/api/backup/config` | Backup configuration |
 | PUT | `/api/backup/config` | Update backup configuration |
 | POST | `/api/backup/manual` | Run a backup now |
-| POST | `/api/backup/restore` | Restore from an uploaded backup file (multipart `backup`) |
+| POST | `/api/backup/restore` | Restore from an uploaded backup file (multipart `backup`, one file, up to 2 GB; `413` if larger, or if the archive would unpack to more than 8 GB) |
 | POST | `/api/backup/restore-archive` | Restore from an existing backup by filename |
 | GET | `/api/activity-logs` | Recent activity events (paginated) |
 | GET | `/api/activity-logs/stats` | Cleanup statistics |

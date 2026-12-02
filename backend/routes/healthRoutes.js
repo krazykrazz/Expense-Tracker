@@ -4,6 +4,7 @@ const { getDatabase } = require('../database/db');
 const packageJson = require('../package.json');
 const logger = require('../config/logger');
 const sseService = require('../services/sseService');
+const authService = require('../services/authService');
 
 // Track server start time for uptime calculation
 const serverStartTime = Date.now();
@@ -11,30 +12,40 @@ const serverStartTime = Date.now();
 /**
  * Comprehensive health check endpoint
  * Tests database connectivity and returns service status
+ *
+ * Anyone (including Docker and the load balancer, which carry no token) gets `status` and `database`. With a password
+ * set, the rest (version, uptime, image details, SSE connection count, failure reason) is returned only to a caller
+ * with a valid access token; in open mode every caller is trusted, as for the rest of the API.
  * 
  * @route GET /api/health
- * @returns {Object} Health status with database connectivity, uptime, version, and timestamp
+ * @returns {Object} Health status with database connectivity (plus, when trusted, uptime, version and timestamp)
  * @returns {number} 200 - Service is healthy
  * @returns {number} 503 - Service is unhealthy (database connection failed)
  */
 router.get('/health', async (req, res) => {
+  const detailed = !authService.isPasswordGateActive() || Boolean(req.user);
   const healthStatus = {
     status: 'ok',
-    timestamp: new Date().toISOString(),
-    uptime: Math.floor((Date.now() - serverStartTime) / 1000), // uptime in seconds
-    version: packageJson.version,
-    database: 'unknown',
-    sseConnections: sseService.getConnectionCount()
+    database: 'unknown'
   };
 
-  // Add Docker info if available
-  const imageTag = process.env.IMAGE_TAG;
-  if (imageTag) {
-    healthStatus.docker = {
-      tag: imageTag,
-      buildDate: process.env.BUILD_DATE,
-      commit: process.env.GIT_COMMIT
-    };
+  if (detailed) {
+    Object.assign(healthStatus, {
+      timestamp: new Date().toISOString(),
+      uptime: Math.floor((Date.now() - serverStartTime) / 1000), // uptime in seconds
+      version: packageJson.version,
+      sseConnections: sseService.getConnectionCount()
+    });
+
+    // Add Docker info if available
+    const imageTag = process.env.IMAGE_TAG;
+    if (imageTag) {
+      healthStatus.docker = {
+        tag: imageTag,
+        buildDate: process.env.BUILD_DATE,
+        commit: process.env.GIT_COMMIT
+      };
+    }
   }
 
   try {
@@ -63,7 +74,7 @@ router.get('/health', async (req, res) => {
     // Database connection failed - service is unhealthy
     healthStatus.status = 'unhealthy';
     healthStatus.database = 'disconnected';
-    healthStatus.error = error.message;
+    if (detailed) healthStatus.error = error.message;
 
     logger.error('Health check failed:', error.message);
 

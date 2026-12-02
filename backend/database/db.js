@@ -47,6 +47,36 @@ async function migrateOldDatabase() {
 }
 
 /**
+ * Settings every production connection gets, in one awaited place (they used to be split between two open paths and a
+ * fire-and-forget statement in server.js):
+ * - foreign_keys: enforce references (failing to set it is fatal)
+ * - busy_timeout: wait up to 5 s for a lock held by another connection (a restore or checkpoint) instead of failing
+ *   with SQLITE_BUSY at once
+ * - journal_mode = WAL: readers do not block the writer. The mode is stored in the file, so it also survives
+ *   reopening; a filesystem that cannot support it (some network shares) keeps the default mode, with a warning
+ * @param {sqlite3.Database} db
+ * @returns {Promise<void>}
+ */
+async function applyConnectionPragmas(db) {
+  const run = (sql) => new Promise((resolve, reject) => {
+    db.run(sql, (err) => (err ? reject(err) : resolve()));
+  });
+
+  try {
+    await run('PRAGMA foreign_keys = ON');
+  } catch (err) {
+    logger.error('Error enabling foreign keys:', err);
+    throw err;
+  }
+  await run('PRAGMA busy_timeout = 5000');
+  try {
+    await run('PRAGMA journal_mode = WAL');
+  } catch (err) {
+    logger.warn('Could not enable WAL mode:', err.message);
+  }
+}
+
+/**
  * Hand the connection opened by initializeDatabase() to the process-wide singleton, or release it when a
  * singleton already exists (or is opening). Without this every call leaked a handle: the server kept its own
  * forever and each backup restore (which re-runs initializeDatabase) added another that closeDatabase() could
@@ -101,14 +131,7 @@ function initializeDatabase() {
       }
       logger.info('Connected to SQLite database', { path: DB_PATH });
       
-      // Enable foreign keys
-      db.run('PRAGMA foreign_keys = ON', (err) => {
-        if (err) {
-          logger.error('Error enabling foreign keys:', err);
-          reject(err);
-          return;
-        }
-
+      applyConnectionPragmas(db).then(() => {
         // Execute all schema statements sequentially
         let i = 0;
         const executeNext = () => {
@@ -131,7 +154,7 @@ function initializeDatabase() {
           });
         };
         executeNext();
-      });
+      }).catch(reject);
     });
   });
 }
@@ -202,15 +225,7 @@ function openProductionDatabase() {
         return;
       }
       
-      // Enable foreign keys for this connection
-      db.run('PRAGMA foreign_keys = ON', (err) => {
-        if (err) {
-          logger.error('Error enabling foreign keys:', err);
-          reject(err);
-          return;
-        }
-        resolve(db);
-      });
+      applyConnectionPragmas(db).then(() => resolve(db), reject);
     });
   });
 }

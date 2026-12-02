@@ -145,7 +145,7 @@ The SSE route is registered in `server.js` **before** the `generalLimiter` middl
 
 The active SSE connection count is exposed via `GET /api/health` as `sseConnections` and displayed in the System Information modal under the About tab (System Information → About → Real-Time Sync).
 
-Each broadcast to one or more connected clients is recorded in the activity log with `event_type: 'sync_broadcast'`.
+Broadcasts are not written to the activity log (each used to add a `sync_broadcast` row, roughly doubling log writes); they are logged at `debug` level (`SSE: Broadcast sync event`). A one-time migration (`purge_sync_broadcast_logs_v1`) removed the old rows.
 
 ## Key Files
 

@@ -3,6 +3,7 @@ const logger = require('../config/logger');
 const fs = require('fs');
 const path = require('path');
 const { DB_PATH } = require('../database/db');
+const requestLimits = require('../config/requestLimits');
 
 /** The first `length` bytes of a file as text, without reading the rest (a database can be large). */
 async function readFileHeader(filePath, length) {
@@ -252,13 +253,23 @@ async function restoreBackup(req, res) {
       
       // Verify it's a valid gzip file
       const archiveUtils = require('../utils/archiveUtils');
+      let contents;
       try {
-        const contents = await archiveUtils.listArchiveContents(uploadedFile);
+        contents = await archiveUtils.listArchiveContents(uploadedFile);
         logger.debug('Archive contents:', contents.map(c => c.name));
       } catch (archiveError) {
         fs.unlinkSync(uploadedFile);
         return res.status(400).json({ 
           error: 'Invalid or corrupted backup archive.' 
+        });
+      }
+
+      // A small gzip can inflate to far more than the disk holds: refuse before anything is extracted
+      const extractedBytes = contents.reduce((sum, entry) => sum + (entry.size || 0), 0);
+      if (extractedBytes > requestLimits.RESTORE_EXTRACTED_MAX_BYTES) {
+        fs.unlinkSync(uploadedFile);
+        return res.status(413).json({
+          error: `Backup archive unpacks to more than ${Math.round(requestLimits.RESTORE_EXTRACTED_MAX_BYTES / (1024 * 1024 * 1024))} GB`
         });
       }
 

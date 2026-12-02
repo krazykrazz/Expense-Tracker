@@ -20,7 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 const { getConfigDir } = require('./config/paths');
-const { getTestDatabase, closeTestDatabase } = require('./database/db');
+const { getTestDatabase, closeTestDatabase, closeDatabase } = require('./database/db');
 
 // Detect CI environment
 const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true';
@@ -76,6 +76,10 @@ beforeAll(async () => {
 // After all tests complete, close the database connection
 afterAll(async () => {
   if (process.env.SKIP_TEST_DB === 'true') {
+    // Suites that use the real database file leave its connection open. The files of a run share one process, and
+    // the database is in WAL mode, so a connection leaked by one file would hold locks on the file the next
+    // file restores over.
+    await closeDatabase();
     return;
   }
   

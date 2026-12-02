@@ -68,7 +68,11 @@ class BackupService {
       if (!fs.existsSync(configDir)) {
         fs.mkdirSync(configDir, { recursive: true });
       }
-      fs.writeFileSync(configPath, JSON.stringify(this.config, null, 2));
+      // Write to a temp file and rename it over the config: a crash mid-write leaves the previous config intact
+      // instead of a truncated file that loads as defaults (silently disabling scheduled backups)
+      const tempPath = `${configPath}.tmp`;
+      fs.writeFileSync(tempPath, JSON.stringify(this.config, null, 2));
+      fs.renameSync(tempPath, configPath);
     } catch (error) {
       logger.error('Error saving backup config:', error);
       throw error;

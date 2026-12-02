@@ -7,7 +7,7 @@ Complete SQLite3 database schema documentation for the Expense Tracker applicati
 The application uses SQLite3 for data persistence. The database file lives at `<CONFIG_DIR>/database/expenses.db` (`/config` in Docker, `backend/config` in local development — see `backend/config/paths.js`).
 
 - `PRAGMA foreign_keys = ON` is issued on every connection (`backend/database/db.js`).
-- `PRAGMA journal_mode = WAL` is enabled once at server startup (`backend/server.js`). `synchronous` is not set explicitly, so the SQLite default (`FULL`) applies.
+- Every production connection gets `foreign_keys = ON`, `busy_timeout = 5000` and `journal_mode = WAL` from `applyConnectionPragmas()` in `backend/database/db.js` (WAL is skipped with a warning on a filesystem that cannot support it). `synchronous` is not set explicitly, so the SQLite default (`FULL`) applies: a committed write survives a power loss.
 - All `id` primary keys are `INTEGER PRIMARY KEY AUTOINCREMENT`. Timestamp columns default to `CURRENT_TIMESTAMP` (UTC).
 - `updated_at` is maintained by application code, except for `budgets`, `budget_allocations`, `credit_card_billing_cycles` and the three `plaid_*` tables, which also have `AFTER UPDATE` triggers (see [Triggers](#triggers)).
 

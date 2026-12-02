@@ -19,15 +19,16 @@ Background: `docs/DATABASE_MIGRATIONS.md`, `docs/DATABASE_SCHEMA.md`.
 - Column only in `schema.js`: `CREATE TABLE IF NOT EXISTS` never alters existing tables, so deployed DBs never get it.
 - Migration only: test DBs never run migrations, so tests won't see it.
 - Index on a migration-added column in `schema.js`: `ALL_STATEMENTS` runs before `runMigrations()`, so startup fails on old DBs. Create that index inside the migration.
-- `runMigrations()` does not wrap migrations in a transaction and records the name only after `apply()` resolves.
+- `runMigrations()` wraps each migration and its `schema_migrations` row in one transaction, so a failed migration leaves no partial change. Do not issue `BEGIN`/`COMMIT` inside a normal migration; one that must toggle `PRAGMA foreign_keys` sets `manageTransaction: true` and owns its transaction (see below).
 
 ## Rebuilding a Referenced Table
 
-With `foreign_keys = ON`, `DROP TABLE` does an implicit `DELETE`: CASCADE children are deleted, SET NULL children are nulled, and no-action children make the drop fail. `PRAGMA foreign_keys` is a no-op inside a transaction, so toggle it outside:
+With `foreign_keys = ON`, `DROP TABLE` does an implicit `DELETE`: CASCADE children are deleted, SET NULL children are nulled, and no-action children make the drop fail. `PRAGMA foreign_keys` is a no-op inside a transaction, so a rebuild migration declares `manageTransaction: true` (otherwise `runMigrations()` has already opened one) and toggles it outside its own transaction:
 
 ```javascript
 {
   name: 'some_table_rebuild_v1',
+  manageTransaction: true,
   async apply(db) {
     await runSql(db, 'PRAGMA foreign_keys = OFF');
     try {

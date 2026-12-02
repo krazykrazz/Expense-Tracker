@@ -92,7 +92,10 @@ function allSql(db, sql, params = []) {
 
 /**
  * Individual migration definitions.
- * Each entry has a unique name and an async apply function.
+ * Each entry has a unique name and an async apply function. `runMigrations` runs `apply` and records the name in one
+ * transaction, so a migration that fails leaves nothing behind. A migration that must switch `PRAGMA foreign_keys`
+ * (a no-op inside a transaction) sets `manageTransaction: true` and owns its own BEGIN/COMMIT, as the table-rebuild
+ * migrations below do; its name is recorded after `apply` resolves.
  */
 const MIGRATIONS = [
   {
@@ -458,6 +461,7 @@ const MIGRATIONS = [
     // Plaid item, so plaid_item_id becomes nullable, which SQLite only allows by rebuilding the table. Staged rows
     // keep pointing at their account (foreign keys are off while the table is swapped, so nothing is nulled).
     name: 'plaid_accounts_file_source_v1',
+    manageTransaction: true,
     async apply(db) {
       const columns = (await allSql(db, 'PRAGMA table_info(plaid_accounts)')).map(column => column.name);
       if (columns.length === 0 || columns.includes('source')) return;
@@ -518,6 +522,7 @@ const MIGRATIONS = [
     // rebuilt. Foreign keys are off while it is swapped: otherwise dropping it would delete every investment_values
     // row (CASCADE) and unlink every budget allocation and bank account (SET NULL).
     name: 'investments_resp_type_v1',
+    manageTransaction: true,
     async apply(db) {
       const [table] = await allSql(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'investments'");
       if (!table || table.sql.includes("'RESP'")) return;
@@ -560,9 +565,10 @@ const MIGRATIONS = [
  * applied yet.
  *
  * @param {object} db - SQLite database instance
+ * @param {Array<{name: string, apply: Function, manageTransaction?: boolean}>} [migrations] - Defaults to MIGRATIONS
  * @returns {Promise<void>}
  */
-async function runMigrations(db) {
+async function runMigrations(db, migrations = MIGRATIONS) {
   const CONSOLIDATED_NAME = 'consolidated_schema_v1';
 
   const isConsolidatedApplied = await checkMigrationApplied(db, CONSOLIDATED_NAME);
@@ -572,14 +578,31 @@ async function runMigrations(db) {
   }
 
   // Run incremental migrations
-  for (const migration of MIGRATIONS) {
+  for (const migration of migrations) {
     const applied = await checkMigrationApplied(db, migration.name);
     if (applied) continue;
 
     logger.info(`Running migration: ${migration.name}`);
+    if (migration.manageTransaction) {
+      await migration.apply(db);
+      await markMigrationApplied(db, migration.name);
+    } else {
+      await applyInTransaction(db, migration);
+    }
+    logger.info(`Migration ${migration.name} applied`);
+  }
+}
+
+/** Apply a migration and record it in one transaction: a failure rolls both back. */
+async function applyInTransaction(db, migration) {
+  await runSql(db, 'BEGIN TRANSACTION');
+  try {
     await migration.apply(db);
     await markMigrationApplied(db, migration.name);
-    logger.info(`Migration ${migration.name} applied`);
+    await runSql(db, 'COMMIT');
+  } catch (err) {
+    await runSql(db, 'ROLLBACK').catch(() => {});
+    throw err;
   }
 }
 

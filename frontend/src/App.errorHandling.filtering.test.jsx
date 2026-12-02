@@ -627,7 +627,9 @@ describe('App Error Handling and Edge Cases for Filtering', () => {
           });
         }
         if (url.includes('/api/expenses')) {
-          fetchCount++;
+          // Only the global-view list (no path suffix, no query) is what a search triggers. The initial month load
+          // (summary, ?year&month, count) can finish after the reset below on a slow runner and must not be counted.
+          if (new URL(url).pathname === '/api/expenses' && !new URL(url).search) fetchCount++;
           return Promise.resolve({
             ok: true,
             json: async () => ([])
@@ -657,9 +659,8 @@ describe('App Error Handling and Edge Cases for Filtering', () => {
       // Wait for debounce to complete (300ms + buffer)
       await new Promise(resolve => setTimeout(resolve, 400));
 
-      // Should only fetch once after debounce, not for each keystroke
-      // Note: May be 1 or 2 depending on timing, but should be much less than 5
-      expect(fetchCount).toBeLessThanOrEqual(2);
+      // One global-view fetch after the debounce, not one per keystroke (5)
+      expect(fetchCount).toBeLessThanOrEqual(1);
     });
 
     it('should handle clearing filters multiple times in succession', async () => {

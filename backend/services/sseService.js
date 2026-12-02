@@ -55,30 +55,11 @@ async function broadcast(entityType, tabId) {
     }
   }
 
-  // Capture count before removing dead clients (reflects who received the broadcast)
-  const connectedCount = clients.size;
-
-  // Remove dead clients
+  // Count who actually received the frame, then drop clients whose write failed
   for (const clientId of deadClients) {
     clients.delete(clientId);
   }
-
-  // Write activity log entry after broadcasting (only when clients were connected)
-  if (connectedCount > 0) {
-    try {
-      const activityLogRepository = require('../repositories/activityLogRepository');
-      await activityLogRepository.insert({
-        event_type: 'sync_broadcast',
-        entity_type: entityType,
-        entity_id: null,
-        user_action: `Synced ${entityType} changes to ${connectedCount} active session(s)`,
-        metadata: JSON.stringify({ tabId }),
-        timestamp: new Date().toISOString()
-      });
-    } catch (err) {
-      logger.error('SSE: Failed to write sync_broadcast activity log', { err });
-    }
-  }
+  logger.debug('SSE: Broadcast sync event', { entityType, tabId, delivered: clients.size });
 }
 
 /**

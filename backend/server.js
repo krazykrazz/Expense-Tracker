@@ -273,12 +273,8 @@ let initialBillingCycleTimer = null;
 // only run when this module is loaded by the real server process.
 if (shouldStartRuntime) {
   initializeDatabase()
-  .then(async (db) => {
-    // Enable WAL mode for better read concurrency in production
-    // (done here rather than in initializeDatabase to avoid interfering with backup/restore)
-    db.run('PRAGMA journal_mode = WAL', (err) => {
-      if (err) logger.warn('Could not enable WAL mode:', err);
-    });
+  .then(async () => {
+    // Connection settings (foreign keys, busy timeout, WAL) are applied when the connection opens (db.js)
 
     // Initialize default admin user for auth infrastructure
     try {

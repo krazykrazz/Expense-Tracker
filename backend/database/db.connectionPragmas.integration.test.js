@@ -1,11 +1,19 @@
 /**
  * Connection settings of the production database (both ways it is opened).
  *
- * NOTE: Works on the real database file (redirected to the test config dir by jest.globalSetup.js), so it skips the
- * in-memory test database.
+ * NOTE: Works on a real database file in its own config directory (see backupService.legacyRestore.integration.test.js
+ * for why), so it skips the in-memory test database.
  */
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
 process.env.SKIP_TEST_DB = 'true';
+// jest.setup.js has already loaded config/paths with the shared test config dir, so reload everything after switching
+const isolatedConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'connection-pragmas-'));
+process.env.CONFIG_DIR = isolatedConfigDir;
+jest.resetModules();
 
 const { initializeDatabase, getDatabase, closeDatabase } = require('./db');
 
@@ -22,6 +30,7 @@ async function expectProductionSettings(db) {
 describe('production connection settings', () => {
   afterAll(async () => {
     await closeDatabase();
+    await fs.promises.rm(isolatedConfigDir, { recursive: true, force: true, maxRetries: 3 });
   });
 
   test('initializeDatabase() applies them (server startup and restores)', async () => {

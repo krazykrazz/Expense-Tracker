@@ -1055,6 +1055,65 @@ class BackupService {
   }
 
   /**
+   * Restore a legacy database-only backup (a bare SQLite .db file). The live database is closed first, as in the
+   * archive restore: closing checkpoints the WAL, so the pre-restore snapshot holds every committed row, and
+   * nothing keeps the file open or replays a stale WAL over the restored copy.
+   * @param {string} uploadedPath - Path of the uploaded .db file (already validated as SQLite)
+   * @param {string} originalName - Name the user uploaded it as (for the activity log)
+   * @returns {Promise<{preRestoreBackup: string}>} File name of the snapshot of the previous database
+   */
+  async restoreLegacyDatabase(uploadedPath, originalName) {
+    const { closeDatabase, initializeDatabase } = require('../database/db');
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').split('.')[0];
+    const preRestoreBackup = path.join(path.dirname(DB_PATH), `pre-restore-backup-${timestamp}.db`);
+
+    await closeDatabase();
+    fs.copyFileSync(DB_PATH, preRestoreBackup);
+
+    try {
+      this._removeWalFiles();
+      fs.copyFileSync(uploadedPath, DB_PATH);
+      // Runs the schema and migrations against the restored file; a restore that cannot be opened is reverted
+      await initializeDatabase();
+    } catch (restoreError) {
+      try {
+        await closeDatabase();
+        this._removeWalFiles();
+        fs.copyFileSync(preRestoreBackup, DB_PATH);
+        logger.warn('Legacy restore failed; reverted database file to pre-restore snapshot');
+      } catch (rollbackError) {
+        logger.error('Failed to roll back legacy database restore:', rollbackError);
+      }
+      throw restoreError;
+    }
+
+    // Re-initialize auth state from the restored database (a stale cache can lock the user out)
+    await this._checkAndRunPaymentMethodMigration();
+
+    await activityLogService.logEvent(
+      'backup_restored',
+      'system',
+      null,
+      `Restored legacy database backup: ${originalName}`,
+      { filename: originalName, legacyDatabase: true, preRestoreBackup: path.basename(preRestoreBackup) }
+    );
+
+    return { preRestoreBackup: path.basename(preRestoreBackup) };
+  }
+
+  /** Remove the WAL and SHM sidecar files: left behind they could replay old data over a replaced database. */
+  _removeWalFiles() {
+    for (const suffix of ['-wal', '-shm']) {
+      try {
+        if (fs.existsSync(DB_PATH + suffix)) fs.unlinkSync(DB_PATH + suffix);
+      } catch (cleanupErr) {
+        logger.warn(`Could not remove ${suffix} file during restore:`, cleanupErr.message);
+      }
+    }
+  }
+
+  /**
    * Check if payment method migration is needed and run it if so
    * This handles restoring from backups created before the configurable payment methods feature.
    * With the consolidated schema, initializeDatabase() already creates all tables

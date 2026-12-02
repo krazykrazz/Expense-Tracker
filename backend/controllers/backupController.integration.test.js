@@ -108,6 +108,23 @@ describe('Backup API Integration Tests', () => {
 
       expect(response.body.error).toContain('Must be a SQLite database');
     });
+
+    it('restores a valid .db upload and reports the snapshot of the previous database', async () => {
+      const { getDatabase, DB_PATH } = require('../database/db');
+      const snapshotSource = path.join(testBackupPath, 'legacy-upload.db');
+      const db = await getDatabase();
+      await new Promise((resolve, reject) => db.run('VACUUM INTO ?', [snapshotSource], (err) => (err ? reject(err) : resolve())));
+
+      const response = await request(app)
+        .post('/api/backup/restore')
+        .attach('backup', fs.readFileSync(snapshotSource), 'expenses.db')
+        .expect(200);
+
+      expect(response.body.success).toBe(true);
+      const snapshot = path.join(path.dirname(DB_PATH), response.body.preRestoreBackup);
+      expect(fs.existsSync(snapshot)).toBe(true);
+      fs.unlinkSync(snapshot);
+    });
   });
 
   describe('POST /api/backup/restore-archive', () => {

@@ -553,6 +553,14 @@ const MIGRATIONS = [
         await runSql(db, 'PRAGMA foreign_keys = ON');
       }
     }
+  },
+  {
+    // Broadcasts are no longer written to the activity log; the rows already there only crowd real events out of the
+    // retention window (default 1000 events)
+    name: 'purge_sync_broadcast_logs_v1',
+    async apply(db) {
+      await runSql(db, "DELETE FROM activity_logs WHERE event_type = 'sync_broadcast'");
+    }
   }
 ];
 

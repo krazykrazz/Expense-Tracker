@@ -4,8 +4,9 @@
 > **Source:** Full-codebase review on 2026-12-01 (backend 1.36.0) using the `expense-tracker-audit` skill, then a
 > second pass the same day that re-read every cited file. That pass corrected 5 findings, rejected 2 and added 5
 > (see [Cross-check log](#cross-check-log)).
-> **Status:** In progress. Done: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
-> (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of R7). See [Implementation log](#implementation-log).
+> **Status:** In progress. Merged: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
+> (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of R7). Open: PR 5
+> (`feature/db-pragmas-and-sync-log`: R9, R10, R6, part of R13). See [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
 > **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
@@ -244,6 +245,7 @@ is connected, roughly doubling activity-log writes. Two places depend on it: `do
 documents it, and `sseService.broadcast.pbt.test.js` asserts it ("sync_broadcast log entry written iff at least one client
 is connected"). No frontend code reads it.
 - Fix: replace the row with `logger.debug`. Update the PBT invariant and `REAL_TIME_SYNC.md` in the same PR. Optionally delete old `sync_broadcast` rows once in a migration.
+  **Done (PR 5).** The PBT invariant is inverted (a broadcast never writes a row), and `purge_sync_broadcast_logs_v1` deletes the old rows.
 
 **R10 (M, verified) — Connection pragmas.**
 - `initializeDatabase` (`db.js` ~72–85) and `openProductionDatabase` (~172–192) set only `foreign_keys = ON`.
@@ -253,6 +255,9 @@ is connected"). No frontend code reads it.
 - No `synchronous = NORMAL` (the safe and faster setting under WAL).
 - Fix: one awaited `applyConnectionPragmas(db)` (`foreign_keys = ON`, `busy_timeout = 5000`, `synchronous = NORMAL`,
   and `journal_mode = WAL` for the production DB only), called by `openProductionDatabase`. Pair with R24.
+  **Done (PR 5), except `synchronous`:** `applyConnectionPragmas` sets `foreign_keys`, `busy_timeout = 5000` and WAL, and both
+  open paths call it. `synchronous` stays at the default `FULL` by decision: writes here are low-volume, so `NORMAL` would buy
+  almost nothing, and under `NORMAL` a power loss can lose the last committed transactions of a finance app.
 
 **R11 (L, verified; downgraded from M) — Query shape.**
 - Correction: `getMerchantTrend` interpolates `months` into SQL (`expenseRepository.js` ~952, ~969), but
@@ -266,6 +271,10 @@ is connected"). No frontend code reads it.
 ~560–815) and `getConfig`/`saveConfig` (~34–71) block the event loop, so SSE keepalives and other requests stall while a
 large restore runs.
 - Fix: `fs.promises` (`cp`, `rm`, `copyFile`) in the restore and backup paths. Write config atomically (temp file + `rename`).
+  **Partly done (PR 5):** the config write is atomic (temp file + rename; a test fails the rename and checks the old config
+  survives). The `fs.promises` conversion of the restore is **deliberately not done**: it would touch about 70 calls inside the
+  restore and its rollback, the most safety-critical code in the service, for an operation that is manual and limited to 5
+  per hour. Revisit if a restore of a large invoice tree is seen to stall the SSE keepalive.
 
 **R14 (Future) — Repository layer.** Add a small `run/get/all` helper to remove the repeated callback-to-Promise wrappers. A
 `better-sqlite3` migration is an option for later; do not start it in this spec.
@@ -355,7 +364,7 @@ Order is by risk, then effort. Each row is one PR.
 | 3 | `feature/auth-health-fix` | R1, R21 (smoke suite skeleton) | S | Real-app tests (gate on/off) |
 | 4 | `feature/auth-hardening` | R2, R3, R4, R7 | M | Auth unit + PBT; manual: login, change password, old token returns 401, 11th attempt returns 429 |
 | 5 | `feature/sse-ticket` | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
-| 6 | `feature/db-pragmas-and-sync-log` | R9, R10, R13, R6 | M | Backup suites; `sseService.broadcast` PBT updated |
+| 6 | `feature/db-pragmas-and-sync-log` (done) | R9, R10, R6, part of R13 | M | Backup suites; `sseService.broadcast` PBT updated |
 | 7 | `feature/analytics-sql-aggregates` | R8, R11 | M | Analytics unit + PBT; cold anomaly timing; concurrency test |
 | 8 | `feature/frontend-bundle` | R15, R17 | S–M | `vite build` sizes; bundle budget step |
 | 9 | `feature/ci-hardening` | R19, R20, R21 (rest), R22 | M | CI run; `actionlint` |
@@ -379,16 +388,16 @@ Dependencies:
 - [x] R3 `auth_token_version` setting bumped on password set/removal; per-session refresh revocation on logout; 30-day session cap (PR 4)
 - [x] R4 Skip SSE broadcast for `auth` events (PR 4)
 - [ ] R5 SSE ticket endpoint; `useDataSync` uses it
-- [ ] R6 Restore upload `limits`; extraction size cap
+- [x] R6 Restore upload `limits` (413) and a pre-extraction cap on the unpacked size (PR 5)
 - [~] R7 Done in PR 4: cookie `Secure` behind HTTPS, JWT `algorithms` pinned. Still open: trimmed unauthenticated health output
 - [ ] R25 Route 500s through `errorHandler` (ratchet, per controller)
 
 **Phase 2 — Backend**
 - [ ] R8 SQL aggregates; per-run context in anomaly service; in-flight dedupe in `analyticsCache`; bounded `GET /api/expenses`
-- [ ] R9 Replace `sync_broadcast` row with debug log; update PBT and `REAL_TIME_SYNC.md`
-- [ ] R10 `applyConnectionPragmas` with `busy_timeout` and `synchronous = NORMAL`
+- [x] R9 Replace `sync_broadcast` row with debug log; update PBT and `REAL_TIME_SYNC.md`; purge old rows (PR 5)
+- [x] R10 `applyConnectionPragmas` with `busy_timeout` and WAL; `synchronous` left at `FULL` by decision (PR 5)
 - [ ] R11 Bind `months`
-- [ ] R13 Async fs in restore/backup; atomic config write
+- [~] R13 Atomic config write done (PR 5); async fs in the restore deliberately not done (see R13)
 
 **Phase 3 — Frontend**
 - [ ] R15 Chunking, bundle analysis, CSS cleanup, bundle budget
@@ -516,6 +525,40 @@ Dependencies:
 - **Upgrade effect to mention in release notes.** Nobody is signed out by the upgrade itself (tokens without `ver` stay valid),
   but changing the password signs out every device, and a password gate user who has a 4 to 7 character password must pick
   8 or more the next time they change it.
+
+### PR 5 — `feature/db-pragmas-and-sync-log` (R9, R10, R6, part of R13)
+
+- **R10.** `applyConnectionPragmas()` in `db.js` sets `foreign_keys`, `busy_timeout = 5000` and WAL, awaited, for both open paths
+  (`initializeDatabase`, `openProductionDatabase`). The fire-and-forget WAL statement in `server.js` is gone. A filesystem that
+  cannot do WAL logs a warning and keeps the default mode, as before. `synchronous` unchanged (see R10).
+- **R9.** `sseService.broadcast` logs at debug level instead of inserting a row; `purge_sync_broadcast_logs_v1` deletes the
+  existing rows. The property test's invariant is inverted.
+- **R6.** `middleware/restoreUpload.js` (`createRestoreUpload`) gives the restore upload `fileSize` (2 GB), `files: 1` and
+  `fields: 5` limits and answers 413; the controller refuses an archive whose entries sum to more than 8 GB before extracting
+  anything. Limits live in `config/requestLimits.js`.
+- **R13 (part).** `backupService.saveConfig` writes a temp file and renames it.
+- **Tests.** `db.connectionPragmas.integration.test.js`, `migrations.syncBroadcastPurge.integration.test.js`,
+  `backupController.restoreLimits.integration.test.js` (limits mocked tiny), `backupService.configWrite.integration.test.js`.
+- **Test-isolation fix (found while doing this, and by CI).** With WAL on from `initializeDatabase`, a connection leaked by one
+  backup test file locked the database for the next file (the files of one run share a process), which broke the restore tests
+  with `SQLITE_BUSY`. `jest.setup.js` now calls `closeDatabase()` after every file that sets `SKIP_TEST_DB`. CI then failed two
+  tests that passed on Windows, because Linux is stricter about replacing a WAL database under an open connection:
+  `backupService.pbt.test.js` (Property 15) imitated a restore by copying the file over `DB_PATH` without closing the live
+  connection (the bug PR 1 fixed in the real restore), so it now calls `closeDatabase()` first; and the new legacy-restore
+  test was flaky because work left dangling by earlier files can reopen a connection to the shared test database. The new
+  real-database tests (`legacyRestore`, `connectionPragmas`) therefore run in their own `CONFIG_DIR` (set, then
+  `jest.resetModules()`, because `jest.setup.js` has already loaded `config/paths`). Production has a single connection since
+  PR 1, so none of this affects the app.
+- **Checking on Linux locally.** CI runs Ubuntu, so Windows-only passes are not enough for file and locking behaviour. A
+  `node:22-trixie` container (the prebuilt `sqlite3` needs glibc 2.38 or newer; `node:22` is Debian 12 and fails to load it)
+  with a copy of the repo and `npm ci` runs `npm run test:backup:ci` in about 2 minutes. On it the backup suites pass three
+  times in a row except `backupService.activityLog.integration`, which only passes when an earlier suite has created the real
+  database file (a pre-existing order dependency; CI's order satisfies it).
+- **Validation.** CI-equivalent backend unit run (199 suites, 3,156 tests), `test:backup:ci` (8 suites, 64 tests) pass.
+  `test:pbt:ci`: 134 of 135 suites pass; `activityLogService.cleanup.pbt` fails on this machine with 30 s timeouts **identically
+  on a clean `main` worktree** (3 tests, about 130 s), so it is a pre-existing local slowness, and CI runs it fine.
+- **Naming note.** New tests that touch the real database or config use `*.integration.test.js` so CI's
+  `backup.*(integration|pbt)` pattern runs them serially in the PBT shard 1, not in the parallel unit shards.
 
 ## Cross-check log
 

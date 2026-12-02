@@ -1,14 +1,21 @@
 /**
  * Legacy (.db) restore and the process-wide connection
  *
- * NOTE: These tests work with real files and the production database file (redirected to the test config dir by
- * jest.globalSetup.js), so they skip the in-memory test database setup.
+ * NOTE: These tests replace the production database file, so they run against their own config directory. The files
+ * of a Jest run share one process, and work an earlier file left dangling (an un-awaited activity-log write, say) can
+ * reopen a connection to the shared test database while this test swaps the file under it.
  */
 
-process.env.SKIP_TEST_DB = 'true';
-
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+
+process.env.SKIP_TEST_DB = 'true';
+// jest.setup.js has already loaded config/paths with the shared test config dir, so reload everything after switching
+const isolatedConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-restore-'));
+process.env.CONFIG_DIR = isolatedConfigDir;
+jest.resetModules();
+
 const sqlite3 = require('sqlite3').verbose();
 const backupService = require('./backupService');
 const { initializeDatabase, getDatabase, closeDatabase, DB_PATH } = require('../database/db');
@@ -52,10 +59,6 @@ describe('BackupService.restoreLegacyDatabase', () => {
 
   afterAll(async () => {
     await closeDatabase();
-    await fs.promises.rm(workDir, { recursive: true, force: true });
-    for (const file of fs.readdirSync(path.dirname(DB_PATH))) {
-      if (file.startsWith('pre-restore-backup-')) fs.unlinkSync(path.join(path.dirname(DB_PATH), file));
-    }
   });
 
   beforeEach(async () => {
@@ -111,4 +114,9 @@ describe('initializeDatabase connection ownership', () => {
     const opened = await initializeDatabase();
     expect(await getDatabase()).toBe(opened);
   });
+});
+
+afterAll(async () => {
+  await closeDatabase();
+  await fs.promises.rm(isolatedConfigDir, { recursive: true, force: true, maxRetries: 3 });
 });

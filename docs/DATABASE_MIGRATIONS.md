@@ -18,7 +18,7 @@ The project uses a consolidated schema-first approach (introduced in v1.0.0, rep
 4. Calls `runMigrations(db)`. A migration error closes the connection and rejects `initializeDatabase()`, so the server does not start (`server.js` logs it and exits). Each migration is applied atomically (see below), so the failed one leaves no partial change and is retried on the next start.
 5. Hands the connection over as the process-wide one returned by `getDatabase()`. If a process-wide connection already exists (a backup restore re-runs `initializeDatabase()`), the new connection is closed and the existing one is returned, so no handle is leaked.
 
-`backend/server.js` then enables `PRAGMA journal_mode = WAL` on the returned connection and calls `authService.initializeDefaultUser()`.
+`backend/server.js` then calls `authService.initializeDefaultUser()`. Connection settings (`foreign_keys = ON`, `busy_timeout = 5000`, `journal_mode = WAL`) are applied by `applyConnectionPragmas()` in `db.js` when the connection opens, whichever way it is opened.
 
 `initializeDatabase()` is also re-run by `backupService` after a backup restore, so restored (older) databases are brought up to the current schema and migrations.
 
@@ -58,6 +58,7 @@ Current migrations (in run order):
 | `plaid_transactions_split_links_v1` | Replaces the trigger `plaid_transactions_unlink_on_expense_delete` (drop and recreate, idempotent) so a bank charge split across several expenses stays linked while it has other parts: deleting the primary expense promotes the first remaining part, and the row only returns to the Inbox when the last expense is gone. The table `plaid_split_links` and its exclusivity triggers come from `schema.js` (`CREATE ... IF NOT EXISTS`) |
 | `plaid_fixed_expense_links_loan_payment_v1` | Adds `loan_payment_id` (REFERENCES loan_payments, ON DELETE SET NULL) to `plaid_fixed_expense_links` and the partial unique index `idx_plaid_fixed_expense_links_loan_payment` (idempotent), then links each earlier confirmation of a loan-linked fixed expense to the loan's payment in that fixed expense's month, only when that month holds exactly one payment of the loan that no confirmation names yet. Anything less certain stays NULL |
 | `plaid_accounts_file_source_v1` | Rebuilds `plaid_accounts` (foreign keys off, copy, drop, rename, index and `updated_at` trigger recreated; skipped when `source` already exists) so `plaid_item_id` can be NULL, and adds `source` (`plaid` default, or `file`) with `CHECK(source = 'file' OR plaid_item_id IS NOT NULL)`. A payment method imported from bank files only has a stand-in `file` account (spec 2.9). Existing accounts become `plaid`; staged rows keep their account |
+| `purge_sync_broadcast_logs_v1` | Deletes the `sync_broadcast` rows from `activity_logs`. SSE broadcasts are no longer written to the activity log (they used to roughly double its writes and crowd real events out of the retention window) |
 
 Because migrations also run on brand-new production databases (immediately after `schema.js`), every migration must be idempotent against a database that already has the end-state schema.
 

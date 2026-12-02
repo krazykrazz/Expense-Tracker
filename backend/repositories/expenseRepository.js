@@ -931,6 +931,30 @@ class ExpenseRepository {
   }
 
   /**
+   * Total spend in one calendar month for every year that has data, except `excludeYear`. Aggregated in SQL: the
+   * historical comparison used to load every expense into memory to total a single month.
+   * @param {number} month - Month (1-12)
+   * @param {number} excludeYear - Year to leave out (the one being predicted)
+   * @returns {Promise<Array<{year: number, total: number}>>} Newest year first, totals rounded to cents
+   */
+  async getMonthTotalsByYear(month, excludeYear) {
+    const db = await getDatabase();
+    const monthStr = String(month).padStart(2, '0');
+
+    return new Promise((resolve, reject) => {
+      db.all(
+        `SELECT CAST(substr(date, 1, 4) AS INTEGER) AS year, ROUND(SUM(amount), 2) AS total
+         FROM expenses
+         WHERE substr(date, 6, 2) = ? AND CAST(substr(date, 1, 4) AS INTEGER) != ?
+         GROUP BY year
+         ORDER BY year DESC`,
+        [monthStr, excludeYear],
+        (err, rows) => (err ? reject(err) : resolve(rows || []))
+      );
+    });
+  }
+
+  /**
    * Get monthly trend data for a specific merchant
    * @param {string} merchantName - The merchant/place name
    * @param {number} months - Number of months to include (default 12)
@@ -938,6 +962,9 @@ class ExpenseRepository {
    * @returns {Promise<Array>} Array of monthly trend objects
    */
   async getMerchantTrend(merchantName, months = 12, includeFixedExpenses = false) {
+    if (!Number.isInteger(months) || months < 1 || months > 600) {
+      throw new Error('months must be an integer between 1 and 600');
+    }
     const db = await getDatabase();
     
     return new Promise((resolve, reject) => {
@@ -949,11 +976,11 @@ class ExpenseRepository {
           COUNT(*) as visitCount
         FROM expenses
         WHERE LOWER(place) = LOWER(?)
-          AND date >= date('now', '-${months} months')
+          AND date >= date('now', ?)
         GROUP BY strftime('%Y-%m', date)
       `;
       
-      const params = [merchantName];
+      const params = [merchantName, `-${months} months`];
       
       if (includeFixedExpenses) {
         // Union with fixed expenses
@@ -966,10 +993,10 @@ class ExpenseRepository {
           COUNT(*) as visitCount
         FROM fixed_expenses
         WHERE LOWER(name) = LOWER(?)
-          AND (year * 12 + month) >= (strftime('%Y', 'now') * 12 + strftime('%m', 'now') - ${months})
+          AND (year * 12 + month) >= (strftime('%Y', 'now') * 12 + strftime('%m', 'now') - ?)
         GROUP BY year, month
         `;
-        params.push(merchantName);
+        params.push(merchantName, months);
         
         // Wrap in outer query to combine results by month
         sql = `

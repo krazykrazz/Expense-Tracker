@@ -4,7 +4,8 @@
 > **Source:** Full-codebase review on 2026-12-01 (backend 1.36.0) using the `expense-tracker-audit` skill, then a
 > second pass the same day that re-read every cited file. That pass corrected 5 findings, rejected 2 and added 5
 > (see [Cross-check log](#cross-check-log)).
-> **Status:** In progress. PR 1 (`feature/restore-safety`: R23, R24) and PR 2 (`feature/migration-atomicity`: R12) implemented; see [Implementation log](#implementation-log).
+> **Status:** In progress. Done: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
+> (`feature/auth-health-fix`: R1). See [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
 > **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
@@ -360,7 +361,7 @@ Dependencies:
 - [x] R12 Atomic `runMigrations` with `manageTransaction` opt-out (PR 2). The `dismissed_anomalies` recovery step was dropped: it self-heals
 
 **Phase 1 — Security**
-- [ ] R1 Fix public-endpoint matching; real-app health test
+- [x] R1 Fix public-endpoint matching; real-app health test (PR 3)
 - [ ] R2 Auth limiter; min length 8 in `authService.js` and `SecuritySettings.jsx`; bcrypt cost 12
 - [ ] R3 `token_version` setting; bump on password change/removal and logout; check in verify and refresh
 - [ ] R4 Skip SSE broadcast for no-data `auth_*` events
@@ -383,7 +384,7 @@ Dependencies:
 **Phase 4 — CI/CD**
 - [ ] R19 Lint cap = current count; `format:check`
 - [ ] R20 CodeQL, dependency review, Hadolint, SHA pins, Dependabot `docker`, `--omit=dev` audit gate
-- [ ] R21 Smoke suite, coverage floors, nightly PBT
+- [ ] R21 Smoke suite (started in PR 3: auth gate, cross-site guard, body limits; still to add: legacy restore), coverage floors, nightly PBT
 - [ ] R22 Dockerfile and published compose hardening; startup log text
 
 ### Docs to update with the work
@@ -459,6 +460,24 @@ Dependencies:
   3 of these 4 fail (the interrupted-rebuild test passes there too, which is what disproved the boot loop).
 - **Validation.** schema, schema PBT, db initialization and fixed-expense link suites: 6 suites, 124 tests pass.
 - **Not verified.** I did not boot against a copy of production data, so confirm that on staging before release.
+
+### PR 3 — `feature/auth-health-fix` (R1, stacked on PR 2)
+
+- `authMiddleware` now matches `PUBLIC_ENDPOINTS` against `(req.baseUrl || '') + req.path`. Mounted at `/api`, Express strips the
+  mount from `req.path`, so the old comparison never matched `/api/health` (or the `/api/auth/*` entries, which only worked
+  because `/api/auth` is mounted before the middleware). The `|| ''` keeps bare mock requests in tests working.
+- **Reproduced against the real app first:** `GET /api/health` returned 401 with a password set. With the fix reverted, the new
+  smoke test fails with exactly that (`expected 200, got 401`).
+- **Tests.** New `server.smoke.integration.test.js` drives the app exported by `server.js` (8 tests): open mode; with a password
+  set, `/api/health` is public, `/api/expenses` and `/api/version` give 401, a valid token works, `auth/status` and login stay
+  public; the cross-site guard refuses a cross-site POST but not a read; the bank file import route is not cut off by the 100 kB
+  body limit while another route is. The auth middleware property test now also generates the mounted request shape
+  (`baseUrl: '/api'`) that production uses.
+- **Other docs.** `backend.instructions.md` now says `PUBLIC_ENDPOINTS` entries are full paths and to test auth against the real app.
+- **Validation.** middleware, auth controller/service/routes and activity-log controller suites: 70+ tests pass; ESLint reports
+  no new warnings.
+- **Still open from R1.** The test in `authMiddleware.integration.test.js` still builds its own app; it remains valid for token
+  behaviour but cannot catch mount problems, which the smoke suite now covers.
 
 ## Cross-check log
 

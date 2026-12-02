@@ -46,7 +46,31 @@ async function migrateOldDatabase() {
   }
 }
 
-// Create and initialize database
+/**
+ * Hand the connection opened by initializeDatabase() to the process-wide singleton, or release it when a
+ * singleton already exists (or is opening). Without this every call leaked a handle: the server kept its own
+ * forever and each backup restore (which re-runs initializeDatabase) added another that closeDatabase() could
+ * never reach.
+ * @param {sqlite3.Database} db
+ * @returns {Promise<sqlite3.Database>} the connection callers should use
+ */
+async function adoptAsSingleton(db) {
+  if (dbInstance || dbPromise) {
+    await new Promise((resolve) => {
+      db.close((closeErr) => {
+        if (closeErr) {
+          logger.warn('Error closing initialization connection:', closeErr.message);
+        }
+        resolve();
+      });
+    });
+    return dbInstance || dbPromise;
+  }
+  dbInstance = db;
+  return db;
+}
+
+// Create and initialize database. Resolves to the process-wide connection (see adoptAsSingleton).
 function initializeDatabase() {
   return new Promise(async (resolve, reject) => {
     try {
@@ -91,9 +115,8 @@ function initializeDatabase() {
           if (i >= ALL_STATEMENTS.length) {
             logger.info('All schema statements executed successfully');
             applyPendingMigrations(db)
-              .then(() => {
-                resolve(db);
-              })
+              .then(() => adoptAsSingleton(db))
+              .then(resolve)
               .catch(reject);
             return;
           }

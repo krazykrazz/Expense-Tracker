@@ -5,7 +5,7 @@
  * Property 9: Frontend password validation
  * Feature: auth-infrastructure, Property 9
  * For any (password, confirmation) pair, the validation function reports an error
- * if the password is non-empty and shorter than 4 characters, or if the password
+ * if the password is non-empty and shorter than 8 characters, or if the password
  * and confirmation do not match. It reports no errors when both conditions are satisfied.
  * Validates: Requirements 9.9
  *
@@ -21,22 +21,22 @@ import { validatePasswordFields } from './SecuritySettings';
 
 // ── Generators ──
 
-const shortPassword = () => fc.string({ minLength: 1, maxLength: 3 });
-const validPassword = () => fc.string({ minLength: 4, maxLength: 72 });
+const shortPassword = () => fc.string({ minLength: 1, maxLength: 7 });
+const validPassword = () => fc.string({ minLength: 8, maxLength: 72 });
 const anyString = () => fc.string({ minLength: 0, maxLength: 72 });
 
 describe('SecuritySettings PBT — Property 9: Frontend password validation', () => {
-  test('passwords shorter than 4 chars produce a password error', async () => {
+  test('passwords shorter than 8 chars produce a password error', async () => {
     await fc.assert(
       fc.asyncProperty(shortPassword(), anyString(), async (password, confirmation) => {
         const errors = validatePasswordFields(password, confirmation);
-        expect(errors.password).toBe('Password must be at least 4 characters');
+        expect(errors.password).toBe('Password must be at least 8 characters');
       }),
       pbtOptions()
     );
   });
 
-  test('passwords of 4+ chars do not produce a length error', async () => {
+  test('passwords of 8+ chars do not produce a length error', async () => {
     await fc.assert(
       fc.asyncProperty(validPassword(), anyString(), async (password, confirmation) => {
         const errors = validatePasswordFields(password, confirmation);

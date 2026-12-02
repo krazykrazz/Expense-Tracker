@@ -67,7 +67,9 @@ async function logEvent(eventType, entityType, entityId, userAction, metadata) {
 
     // Broadcast SSE sync event after successful insert (fire-and-forget).
     // Falls back to the request's X-Tab-ID so callers need not pass tabId explicitly.
-    if (_sseService) {
+    // `auth` events (logins, failed logins, password changes) change no data any tab shows (useDataSync ignores the
+    // type), and a failed-login flood would otherwise wake every open tab.
+    if (_sseService && entityType !== 'auth') {
       try {
         await _sseService.broadcast(entityType, metadata?.tabId ?? getTabId());
       } catch (err) {

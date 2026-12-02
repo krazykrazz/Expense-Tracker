@@ -125,6 +125,17 @@ const backupLimiter = rateLimit({
   legacyHeaders: false
 });
 
+// Brute-force guard for the password routes: 10 failed attempts per 15 minutes per IP.
+// Successful requests are not counted, so signing in normally never uses up the allowance.
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  skipSuccessfulRequests: true,
+  message: { error: 'Too many failed attempts, please try again in 15 minutes' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
 // SSE sync route — registered BEFORE generalLimiter so persistent connections
 // are not counted against the per-IP rate limit.
 // sseAuthMiddleware validates JWT from ?token= query param when Password_Gate is active.
@@ -164,6 +175,9 @@ app.use('/api', requestContextMiddleware);
 app.use('/api', crossSiteGuard);
 
 // Auth routes — registered BEFORE authMiddleware (public endpoints)
+app.post('/api/auth/login', authLimiter);
+app.put('/api/auth/password', authLimiter);
+app.delete('/api/auth/password', authLimiter);
 app.use('/api/auth', authRoutes);
 
 // Auth middleware — enforces JWT auth when Password_Gate is active

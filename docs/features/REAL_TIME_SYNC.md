@@ -28,7 +28,7 @@ No database changes are required — SSE state is entirely in-memory.
 
 ## Entity Types
 
-The backend broadcasts the `entity_type` of each activity-log event. `useDataSync` first normalizes it with `ENTITY_TYPE_ALIASES` (`frontend/src/hooks/useDataSync.js`), then routes it. Types that are not listed (`system`, `auth`, `anomaly`, `suppression_rule`) are ignored.
+The backend broadcasts the `entity_type` of each activity-log event. `useDataSync` first normalizes it with `ENTITY_TYPE_ALIASES` (`frontend/src/hooks/useDataSync.js`), then routes it. Types that are not listed (`system`, `auth`, `anomaly`, `suppression_rule`) are ignored. `auth` events (logins, failed logins, password changes) are recorded in the activity log but never broadcast, so a burst of failed logins does not wake every open tab.
 
 | Backend entity types | Routing key | Refresh action |
 |----------------------|-------------|----------------|

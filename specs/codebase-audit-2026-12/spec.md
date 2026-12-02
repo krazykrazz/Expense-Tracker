@@ -225,18 +225,23 @@ There is also a concurrency defect (new):
   full-table load per category, which is the pre-fix 6–10 s behaviour.
 - `analyticsCache.cacheMiddleware` stores only completed responses, so concurrent cache misses both run detection.
 
-Fixes:
-- `compareToHistorical`: one `SELECT substr(date,1,4) AS y, ROUND(SUM(amount),2) … WHERE substr(date,6,2) = ? GROUP BY y`.
-- Anomaly baselines: compute per-category monthly aggregates in SQL. Move the run state into a per-call context object
-  instead of `this`.
-- `analyticsCache`: share an in-flight promise per key.
-- `GET /api/expenses`: apply a default `limit` when no date or limit filter is given, or require one. Check frontend
-  callers first (`grep API_ENDPOINTS.EXPENSES`).
+Fixes (as built in PR 6, with corrections):
+- `compareToHistorical`: **done.** One SQL aggregate, `expenseRepository.getMonthTotalsByYear(month, excludeYear)`.
+- Anomaly runs: **done differently from the first draft.** Instead of a per-call context object, `detectAnomalies` now queues
+  runs so they never overlap (a small change to a 3.3k-line service); the per-run baseline cache stays. Moving the baselines
+  into SQL is **not done**: the baseline for a category is defined over all history by month, and the rules that use it need
+  row-level data, so it is one bounded load per run, not one per category. Revisit only if a measured run is still slow.
+- `analyticsCache`: **done.** Identical concurrent requests share one in-flight computation; if it fails, the waiters compute
+  their own. A response computed before an `invalidate()` is no longer cached (a pre-existing stale-cache race).
+- **Retracted: `GET /api/expenses` is not a defect.** The frontend's global view (`ExpenseContext`, `expenseApi.getExpenses`)
+  deliberately fetches every expense when no filter is set, so a default `limit` would break it.
 
 Acceptance:
-- No `expenseRepository.findAll()` without filters in `services/` (enforced by a test that greps for it).
-- Cold `/api/analytics/anomalies` timing recorded before and after.
-- Two concurrent anomaly requests trigger one detection run.
+- Two concurrent anomaly requests never run detection at the same time (a test pins it), and identical URLs share one run
+  (a test pins that). A test that greps for unfiltered `findAll()` was not added: the remaining call sites are the
+  deliberate ones above.
+- Cold `/api/analytics/anomalies` timing was **not** measured before and after (no production-sized data here); measure on
+  staging.
 
 **R9 (M, verified) — `sync_broadcast` write amplification.**
 `sseService.broadcast` (`services/sseService.js` ~66–81) inserts an `activity_logs` row for every broadcast while any client
@@ -260,6 +265,8 @@ is connected"). No frontend code reads it.
 - The month-only branch `strftime("%m", e.date) = ?` (`expenseRepository.js` ~84–86, ~148–150) is reachable via
   `GET /api/expenses?month=N` without `year`. It is a full scan, which is acceptable for a rare cross-year query.
 - Fix: bind `months` (as `date('now', ?)` with `'-N months'`); leave the month-only scan as is and document it.
+  **Done (PR 6):** `getMerchantTrend` binds `months` in both queries and rejects anything but an integer from 1 to 600
+  (tests cover the window and the parameter order in the fixed-expenses union). The month-only scan is unchanged.
 
 **R13 (L, verified) — Sync filesystem calls in `backupService`.**
 `backupService.js` has 74 `*Sync(` calls. The whole restore (snapshot, copy of the invoice and statement trees, rollback,
@@ -356,7 +363,7 @@ Order is by risk, then effort. Each row is one PR.
 | 4 | `feature/auth-hardening` | R2, R3, R4, R7 | M | Auth unit + PBT; manual: login, change password, old token returns 401, 11th attempt returns 429 |
 | 5 | `feature/sse-ticket` | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
 | 6 | `feature/db-pragmas-and-sync-log` | R9, R10, R13, R6 | M | Backup suites; `sseService.broadcast` PBT updated |
-| 7 | `feature/analytics-sql-aggregates` | R8, R11 | M | Analytics unit + PBT; cold anomaly timing; concurrency test |
+| 7 | `feature/analytics-sql-aggregates` (done) | R8, R11 | M | Analytics unit + PBT; concurrency tests; cold anomaly timing still to measure on staging |
 | 8 | `feature/frontend-bundle` | R15, R17 | S–M | `vite build` sizes; bundle budget step |
 | 9 | `feature/ci-hardening` | R19, R20, R21 (rest), R22 | M | CI run; `actionlint` |
 | 10 | ongoing | R14, R18, R25 | — | Per file when touched; R25 lint ratchet |
@@ -384,10 +391,10 @@ Dependencies:
 - [ ] R25 Route 500s through `errorHandler` (ratchet, per controller)
 
 **Phase 2 — Backend**
-- [ ] R8 SQL aggregates; per-run context in anomaly service; in-flight dedupe in `analyticsCache`; bounded `GET /api/expenses`
+- [x] R8 SQL aggregate for `compareToHistorical`; anomaly runs queue; in-flight dedupe in `analyticsCache` (PR 6). Baselines in SQL and a bounded `GET /api/expenses` dropped (see R8)
 - [ ] R9 Replace `sync_broadcast` row with debug log; update PBT and `REAL_TIME_SYNC.md`
 - [ ] R10 `applyConnectionPragmas` with `busy_timeout` and `synchronous = NORMAL`
-- [ ] R11 Bind `months`
+- [x] R11 Bind `months` (PR 6)
 - [ ] R13 Async fs in restore/backup; atomic config write
 
 **Phase 3 — Frontend**
@@ -423,8 +430,8 @@ Dependencies:
 | Failed logins before 429 | about 1000 per minute | about 10 per 15 min |
 | Token valid after password change | yes | no |
 | Refresh token valid after logout | yes | no (access token up to 15 min) |
-| Unbounded `expenseRepository.findAll()` in services | 3 call sites | 0 |
-| Concurrent anomaly requests → detection runs | 2 (second degrades) | 1 |
+| Unbounded `expenseRepository.findAll()` in services | 3 call sites | 2 (baselines, once per run; and the deliberate global view) |
+| Concurrent anomaly requests → overlapping detection runs | 2 (second degrades) | 0 (queued; identical URLs share one) |
 | `res.status(500).json({ error: error.message })` sites | 49 | ratcheting to 0 |
 | Main JS chunk | 526 kB | under 400 kB |
 | Lint warnings / cap | 514 / 587 | cap equals count, then falling |
@@ -516,6 +523,20 @@ Dependencies:
 - **Upgrade effect to mention in release notes.** Nobody is signed out by the upgrade itself (tokens without `ver` stay valid),
   but changing the password signs out every device, and a password gate user who has a 4 to 7 character password must pick
   8 or more the next time they change it.
+
+### PR 6 — `feature/analytics-sql-aggregates` (R8, R11)
+
+- `expenseRepository.getMonthTotalsByYear` replaces the load-everything loop in `predictionService.compareToHistorical`.
+- `anomalyDetectionService.detectAnomalies` queues runs (`_detectionQueue`); the old body is `_detectAnomaliesRun`.
+- `analyticsCache`: in-flight sharing per URL, and a generation counter so a response computed before an `invalidate()` is not
+  cached.
+- `getMerchantTrend`: `months` bound and validated (1 to 600).
+- **Corrections found while doing it (see R8):** `GET /api/expenses` without filters is the frontend's global view, so it stays
+  unbounded; the anomaly baselines were not moved to SQL.
+- **Tests.** `expenseRepository.analyticsQueries.integration.test.js` (11), `analyticsCache.test.js` (5, real Express app),
+  `anomalyDetectionService.queueing.test.js` (2). Against the old sources 4 of the 7 cache and queueing tests fail (the other
+  3 pass there because they describe unchanged behaviour). The existing prediction, anomaly, merchant and analytics suites
+  (44 suites, 654 tests) pass unchanged; the CI-equivalent backend unit run passes (201 suites, 3,180 tests).
 
 ## Cross-check log
 

@@ -44,6 +44,8 @@ class AnomalyDetectionService {
     this._vendorBaselineCache = null;
     // Track logged event groups to avoid duplicate activity log spam
     this._loggedEventGroupKeys = new Set();
+    // Detection runs queue behind each other (see detectAnomalies)
+    this._detectionQueue = Promise.resolve();
   }
 
   /**
@@ -240,11 +242,26 @@ class AnomalyDetectionService {
   }
 
   /**
-   * Detect all types of anomalies in recent expenses
+   * Detect all types of anomalies in recent expenses.
+   * A run keeps its caches (dismissals, vendor and category baselines) on this singleton and releases them in `finally`,
+   * so two overlapping runs would clear each other's caches mid-run (the second then reloads the whole expense table once
+   * per category). Runs therefore queue and execute one at a time.
    * @param {Object} options - { lookbackDays: 30 }
    * @returns {Promise<Array<Anomaly>>}
    */
-  async detectAnomalies(options = {}) {
+  detectAnomalies(options = {}) {
+    const run = this._detectionQueue.then(() => this._detectAnomaliesRun(options));
+    this._detectionQueue = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * One detection run (see detectAnomalies)
+   * @param {Object} options - { lookbackDays: 30 }
+   * @returns {Promise<Array<Anomaly>>}
+   * @private
+   */
+  async _detectAnomaliesRun(options = {}) {
     try {
       const lookbackDays = options.lookbackDays || 30;
 

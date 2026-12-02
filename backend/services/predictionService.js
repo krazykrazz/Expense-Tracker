@@ -303,37 +303,8 @@ class PredictionService {
       // Get current prediction
       const prediction = await this.getMonthEndPrediction(year, month);
       
-      // Get same month from previous years
-      const historicalData = [];
-      const allExpenses = await expenseRepository.findAll();
-      
-      // Group by year for the same month
-      const yearlyTotals = {};
-      
-      for (const expense of allExpenses) {
-        const date = new Date(expense.date);
-        const expYear = date.getUTCFullYear();
-        const expMonth = date.getUTCMonth() + 1;
-        
-        if (expMonth === month && expYear !== year) {
-          if (!yearlyTotals[expYear]) {
-            yearlyTotals[expYear] = 0;
-          }
-          yearlyTotals[expYear] += expense.amount;
-        }
-      }
-      
-      // Convert to array
-      for (const [yr, total] of Object.entries(yearlyTotals)) {
-        historicalData.push({
-          year: parseInt(yr),
-          total: parseFloat(total.toFixed(2))
-        });
-      }
-      
-      // Sort by year descending
-      historicalData.sort((a, b) => b.year - a.year);
-      
+      // Same month in the other years, totalled in SQL (newest year first)
+      const historicalData = await expenseRepository.getMonthTotalsByYear(month, year);
       // Get monthly income
       const monthlyIncome = await incomeRepository.getTotalMonthlyGross(year, month);
       

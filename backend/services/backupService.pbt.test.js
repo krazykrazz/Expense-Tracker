@@ -18,7 +18,7 @@ const path = require('path');
 const backupService = require('./backupService');
 const archiveUtils = require('../utils/archiveUtils');
 const budgetRepository = require('../repositories/budgetRepository');
-const { DB_PATH, initializeDatabase } = require('../database/db');
+const { DB_PATH, initializeDatabase, closeDatabase } = require('../database/db');
 const { getInvoicesPath, getBackupConfigPath } = require('../config/paths');
 
 // JS prototype property names that cause issues when used as filenames
@@ -209,7 +209,10 @@ describe('BackupService - Property-Based Tests', () => {
           
           await archiveUtils.extractArchive(backupResult.path, testExtractPath);
           
-          // Copy extracted database back to original location
+          // Copy extracted database back to original location. Close the live connection first, as the real restore
+          // does: the database is in WAL mode, and replacing the file under an open connection (with its -shm still
+          // mapped) fails with SQLITE_IOERR/SQLITE_BUSY on Linux.
+          await closeDatabase();
           // Remove stale WAL/SHM files before restoring to avoid conflicts
           const extractedDbPath = path.join(testExtractPath, 'database', 'expenses.db');
           try {

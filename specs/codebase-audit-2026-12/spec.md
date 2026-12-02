@@ -4,8 +4,11 @@
 > **Source:** Full-codebase review on 2026-12-01 (backend 1.36.0) using the `expense-tracker-audit` skill, then a
 > second pass the same day that re-read every cited file. That pass corrected 5 findings, rejected 2 and added 5
 > (see [Cross-check log](#cross-check-log)).
-> **Status:** In progress. Done: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
-> (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of R7). See [Implementation log](#implementation-log).
+> **Status:** In progress. Merged: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
+> (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of R7), PR 5
+> (`feature/db-pragmas-and-sync-log`: R9, R10, R6, part of R13), PR 6 (`feature/analytics-sql-aggregates`: R8, R11) and the
+> unplanned `tar` advisory fix. Open: PR 7 (`feature/ci-hardening`: R19, R20, R22). Not started: R5, R7 (health output), R15,
+> R17, R21 (rest), R25. See [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
 > **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
@@ -225,18 +228,23 @@ There is also a concurrency defect (new):
   full-table load per category, which is the pre-fix 6–10 s behaviour.
 - `analyticsCache.cacheMiddleware` stores only completed responses, so concurrent cache misses both run detection.
 
-Fixes:
-- `compareToHistorical`: one `SELECT substr(date,1,4) AS y, ROUND(SUM(amount),2) … WHERE substr(date,6,2) = ? GROUP BY y`.
-- Anomaly baselines: compute per-category monthly aggregates in SQL. Move the run state into a per-call context object
-  instead of `this`.
-- `analyticsCache`: share an in-flight promise per key.
-- `GET /api/expenses`: apply a default `limit` when no date or limit filter is given, or require one. Check frontend
-  callers first (`grep API_ENDPOINTS.EXPENSES`).
+Fixes (as built in PR 6, with corrections):
+- `compareToHistorical`: **done.** One SQL aggregate, `expenseRepository.getMonthTotalsByYear(month, excludeYear)`.
+- Anomaly runs: **done differently from the first draft.** Instead of a per-call context object, `detectAnomalies` now queues
+  runs so they never overlap (a small change to a 3.3k-line service); the per-run baseline cache stays. Moving the baselines
+  into SQL is **not done**: the baseline for a category is defined over all history by month, and the rules that use it need
+  row-level data, so it is one bounded load per run, not one per category. Revisit only if a measured run is still slow.
+- `analyticsCache`: **done.** Identical concurrent requests share one in-flight computation; if it fails, the waiters compute
+  their own. A response computed before an `invalidate()` is no longer cached (a pre-existing stale-cache race).
+- **Retracted: `GET /api/expenses` is not a defect.** The frontend's global view (`ExpenseContext`, `expenseApi.getExpenses`)
+  deliberately fetches every expense when no filter is set, so a default `limit` would break it.
 
 Acceptance:
-- No `expenseRepository.findAll()` without filters in `services/` (enforced by a test that greps for it).
-- Cold `/api/analytics/anomalies` timing recorded before and after.
-- Two concurrent anomaly requests trigger one detection run.
+- Two concurrent anomaly requests never run detection at the same time (a test pins it), and identical URLs share one run
+  (a test pins that). A test that greps for unfiltered `findAll()` was not added: the remaining call sites are the
+  deliberate ones above.
+- Cold `/api/analytics/anomalies` timing was **not** measured before and after (no production-sized data here); measure on
+  staging.
 
 **R9 (M, verified) — `sync_broadcast` write amplification.**
 `sseService.broadcast` (`services/sseService.js` ~66–81) inserts an `activity_logs` row for every broadcast while any client
@@ -244,6 +252,7 @@ is connected, roughly doubling activity-log writes. Two places depend on it: `do
 documents it, and `sseService.broadcast.pbt.test.js` asserts it ("sync_broadcast log entry written iff at least one client
 is connected"). No frontend code reads it.
 - Fix: replace the row with `logger.debug`. Update the PBT invariant and `REAL_TIME_SYNC.md` in the same PR. Optionally delete old `sync_broadcast` rows once in a migration.
+  **Done (PR 5).** The PBT invariant is inverted (a broadcast never writes a row), and `purge_sync_broadcast_logs_v1` deletes the old rows.
 
 **R10 (M, verified) — Connection pragmas.**
 - `initializeDatabase` (`db.js` ~72–85) and `openProductionDatabase` (~172–192) set only `foreign_keys = ON`.
@@ -253,6 +262,9 @@ is connected"). No frontend code reads it.
 - No `synchronous = NORMAL` (the safe and faster setting under WAL).
 - Fix: one awaited `applyConnectionPragmas(db)` (`foreign_keys = ON`, `busy_timeout = 5000`, `synchronous = NORMAL`,
   and `journal_mode = WAL` for the production DB only), called by `openProductionDatabase`. Pair with R24.
+  **Done (PR 5), except `synchronous`:** `applyConnectionPragmas` sets `foreign_keys`, `busy_timeout = 5000` and WAL, and both
+  open paths call it. `synchronous` stays at the default `FULL` by decision: writes here are low-volume, so `NORMAL` would buy
+  almost nothing, and under `NORMAL` a power loss can lose the last committed transactions of a finance app.
 
 **R11 (L, verified; downgraded from M) — Query shape.**
 - Correction: `getMerchantTrend` interpolates `months` into SQL (`expenseRepository.js` ~952, ~969), but
@@ -260,12 +272,18 @@ is connected"). No frontend code reads it.
 - The month-only branch `strftime("%m", e.date) = ?` (`expenseRepository.js` ~84–86, ~148–150) is reachable via
   `GET /api/expenses?month=N` without `year`. It is a full scan, which is acceptable for a rare cross-year query.
 - Fix: bind `months` (as `date('now', ?)` with `'-N months'`); leave the month-only scan as is and document it.
+  **Done (PR 6):** `getMerchantTrend` binds `months` in both queries and rejects anything but an integer from 1 to 600
+  (tests cover the window and the parameter order in the fixed-expenses union). The month-only scan is unchanged.
 
 **R13 (L, verified) — Sync filesystem calls in `backupService`.**
 `backupService.js` has 74 `*Sync(` calls. The whole restore (snapshot, copy of the invoice and statement trees, rollback,
 ~560–815) and `getConfig`/`saveConfig` (~34–71) block the event loop, so SSE keepalives and other requests stall while a
 large restore runs.
 - Fix: `fs.promises` (`cp`, `rm`, `copyFile`) in the restore and backup paths. Write config atomically (temp file + `rename`).
+  **Partly done (PR 5):** the config write is atomic (temp file + rename; a test fails the rename and checks the old config
+  survives). The `fs.promises` conversion of the restore is **deliberately not done**: it would touch about 70 calls inside the
+  restore and its rollback, the most safety-critical code in the service, for an operation that is manual and limited to 5
+  per hour. Revisit if a restore of a large invoice tree is seen to stall the SSE keepalive.
 
 **R14 (Future) — Repository layer.** Add a small `run/get/all` helper to remove the repeated callback-to-Promise wrappers. A
 `better-sqlite3` migration is an option for later; do not start it in this spec.
@@ -372,8 +390,8 @@ Order is by risk, then effort. Each row is one PR.
 | 3 | `feature/auth-health-fix` | R1, R21 (smoke suite skeleton) | S | Real-app tests (gate on/off) |
 | 4 | `feature/auth-hardening` | R2, R3, R4, R7 | M | Auth unit + PBT; manual: login, change password, old token returns 401, 11th attempt returns 429 |
 | 5 | `feature/sse-ticket` | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
-| 6 | `feature/db-pragmas-and-sync-log` | R9, R10, R13, R6 | M | Backup suites; `sseService.broadcast` PBT updated |
-| 7 | `feature/analytics-sql-aggregates` | R8, R11 | M | Analytics unit + PBT; cold anomaly timing; concurrency test |
+| 6 | `feature/db-pragmas-and-sync-log` (done) | R9, R10, R6, part of R13 | M | Backup suites; `sseService.broadcast` PBT updated |
+| 7 | `feature/analytics-sql-aggregates` (done) | R8, R11 | M | Analytics unit + PBT; concurrency tests; cold anomaly timing still to measure on staging |
 | 8 | `feature/frontend-bundle` | R15, R17 | S–M | `vite build` sizes; bundle budget step |
 | 9 | `feature/ci-hardening` (done, except R21 rest) | R19, R20, R22 | M | CI run; `actionlint`; local hardened `docker run` |
 | 10 | ongoing | R14, R18, R25 | — | Per file when touched; R25 lint ratchet |
@@ -396,16 +414,16 @@ Dependencies:
 - [x] R3 `auth_token_version` setting bumped on password set/removal; per-session refresh revocation on logout; 30-day session cap (PR 4)
 - [x] R4 Skip SSE broadcast for `auth` events (PR 4)
 - [ ] R5 SSE ticket endpoint; `useDataSync` uses it
-- [ ] R6 Restore upload `limits`; extraction size cap
+- [x] R6 Restore upload `limits` (413) and a pre-extraction cap on the unpacked size (PR 5)
 - [~] R7 Done in PR 4: cookie `Secure` behind HTTPS, JWT `algorithms` pinned. Still open: trimmed unauthenticated health output
 - [ ] R25 Route 500s through `errorHandler` (ratchet, per controller)
 
 **Phase 2 — Backend**
-- [ ] R8 SQL aggregates; per-run context in anomaly service; in-flight dedupe in `analyticsCache`; bounded `GET /api/expenses`
-- [ ] R9 Replace `sync_broadcast` row with debug log; update PBT and `REAL_TIME_SYNC.md`
-- [ ] R10 `applyConnectionPragmas` with `busy_timeout` and `synchronous = NORMAL`
-- [ ] R11 Bind `months`
-- [ ] R13 Async fs in restore/backup; atomic config write
+- [x] R8 SQL aggregate for `compareToHistorical`; anomaly runs queue; in-flight dedupe in `analyticsCache` (PR 6). Baselines in SQL and a bounded `GET /api/expenses` dropped (see R8)
+- [x] R9 Replace `sync_broadcast` row with debug log; update PBT and `REAL_TIME_SYNC.md`; purge old rows (PR 5)
+- [x] R10 `applyConnectionPragmas` with `busy_timeout` and WAL; `synchronous` left at `FULL` by decision (PR 5)
+- [x] R11 Bind `months` (PR 6)
+- [~] R13 Atomic config write done (PR 5); async fs in the restore deliberately not done (see R13)
 
 **Phase 3 — Frontend**
 - [ ] R15 Chunking, bundle analysis, CSS cleanup, bundle budget
@@ -440,8 +458,8 @@ Dependencies:
 | Failed logins before 429 | about 1000 per minute | about 10 per 15 min |
 | Token valid after password change | yes | no |
 | Refresh token valid after logout | yes | no (access token up to 15 min) |
-| Unbounded `expenseRepository.findAll()` in services | 3 call sites | 0 |
-| Concurrent anomaly requests → detection runs | 2 (second degrades) | 1 |
+| Unbounded `expenseRepository.findAll()` in services | 3 call sites | 2 (baselines, once per run; and the deliberate global view) |
+| Concurrent anomaly requests → overlapping detection runs | 2 (second degrades) | 0 (queued; identical URLs share one) |
 | `res.status(500).json({ error: error.message })` sites | 49 | ratcheting to 0 |
 | Main JS chunk | 526 kB | under 400 kB |
 | Lint warnings / cap | 514 / 587 | cap equals count, then falling |
@@ -534,19 +552,85 @@ Dependencies:
   but changing the password signs out every device, and a password gate user who has a 4 to 7 character password must pick
   8 or more the next time they change it.
 
+### PR 6 — `feature/analytics-sql-aggregates` (R8, R11)
+
+- `expenseRepository.getMonthTotalsByYear` replaces the load-everything loop in `predictionService.compareToHistorical`.
+- `anomalyDetectionService.detectAnomalies` queues runs (`_detectionQueue`); the old body is `_detectAnomaliesRun`.
+- `analyticsCache`: in-flight sharing per URL, and a generation counter so a response computed before an `invalidate()` is not
+  cached.
+- `getMerchantTrend`: `months` bound and validated (1 to 600).
+- **Corrections found while doing it (see R8):** `GET /api/expenses` without filters is the frontend's global view, so it stays
+  unbounded; the anomaly baselines were not moved to SQL.
+- **Tests.** `expenseRepository.analyticsQueries.integration.test.js` (11), `analyticsCache.test.js` (5, real Express app),
+  `anomalyDetectionService.queueing.test.js` (2). Against the old sources 4 of the 7 cache and queueing tests fail (the other
+  3 pass there because they describe unchanged behaviour). The existing prediction, anomaly, merchant and analytics suites
+  (44 suites, 654 tests) pass unchanged; the CI-equivalent backend unit run passes (201 suites, 3,180 tests).
+
+### PR 5 — `feature/db-pragmas-and-sync-log` (R9, R10, R6, part of R13)
+
+- **R10.** `applyConnectionPragmas()` in `db.js` sets `foreign_keys`, `busy_timeout = 5000` and WAL, awaited, for both open paths
+  (`initializeDatabase`, `openProductionDatabase`). The fire-and-forget WAL statement in `server.js` is gone. A filesystem that
+  cannot do WAL logs a warning and keeps the default mode, as before. `synchronous` unchanged (see R10).
+- **R9.** `sseService.broadcast` logs at debug level instead of inserting a row; `purge_sync_broadcast_logs_v1` deletes the
+  existing rows. The property test's invariant is inverted.
+- **R6.** `middleware/restoreUpload.js` (`createRestoreUpload`) gives the restore upload `fileSize` (2 GB), `files: 1` and
+  `fields: 5` limits and answers 413; the controller refuses an archive whose entries sum to more than 8 GB before extracting
+  anything. Limits live in `config/requestLimits.js`.
+- **R13 (part).** `backupService.saveConfig` writes a temp file and renames it.
+- **Tests.** `db.connectionPragmas.integration.test.js`, `migrations.syncBroadcastPurge.integration.test.js`,
+  `backupController.restoreLimits.integration.test.js` (limits mocked tiny), `backupService.configWrite.integration.test.js`.
+- **Test-isolation fix (found while doing this, and by CI).** With WAL on from `initializeDatabase`, a connection leaked by one
+  backup test file locked the database for the next file (the files of one run share a process), which broke the restore tests
+  with `SQLITE_BUSY`. `jest.setup.js` now calls `closeDatabase()` after every file that sets `SKIP_TEST_DB`. CI then failed two
+  tests that passed on Windows, because Linux is stricter about replacing a WAL database under an open connection:
+  `backupService.pbt.test.js` (Property 15) imitated a restore by copying the file over `DB_PATH` without closing the live
+  connection (the bug PR 1 fixed in the real restore), so it now calls `closeDatabase()` first; and the new legacy-restore
+  test was flaky because work left dangling by earlier files can reopen a connection to the shared test database. The new
+  real-database tests (`legacyRestore`, `connectionPragmas`) therefore run in their own `CONFIG_DIR` (set, then
+  `jest.resetModules()`, because `jest.setup.js` has already loaded `config/paths`). Production has a single connection since
+  PR 1, so none of this affects the app.
+- **Checking on Linux locally.** CI runs Ubuntu, so Windows-only passes are not enough for file and locking behaviour. A
+  `node:22-trixie` container (the prebuilt `sqlite3` needs glibc 2.38 or newer; `node:22` is Debian 12 and fails to load it)
+  with a copy of the repo and `npm ci` runs `npm run test:backup:ci` in about 2 minutes. On it the backup suites pass three
+  times in a row except `backupService.activityLog.integration`, which only passes when an earlier suite has created the real
+  database file (a pre-existing order dependency; CI's order satisfies it).
+- **Validation.** CI-equivalent backend unit run (199 suites, 3,156 tests), `test:backup:ci` (8 suites, 64 tests) pass.
+  `test:pbt:ci`: 134 of 135 suites pass; `activityLogService.cleanup.pbt` fails on this machine with 30 s timeouts **identically
+  on a clean `main` worktree** (3 tests, about 130 s), so it is a pre-existing local slowness, and CI runs it fine.
+- **Naming note.** New tests that touch the real database or config use `*.integration.test.js` so CI's
+  `backup.*(integration|pbt)` pattern runs them serially in the PBT shard 1, not in the parallel unit shards.
+
+### Unplanned: `tar` advisory blocking the image build (`fix/tar-8-advisory`)
+
+- **Symptom.** After #584 merged, the CI run on every push to `main` failed at "Run Trivy vulnerability scan" in the "Build and
+  Push to GHCR" job, so **no image was published for #584 to #588**. Trivy reported one HIGH finding: `tar` 7.5.24,
+  CVE-2026-140252 ("UnpackSync never completes sync-stream extraction after any failing entry"), fixed in 8.0.0. It was a
+  newly published advisory, not caused by any of these PRs (`npm audit` in the PR checks did not list it yet).
+- **Reachability.** The app only uses the async `tar.create`, `tar.extract` and `tar.list`, not `UnpackSync`, so it was not
+  exploitable here; the gate fails on any HIGH regardless.
+- **Fix.** `tar` is now `^8.0.5` and `overrides` forces it for `sqlite3` and `node-gyp`, which carry their own copy (bumping only the
+  direct dependency would have left a nested 7.5.24 for Trivy to flag). `npm audit` reports 0 vulnerabilities.
+- **Verified.** The archive and backup suites pass (24 + 66 tests); an image built from this branch runs, and a backup, a
+  download and a restore by upload work with `tar` 8.0.5; Trivy 0.57.1 (the version CI uses) on an uncached build reports 0
+  findings for both the OS and Node packages. (A cached local build showed 4 stale OpenSSL findings; an uncached build
+  upgrades them, as CI's does.)
+- **Not verified.** Linux CI for the backup suites on `tar` 8 (they pass on Windows); CI on this PR covers it.
+
 ### PR 7 — `feature/ci-hardening` (R19, R20, R22)
 
 - **CI.** Lint cap 514 (was 587). The security audit blocks on production dependencies only and lists dev-dependency
   advisories in the job summary.
-- **New workflows.** `codeql.yml` and `dependency-review.yml` (see R20). Their first run is on this PR, so check that both
-  pass; the dependency review needs the repository's dependency graph, which should be on for a public repository.
+- **New workflows.** `codeql.yml` and `dependency-review.yml` (see R20). CodeQL ran on this PR and passed; the dependency
+  review only runs when a `package.json` or lockfile changes, so its first real run is the next dependency PR (it needs the
+  repository's dependency graph, which should be on for a public repository).
 - **Dockerfile.** `npm rebuild esbuild` removed; base image pinned by digest; Dependabot `docker` ecosystem added.
 - **Compose.** `docker-compose.ghcr.yml` hardened (read-only root, `/tmp` tmpfs, no capabilities, no-new-privileges, obsolete
   `version` key removed). Verified with a real hardened `docker run` (see R22).
 - **`server.js`.** The startup log line is built from `RATE_LIMITS`, which the limiters also use.
 - **Validation.** `actionlint` (v1.7 container) clean on every workflow; the CI-enforcement script tests (8 suites, 89 tests)
-  pass; ESLint is at the cap (514, exit 0); a local `docker build` succeeds. Not run: the workflows themselves (they run on
-  this PR).
+  pass; ESLint is at the cap (514, exit 0); a local `docker build` succeeds; CI on the PR passed.
+- **Found by CI (see R20):** the repository's allowed-actions list names `dorny/paths-filter` by tag, so a SHA-pinned reference
+  stopped the whole CI workflow from starting; it was reverted to `@v4`.
 
 ## Cross-check log
 

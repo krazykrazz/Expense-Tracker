@@ -378,7 +378,7 @@ Each test job records its start time and finishes with a `Check runtime budget` 
 | Job | What it does |
 |-----|--------------|
 | `Deep PBT Shard 1/3 … 3/3` | The property-based tests at `FAST_CHECK_NUM_RUNS=200` (pull requests use 15), split like the CI shards; shard 1 also runs the serial backup suites |
-| `Coverage Floors` | One serial `jest --runInBand --coverage` run with `backend/jest.coverage.config.js`, which adds the per-path floors from `backend/coverage-floors.json` (`middleware/`, `services/authService.js`, `services/backupService.js`, `database/`) to the `package.json` config. There is no global threshold. |
+| `Coverage Floors` | One serial `jest --runInBand --coverage` run of the unit and backup suites (the other property-based suites are the Deep PBT jobs' business) with `backend/jest.coverage.config.js`, which adds the per-path floors from `backend/coverage-floors.json` (`middleware/`, `services/authService.js`, `services/backupService.js`, `database/`) to the `package.json` config. There is no global threshold. |
 
 - The floors sit a few points under the measured values (statements/lines/functions/branches), so they catch a path losing its tests, not ordinary drift. Raise a floor when coverage of that path rises; lower one only with a reason in the PR.
 - The floors are in a config file, not in `package.json`, because `npm run test:coverage` skips the serial backup suites and `backupService` would always miss its floor there. Jest also ignores path-keyed thresholds passed on the command line, so they must come from a config.

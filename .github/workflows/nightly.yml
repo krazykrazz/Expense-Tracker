@@ -97,12 +97,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # One serial run, so the backup suites (which need a database of their own) count towards backupService.
-      # jest.coverage.config.js adds the floors from coverage-floors.json to the package.json config.
-      - name: Run all backend tests with coverage
+      # One serial run, so the backup suites (which need a database of their own) count towards backupService. The other
+      # property-based suites are left out (the Deep PBT jobs run them), which roughly halves the run. The negative lookahead
+      # ignores a "pbt" test unless its path also contains "backup". jest.coverage.config.js adds the floors from
+      # coverage-floors.json to the package.json config.
+      - name: Run unit and backup tests with coverage
         run: |
           npx cross-env NODE_ENV=test CI=true FAST_CHECK_NUM_RUNS=15 jest \
             --config jest.coverage.config.js --runInBand \
+            --testPathIgnorePatterns="^(?!.*backup).*pbt" \
             --coverage --coverageReporters=text-summary --coverageReporters=json-summary
 
       - name: Upload coverage summary

@@ -199,6 +199,10 @@ connect time. The 15-minute JWT ends up in proxy and access logs.
   `database` unless authenticated. **Deferred from PR 4:** `/api/health` is public in the middleware, so telling a caller with a
   valid token apart needs an optional token check in the route, and the deployment scripts and System modal read this body. Do
   it separately with a check of who consumes which fields.
+  **Done (PR 11).** Consumers checked: Docker, compose and the CI/deploy `health-check.sh` read only the HTTP status; the System
+  modal (signed in) reads `sseConnections`. The public branch of `authMiddleware` now verifies an optional Bearer token
+  (an invalid one is anonymous, not a 401), and the route returns the full body only with a valid token or in open mode;
+  anonymous callers get `{ status, database }` and, on a 503, no `error` text.
 
 **R25 (L–M, verified; new) — 500 responses leak internal error text.**
 The centralized `errorHandler` (`middleware/errorHandler.js`) masks 5xx messages unless `expose` is set, but 49 call sites
@@ -415,7 +419,7 @@ Dependencies:
 - [x] R4 Skip SSE broadcast for `auth` events (PR 4)
 - [ ] R5 SSE ticket endpoint; `useDataSync` uses it
 - [x] R6 Restore upload `limits` (413) and a pre-extraction cap on the unpacked size (PR 5)
-- [~] R7 Done in PR 4: cookie `Secure` behind HTTPS, JWT `algorithms` pinned. Still open: trimmed unauthenticated health output
+- [x] R7 Cookie `Secure` behind HTTPS and JWT `algorithms` pinned (PR 4); trimmed anonymous health output (PR 11)
 - [ ] R25 Route 500s through `errorHandler` (ratchet, per controller)
 
 **Phase 2 — Backend**
@@ -632,7 +636,14 @@ Dependencies:
 - **Found by CI (see R20):** the repository's allowed-actions list names `dorny/paths-filter` by tag, so a SHA-pinned reference
   stopped the whole CI workflow from starting; it was reverted to `@v4`.
 
-## Cross-check log
+### PR 11 — `feature/health-output` (R7, remainder)
+
+- `authMiddleware` verifies an optional Bearer token on public endpoints (sets `req.user`; failures are ignored).
+- `GET /api/health` returns `{ status, database }` to anonymous callers when a password is set; version, uptime, image details,
+  `sseConnections` and the failure reason need a valid token (open mode: everyone).
+- **Tests.** Two new smoke tests through the real `server.js` (anonymous body is exactly `status` + `database`; a signed-in
+  caller gets the details; a bad token is anonymous). Both fail against the old code.
+- **Docs.** `API_DOCUMENTATION.md` (endpoint table and the health section).
 
 Second pass, 2026-12-01: every finding was re-read in source.
 

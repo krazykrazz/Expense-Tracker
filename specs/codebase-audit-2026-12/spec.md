@@ -582,6 +582,22 @@ Dependencies:
 - **Naming note.** New tests that touch the real database or config use `*.integration.test.js` so CI's
   `backup.*(integration|pbt)` pattern runs them serially in the PBT shard 1, not in the parallel unit shards.
 
+### Unplanned: `tar` advisory blocking the image build (`fix/tar-8-advisory`)
+
+- **Symptom.** After #584 merged, the CI run on every push to `main` failed at "Run Trivy vulnerability scan" in the "Build and
+  Push to GHCR" job, so **no image was published for #584 to #588**. Trivy reported one HIGH finding: `tar` 7.5.24,
+  CVE-2026-140252 ("UnpackSync never completes sync-stream extraction after any failing entry"), fixed in 8.0.0. It was a
+  newly published advisory, not caused by any of these PRs (`npm audit` in the PR checks did not list it yet).
+- **Reachability.** The app only uses the async `tar.create`, `tar.extract` and `tar.list`, not `UnpackSync`, so it was not
+  exploitable here; the gate fails on any HIGH regardless.
+- **Fix.** `tar` is now `^8.0.5` and `overrides` forces it for `sqlite3` and `node-gyp`, which carry their own copy (bumping only the
+  direct dependency would have left a nested 7.5.24 for Trivy to flag). `npm audit` reports 0 vulnerabilities.
+- **Verified.** The archive and backup suites pass (24 + 66 tests); an image built from this branch runs, and a backup, a
+  download and a restore by upload work with `tar` 8.0.5; Trivy 0.57.1 (the version CI uses) on an uncached build reports 0
+  findings for both the OS and Node packages. (A cached local build showed 4 stale OpenSSL findings; an uncached build
+  upgrades them, as CI's does.)
+- **Not verified.** Linux CI for the backup suites on `tar` 8 (they pass on Windows); CI on this PR covers it.
+
 ## Cross-check log
 
 Second pass, 2026-12-01: every finding was re-read in source.

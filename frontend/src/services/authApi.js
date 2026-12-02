@@ -100,7 +100,7 @@ export const logout = async () => {
  * Set or change password
  * PUT /api/auth/password
  * @param {string|null} currentPassword - Required when Password_Gate is active
- * @param {string} newPassword - Min 4 characters
+ * @param {string} newPassword - Min 8 characters
  * @returns {Promise<{message: string}>}
  */
 export const setPassword = async (currentPassword, newPassword) => {

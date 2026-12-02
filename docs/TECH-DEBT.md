@@ -420,10 +420,8 @@ Use this template when spinning up any item below:
 ### Low
 - **List virtualization** (`react-window`) for long expense lists.
 - **Error boundaries** around heavy modals (FinancialOverview, AnalyticsHub, ExpenseForm).
-- **SSE token in URL (architectural follow-up).** The EventSource API can't send headers,
-  so the JWT is passed as `?token=`. Log redaction was added as defense-in-depth; the
-  proper fix is a short-lived single-use SSE "ticket" issued via an authenticated POST,
-  then used to open the stream.
+- ~~**SSE token in URL.**~~ Done (2026-12): the stream takes a single-use 30-second ticket
+  (`POST /api/sync/ticket`) instead of the access token; see `docs/features/REAL_TIME_SYNC.md`.
 
   Suggested execution:
   - Keep these as separate follow-up tracks; do not combine them with current high-priority refactors.

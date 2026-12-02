@@ -113,7 +113,7 @@ describe('ExpenseController - getSuggestedCategory', () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
-        error: 'Database connection failed'
+        error: 'Internal server error'
       });
     });
   });

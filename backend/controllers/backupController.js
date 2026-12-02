@@ -1,5 +1,4 @@
 const backupService = require('../services/backupService');
-const activityLogService = require('../services/activityLogService');
 const logger = require('../config/logger');
 const fs = require('fs');
 const path = require('path');
@@ -297,33 +296,16 @@ async function restoreBackup(req, res) {
         return res.status(400).json({ error: 'Invalid backup file. Must be a SQLite database.' });
       }
 
-      // Create a backup of current database before restoring
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').split('.')[0];
-      const preRestoreBackup = path.join(path.dirname(DB_PATH), `pre-restore-backup-${timestamp}.db`);
-      fs.copyFileSync(DB_PATH, preRestoreBackup);
+      // Snapshot, close, replace and re-initialize the database (with rollback) in the service
+      const { preRestoreBackup } = await backupService.restoreLegacyDatabase(uploadedFile, originalName);
 
-      // Replace current database with uploaded backup
-      fs.copyFileSync(uploadedFile, DB_PATH);
-      
       // Clean up uploaded file
       fs.unlinkSync(uploadedFile);
-
-      // Re-initialize database to ensure schema is up to date
-      const { initializeDatabase } = require('../database/db');
-      await initializeDatabase();
-
-      await activityLogService.logEvent(
-        'backup_restored',
-        'system',
-        null,
-        `Restored legacy database backup: ${originalName}`,
-        { filename: originalName, legacyDatabase: true, preRestoreBackup: path.basename(preRestoreBackup) }
-      );
 
       res.status(200).json({ 
         success: true,
         message: 'Database restored successfully. Schema updated to current version.',
-        preRestoreBackup: path.basename(preRestoreBackup),
+        preRestoreBackup,
         note: 'Note: This was a database-only restore. Invoice files were not included.'
       });
     }

@@ -1,0 +1,478 @@
+# Codebase Audit 2026-12
+
+> **Spec format:** Single-document spec (requirements + design + tasks combined).
+> **Source:** Full-codebase review on 2026-12-01 (backend 1.36.0) using the `expense-tracker-audit` skill, then a
+> second pass the same day that re-read every cited file. That pass corrected 5 findings, rejected 2 and added 5
+> (see [Cross-check log](#cross-check-log)).
+> **Status:** In progress. PR 1 (`feature/restore-safety`: R23, R24) implemented; see [Implementation log](#implementation-log).
+> **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
+> **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
+> mega-component items still apply and are referenced, not repeated.
+
+## Introduction
+
+The codebase is healthy: 0 `npm audit` findings (production deps, both packages), 0 lint errors, lazy-loaded modals,
+memoized contexts, per-task request sharing for Plaid status, strict filename whitelists on restore, PDF signature checks
+on every upload, and a large test suite (about 606 test files).
+
+The debt is concentrated in four places:
+
+1. **Restore and migration safety.** The legacy `.db` restore overwrites the live database without closing it, every
+   restore leaks a connection, and one migration can leave the server unable to boot.
+2. **Auth hardening.** The health check is broken under the password gate, there is no brute-force throttling, and
+   tokens are never revoked. These are latent today (production runs in Open mode) but bite the moment a password is set.
+3. **Full-table analytics reads and write amplification** in the backend.
+4. **Permissive CI gates:** a loose lint cap, tag-pinned actions, no code scanning and no coverage floor.
+
+### Scope
+
+- **In scope:** `backend/`, `frontend/src/`, `Dockerfile`, compose files, `.github/workflows/`.
+- **Out of scope:** TypeScript migration, a new database engine, multi-user support, feature work.
+  A `better-sqlite3` migration is recorded as a future option only (R14).
+
+### Threat model (for judging severity)
+
+Single household, self-hosted on a LAN. Production runs in **Open mode** (no password): `docker inspect` on
+2026-12-01 showed `healthy`, which R1 proves is only possible with the gate off. In Open mode every endpoint is
+reachable by any device on the network; `crossSiteGuard` blocks browser cross-site writes. Auth findings (R1–R5)
+matter for users who enable a password and for any install exposed beyond the LAN.
+
+### Delivery Guardrails
+
+- One requirement per PR unless paired below. Branch `feature/<name>`; keep it current by merging `main`.
+- Preserve public API behaviour unless a requirement says otherwise.
+- Narrowest validation per slice; `.\scripts\run-test-summary.ps1` before closing a phase.
+- Backup and restore work: run `npm run test:backup:ci` (the suites need `SKIP_TEST_DB`), and do a staging restore.
+- New debt found mid-task goes into this spec, not into the PR.
+- No version bumps outside the Release workflow.
+
+---
+
+## Findings and Requirements
+
+Severity: **H** high, **M** medium, **L** low.
+
+### Phase 0 — Data safety (do first)
+
+**R23 (H, verified) — Legacy `.db` restore overwrites the live database without closing it.**
+`backupController.restoreBackup`, legacy branch (`controllers/backupController.js` ~301–313):
+1. It copies the live `DB_PATH` with `fs.copyFileSync` as the "pre-restore backup". Under WAL that copy misses every
+   commit still in `expenses.db-wal`, so the safety copy can be incomplete.
+2. It then copies the upload over `DB_PATH` while the singleton connection is still open. It never calls
+   `closeDatabase()`, never checkpoints, and never removes `-wal`/`-shm`.
+
+`db.js` `closeDatabase()` documents the consequence: "stale WAL data can replay on the next connection and undo the restore."
+The `.tar.gz` path in `backupService.restoreBackup` does this correctly (`closeDatabase()` at ~610 and WAL/SHM removal
+at ~617), so the legacy branch is the outlier.
+- Fix: route the legacy `.db` restore through the same service steps as the archive path: snapshot with `VACUUM INTO`
+  (or `closeDatabase()` first, then copy), `closeDatabase()`, remove `-wal`/`-shm`, copy, reopen via `getDatabase()`, and
+  roll back on failure. Better still, move the whole branch into `backupService` so the controller only parses the upload.
+- Acceptance: an integration test writes a row (left in the WAL), restores a legacy `.db`, and asserts that the restored
+  content is what is served and that the pre-restore snapshot contains the row.
+
+**R24 (M, verified) — Database connections leak outside the singleton.**
+`db.js` `initializeDatabase()` (~50–125) opens its **own** `new sqlite3.Database` and resolves it. It does not set
+`dbInstance`.
+- `server.js` keeps that handle forever (it only uses it for `PRAGMA journal_mode = WAL`).
+- `gracefulShutdown` → `closeDatabase()` closes only the singleton.
+- `backupController` (~275 and ~313) and `backupService` (~1070) call `initializeDatabase()` after each restore and
+  discard the handle.
+
+Result: 2 handles at runtime, plus one more per restore (the earlier spec's R26 counted FDs on `expenses.db*` for this reason).
+- Fix: `initializeDatabase()` runs schema and migrations on a connection it closes (or adopts as `dbInstance`).
+  Restore paths call a `reinitializeDatabase()` that does `closeDatabase()` → schema/migrations → singleton.
+- Acceptance: FD count on `expenses.db*` is unchanged after 3 consecutive restores (test or staging check).
+
+**R12 (H, verified; upgraded from M) — Migration rebuild can leave the server unable to boot.**
+`dismissed_anomalies_nullable_expense_id_v1` (`database/migrations.js` ~107–150) runs CREATE `_new` → INSERT → `DROP` →
+`RENAME` with no transaction. `runMigrations` (~565–585) runs `apply` and `markMigrationApplied` separately, not atomically.
+
+If the process stops between `DROP` and `RENAME`, the next boot re-runs the migration:
+1. `CREATE TABLE IF NOT EXISTS _new` is a no-op.
+2. `PRAGMA table_info(dismissed_anomalies)` returns no columns.
+3. `SELECT … FROM dismissed_anomalies` throws.
+4. `applyPendingMigrations` closes the DB and rethrows, and `server.js` calls `process.exit(1)`. This repeats on every
+   restart: a boot loop.
+
+The two later rebuilds (~465 and ~525) already use `BEGIN`/`COMMIT`/`ROLLBACK` with `foreign_keys = OFF` outside the transaction.
+- Fix:
+  - Make `runMigrations` wrap each `apply` and its `markMigrationApplied` in one transaction. Migrations that must toggle
+    `foreign_keys` declare `{ manageTransaction: true }` and do it themselves, as the later ones do.
+  - Make this migration recoverable: if `dismissed_anomalies` is missing and `_new` exists, finish the `RENAME`.
+  - Do not change its name (it is already recorded as applied in production).
+- Acceptance: a test simulates the half-applied state (only `_new` present) and `runMigrations` completes; a test proves a
+  throwing migration is not marked applied and leaves no partial table.
+
+### Phase 1 — Security
+
+**R1 (H, verified; latent in production) — `/api/health` returns 401 when a password is set.**
+`server.js` mounts `app.use('/api', authMiddleware)` before `healthRoutes`. Inside that mount `req.path` is `/health`, but
+`PUBLIC_ENDPOINTS` in `middleware/authMiddleware.js` (~14–19) lists `/api/health`, `/api/auth/status`, and so on. A probe
+mounting the real middleware the same way returned 401 for `/api/health`.
+
+Impact:
+- The Docker `HEALTHCHECK` (unauthenticated `wget`) marks gated installs unhealthy, so any autoheal or orchestrator
+  restarts them.
+- The UI's System modal is unaffected (`SystemModal.jsx:112` uses `authAwareFetch`).
+- The auth entries in the list are dead code; they only work because `/api/auth` is mounted before the middleware.
+
+Why tests and CI miss it:
+- `authMiddleware.integration.test.js` (~25–35) registers the public routes *before* the middleware.
+- The CI deployment health check (`ci.yml` ~1037–1053) starts a fresh container, which is in Open mode.
+- Fix: compare against `req.baseUrl + req.path` (or `req.originalUrl` without the query), or mount the health route above
+  the middleware. Remove the dead `/api/auth/*` entries or keep them behind the same fix.
+- Acceptance: tests against the real `app` from `server.js`. With the gate on, `GET /api/health` returns 200,
+  `GET /api/expenses` returns 401 and `GET /api/version` returns 401.
+
+**R2 (H, verified) — No brute-force protection on auth routes.**
+`POST /login`, `PUT /password` and `DELETE /password` (`routes/authRoutes.js`) rely on the 1000 req/min `generalLimiter`.
+- `services/authService.js` sets `MIN_PASSWORD_LENGTH = 4` (~20) and `BCRYPT_COST_FACTOR = 10` (~19).
+- The frontend duplicates the rule: `components/system/SecuritySettings.jsx:18` checks `password.length < 4`.
+- In Open mode, `PUT /api/auth/password` needs no current password, so any LAN client can set one and lock the owner out.
+  That is inherent to Open mode; document it rather than fix it.
+
+Fixes:
+- Add an `authLimiter` (about 10 attempts per 15 min per IP, with `skipSuccessfulRequests`) on those three routes.
+- Require a minimum length of 8 for **new** passwords in both the backend and `SecuritySettings.jsx`; existing passwords
+  keep working.
+- Raise the bcrypt cost to 12.
+
+Acceptance:
+- The 11th failed attempt inside the window returns 429.
+- `/auth/status` and `/auth/refresh` are not limited.
+- A 4-character existing password still logs in.
+
+**R3 (H, verified) — Tokens are never revoked.**
+- `setPassword` and `removePassword` (`authService.js` ~147–250) don't rotate `jwt_secret`.
+- `logout` (`controllers/authController.js` ~85–105) only clears the cookie.
+- `refreshAccessToken` (~335–372) issues a new 7-day refresh token on every call (sliding forever). It has no `jti`, so
+  every earlier refresh token stays valid until it expires, and replay works.
+- Refresh doesn't re-check that the user exists or that the gate is still on.
+
+Fixes:
+- Add a `token_version` in the `settings` table (no migration needed). Bump it on password set/remove and logout,
+  embed it in both tokens, and check it in `verifyToken` and `refreshAccessToken`.
+- Refresh also requires the gate to be active.
+- Optional: an absolute session cap (`auth_time` claim, 30 days).
+
+Acceptance: a token issued before a password change or a logout returns 401 afterwards.
+
+**R4 (L, verified; downgraded from M) — Failed-login side effects.**
+Correction: `activityLogService.logEvent` catches all its own errors (`services/activityLogService.js` ~31–80), so there is no
+unhandled rejection. What remains: each failed login inserts `auth_login_failed`. It also triggers an SSE broadcast, and
+with any tab open, a second `sync_broadcast` row (see R9). So a brute-force attempt causes two writes per try and pushes
+refreshes to every tab.
+- Fix: R2's limiter bounds this. Additionally skip the SSE broadcast for `auth_*` events that change no data (`auth_login_failed`, `auth_login`, `auth_logout`).
+
+**R5 (M, verified) — SSE token in the query string.**
+`useDataSync.js:216–224` appends `?token=<access JWT>`; `sseAuthMiddleware` reads `req.query.token` and validates only at
+connect time. The 15-minute JWT ends up in proxy and access logs.
+- Fix: add `POST /api/sync/ticket` (authenticated). It returns a random single-use ticket valid for 30 s, kept in memory,
+  and `/api/sync` accepts only that. Update `useDataSync` to fetch a ticket before each (re)connect.
+- Docs: `docs/API_DOCUMENTATION.md` endpoint row; `docs/features/REAL_TIME_SYNC.md`.
+
+**R6 (L, verified) — Restore upload limits.**
+- `routes/backupRoutes.js:11` uses `multer({ dest })` with no `limits` (file size, files, fields).
+- Archive extraction (`utils/archiveUtils.js` ~155) has no cap on decompressed size or entry count (gzip bomb). Path
+  safety is fine: node-tar 7 strips `..` and absolute paths by default, and extraction goes to a temp directory.
+- The endpoints are rate-limited to 5/hour.
+- Fix: `limits: { fileSize: 2 GB (configurable), files: 1, fields: 5 }`. Abort extraction once the total `entry.size`
+  exceeds a cap, using the existing `onentry` counter.
+- Correction: the earlier draft's R6(b) ("PDF uploads may not check the signature") is **rejected**. Both
+  `invoiceService.js:61` and `creditCardStatementService.js:104` call `fileValidation.validateFileBuffer` before writing.
+  Invoice uploads use memory storage capped at 10 MB, 1 file, 10 fields (`uploadMiddleware.js` ~18, ~178–183).
+
+**R7 (L, verified) — Small auth and disclosure items.**
+- Refresh cookie (`authController.js` ~16–20) has no `secure`; set it when `req.secure` (with `trust proxy` already 1).
+- Pin `algorithms: ['HS256']` in both `jwt.verify` calls.
+- Unauthenticated `/api/health` (after R1) exposes image tag, commit, uptime and SSE count; return only `status` and
+  `database` unless authenticated.
+
+**R25 (L–M, verified; new) — 500 responses leak internal error text.**
+The centralized `errorHandler` (`middleware/errorHandler.js`) masks 5xx messages unless `expose` is set, but 49 call sites
+in 10 controller/route files bypass it with `res.status(500).json({ error: error.message })`. Examples:
+`expenseController.js:165`, `backupController.js` (~222 and ~337). SQLite and filesystem messages, including paths,
+reach the client.
+- Fix: replace those sites with `next(error)` (or `asyncHandler`), one controller per PR, as part of the
+  `codebase-quality-remediation` `asyncHandler` adoption. Add a lint rule (`no-restricted-syntax` on
+  `status(500).json({ error: error.message })`) at `warn` with a ratchet.
+
+### Phase 2 — Backend performance and correctness
+
+**R8 (M, verified) — Full-table loads remain.**
+
+Three paths load every expense:
+- `anomalyDetectionService.calculateCategoryBaseline` (~129–137, direct calls) and `_cycleCategoryBaseline` (~150,
+  once per run).
+- `predictionService.compareToHistorical` (~308): loads all expenses to total one calendar month across years. It
+  parses dates as UTC (`new Date(expense.date)`, `getUTCMonth`) and sums floats.
+- `GET /api/expenses` with no query params: `expenseController.getExpenses` (~103–162) applies `limit` only when it is
+  given, so the call returns every row plus the medical/people joins.
+
+There is also a concurrency defect (new):
+- The service is a singleton (`module.exports = new AnomalyDetectionService()`, ~3294), and the per-run caches live on
+  `this` (~273–279, reset in `finally` ~571).
+- When two runs overlap, the first `finally` nulls the cache mid-run for the second. The second then falls back to one
+  full-table load per category, which is the pre-fix 6–10 s behaviour.
+- `analyticsCache.cacheMiddleware` stores only completed responses, so concurrent cache misses both run detection.
+
+Fixes:
+- `compareToHistorical`: one `SELECT substr(date,1,4) AS y, ROUND(SUM(amount),2) … WHERE substr(date,6,2) = ? GROUP BY y`.
+- Anomaly baselines: compute per-category monthly aggregates in SQL. Move the run state into a per-call context object
+  instead of `this`.
+- `analyticsCache`: share an in-flight promise per key.
+- `GET /api/expenses`: apply a default `limit` when no date or limit filter is given, or require one. Check frontend
+  callers first (`grep API_ENDPOINTS.EXPENSES`).
+
+Acceptance:
+- No `expenseRepository.findAll()` without filters in `services/` (enforced by a test that greps for it).
+- Cold `/api/analytics/anomalies` timing recorded before and after.
+- Two concurrent anomaly requests trigger one detection run.
+
+**R9 (M, verified) — `sync_broadcast` write amplification.**
+`sseService.broadcast` (`services/sseService.js` ~66–81) inserts an `activity_logs` row for every broadcast while any client
+is connected, roughly doubling activity-log writes. Two places depend on it: `docs/features/REAL_TIME_SYNC.md:148`
+documents it, and `sseService.broadcast.pbt.test.js` asserts it ("sync_broadcast log entry written iff at least one client
+is connected"). No frontend code reads it.
+- Fix: replace the row with `logger.debug`. Update the PBT invariant and `REAL_TIME_SYNC.md` in the same PR. Optionally delete old `sync_broadcast` rows once in a migration.
+
+**R10 (M, verified) — Connection pragmas.**
+- `initializeDatabase` (`db.js` ~72–85) and `openProductionDatabase` (~172–192) set only `foreign_keys = ON`.
+- WAL is set by a fire-and-forget `db.run` in `server.js` on the non-singleton handle (see R24). WAL persists in the
+  file, so it works, but only by accident.
+- No `busy_timeout`: concurrent writes from schedulers and requests can get `SQLITE_BUSY` immediately.
+- No `synchronous = NORMAL` (the safe and faster setting under WAL).
+- Fix: one awaited `applyConnectionPragmas(db)` (`foreign_keys = ON`, `busy_timeout = 5000`, `synchronous = NORMAL`,
+  and `journal_mode = WAL` for the production DB only), called by `openProductionDatabase`. Pair with R24.
+
+**R11 (L, verified; downgraded from M) — Query shape.**
+- Correction: `getMerchantTrend` interpolates `months` into SQL (`expenseRepository.js` ~952, ~969), but
+  `merchantAnalyticsController.js:93` already validates an integer from 1 to 60. Binding it is defence in depth only.
+- The month-only branch `strftime("%m", e.date) = ?` (`expenseRepository.js` ~84–86, ~148–150) is reachable via
+  `GET /api/expenses?month=N` without `year`. It is a full scan, which is acceptable for a rare cross-year query.
+- Fix: bind `months` (as `date('now', ?)` with `'-N months'`); leave the month-only scan as is and document it.
+
+**R13 (L, verified) — Sync filesystem calls in `backupService`.**
+`backupService.js` has 74 `*Sync(` calls. The whole restore (snapshot, copy of the invoice and statement trees, rollback,
+~560–815) and `getConfig`/`saveConfig` (~34–71) block the event loop, so SSE keepalives and other requests stall while a
+large restore runs.
+- Fix: `fs.promises` (`cp`, `rm`, `copyFile`) in the restore and backup paths. Write config atomically (temp file + `rename`).
+
+**R14 (Future) — Repository layer.** Add a small `run/get/all` helper to remove the repeated callback-to-Promise wrappers. A
+`better-sqlite3` migration is an option for later; do not start it in this spec.
+
+### Phase 3 — Frontend
+
+**R15 (M, measured) — Bundle.**
+- Production `vite build` on 2026-12-01: main chunk `index-*.js` is 526 kB (149 kB gzip), global CSS 281 kB (40 kB gzip),
+  `FinancialOverviewModal` 184 kB and `BankImportModal` 72 kB. Vite warns at 500 kB.
+- `vite.config.js` has no `build` section.
+- Modals are already lazy-loaded (`App.jsx` ~19–27).
+- Fix:
+  - Add `build.rolldownOptions.output.codeSplitting` groups for `react`/`react-dom` and `react-plaid-link`.
+  - Find what keeps the main chunk large: run `npx vite-bundle-visualizer` once and record the result here.
+  - Find dead CSS: `TaxDeductible.css` is 2,157 lines, and `ExpenseList.css`, `FinancialOverviewModal.css` and
+    `BackupSettings.css` are each over 1,500.
+- Acceptance: main chunk under 400 kB. A CI step in `frontend-build` fails when it exceeds a `bundle` budget added to `test-budget.json`.
+
+**R17 (L, verified) — Float total in `ExpenseList.jsx:631–632`.**
+`filteredExpenses.reduce((sum, e) => sum + parseFloat(e.amount), 0)` accumulates float error. Fix: sum integer cents
+(`Math.round(amount * 100)`) and divide once.
+
+**R18 (Ongoing) — Mega-components.** Handled opportunistically: extract hooks when a file is touched.
+- Frontend: `BackupSettings.jsx` (1.7k lines), `LoanDetailView` (1.6k), `ExpenseForm` (1.55k), `TaxDeductible` (1.5k,
+  more than 8 `useState`), `ExpenseList` (1.3k), `SystemModal` (1.3k).
+- Backend: split `anomalyDetectionService.js` (about 3.3k lines) by rule, and move logic from `billingCycleController.js`
+  (about 1k lines) into a service.
+
+### Phase 4 — CI/CD, Docker, tests
+
+**R19 (M, verified) — Lint ratchet.**
+`npm run lint` reports 0 errors and 514 warnings (26 s); `ci.yml` lint job runs with `--max-warnings=587`.
+- Fix:
+  - Set the cap to the current count and lower it in every PR that fixes warnings.
+  - Promote rule groups to `error` per `codebase-quality-remediation`.
+  - Add `npm run format:check` to the lint job: Prettier is configured in the root `package.json`, but nothing in
+    `.github/workflows` runs it.
+
+**R20 (M, verified) — Scanning and supply chain.**
+The only workflows are `ci.yml`, `release.yml`, `version-check.yml` and `ghcr-cleanup.yml`.
+- Add CodeQL (JavaScript), `actions/dependency-review-action` on PRs, and Hadolint on the Dockerfile.
+- Pin third-party actions by commit SHA. Dependabot's `github-actions` ecosystem already updates them. Add the `docker`
+  ecosystem for base images (see R22).
+- `security-audit` (`ci.yml` ~558–634): run `npm audit --omit=dev --audit-level=high` as the blocking check, and report
+  dev-dependency advisories without blocking.
+- Optional: Trivy `fs` mode on PRs; today Trivy scans only the image built on `main` (`ci.yml` ~743).
+
+**R21 (M) — Test strategy.**
+- Add a real-app smoke suite (`supertest` against `server.js`, which already exports `app` without starting runtime in
+  `NODE_ENV=test`). Cover:
+  - the auth gate (R1);
+  - body limits per `config/requestLimits.js`;
+  - `crossSiteGuard`;
+  - `/api/health`;
+  - the legacy restore (R23).
+- Add coverage floors for `middleware/`, `services/authService.js`, `services/backupService.js` and `database/`. Do not add a global threshold.
+- Run property-based tests with `FAST_CHECK_NUM_RUNS` of 200 or more in a nightly scheduled workflow; CI keeps 15.
+- Local housekeeping: delete untracked result files (`test-*.txt`, `*-results*.txt`, `vitest-output.txt`, `coverage/`)
+  in the repo root, `backend/` and `frontend/`.
+
+**R22 (L, verified) — Dockerfile and compose.**
+- Remove `RUN npm rebuild esbuild` from the Dockerfile: Vite 8 uses Rolldown/Lightning CSS and
+  `frontend/package-lock.json` has no `node_modules/esbuild`.
+- Pin `node:22-alpine` by digest (Dependabot `docker` ecosystem, R20).
+- `docker-compose.ghcr.yml` is **published as a release asset** (`ci.yml` ~894–931), so users deploy it as is. Changes:
+  - add `read_only: true` with `tmpfs: /tmp`;
+  - add `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`;
+  - add memory and CPU limits;
+  - drop the obsolete `version:` key;
+  - default to the versioned tag the release step already substitutes, rather than `:latest`.
+
+  Production already runs with `CapDrop [ALL]` and `no-new-privileges` (earlier spec), so this brings the published
+  file in line.
+- Fix the startup log in `server.js`: it says "500 req/min general, 10 uploads/15min", but the real limits are 1000 and 30.
+  Build the text from the limiter constants.
+
+---
+
+## Action Plan
+
+Order is by risk, then effort. Each row is one PR.
+
+| PR | Branch | Requirements | Effort | Validation |
+|---|---|---|---|---|
+| 1 | `feature/restore-safety` | R23, R24 | M | `npm run test:backup:ci`; new legacy-restore WAL test; FD count after 3 restores on staging |
+| 2 | `feature/migration-atomicity` | R12 | S–M | Half-applied-state test; throwing-migration test; boot against a copy of production DB |
+| 3 | `feature/auth-health-fix` | R1, R21 (smoke suite skeleton) | S | Real-app tests (gate on/off) |
+| 4 | `feature/auth-hardening` | R2, R3, R4, R7 | M | Auth unit + PBT; manual: login, change password, old token returns 401, 11th attempt returns 429 |
+| 5 | `feature/sse-ticket` | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
+| 6 | `feature/db-pragmas-and-sync-log` | R9, R10, R13, R6 | M | Backup suites; `sseService.broadcast` PBT updated |
+| 7 | `feature/analytics-sql-aggregates` | R8, R11 | M | Analytics unit + PBT; cold anomaly timing; concurrency test |
+| 8 | `feature/frontend-bundle` | R15, R17 | S–M | `vite build` sizes; bundle budget step |
+| 9 | `feature/ci-hardening` | R19, R20, R21 (rest), R22 | M | CI run; `actionlint` |
+| 10 | ongoing | R14, R18, R25 | — | Per file when touched; R25 lint ratchet |
+
+Dependencies:
+- PR 1 before PR 6: both touch `db.js` and `backupService`; R10's pragma helper goes into the connection code that R24 reworks.
+- PR 3 before PR 4: the real-app harness is reused.
+- PR 9 can run any time. Doing it early lets CodeQL watch PRs 1–8.
+
+### Tasks
+
+**Phase 0 — Data safety**
+- [x] R23 Legacy `.db` restore via `closeDatabase()` + WAL/SHM cleanup + consistent snapshot; moved into `backupService.restoreLegacyDatabase` (PR 1)
+- [x] R24 `initializeDatabase()` stops leaking a handle (it now becomes, or yields to, the singleton) (PR 1)
+- [ ] R12 Atomic `runMigrations`; recover half-applied `dismissed_anomalies` rebuild
+
+**Phase 1 — Security**
+- [ ] R1 Fix public-endpoint matching; real-app health test
+- [ ] R2 Auth limiter; min length 8 in `authService.js` and `SecuritySettings.jsx`; bcrypt cost 12
+- [ ] R3 `token_version` setting; bump on password change/removal and logout; check in verify and refresh
+- [ ] R4 Skip SSE broadcast for no-data `auth_*` events
+- [ ] R5 SSE ticket endpoint; `useDataSync` uses it
+- [ ] R6 Restore upload `limits`; extraction size cap
+- [ ] R7 Cookie `secure`, JWT `algorithms`, trimmed unauthenticated health output
+- [ ] R25 Route 500s through `errorHandler` (ratchet, per controller)
+
+**Phase 2 — Backend**
+- [ ] R8 SQL aggregates; per-run context in anomaly service; in-flight dedupe in `analyticsCache`; bounded `GET /api/expenses`
+- [ ] R9 Replace `sync_broadcast` row with debug log; update PBT and `REAL_TIME_SYNC.md`
+- [ ] R10 `applyConnectionPragmas` with `busy_timeout` and `synchronous = NORMAL`
+- [ ] R11 Bind `months`
+- [ ] R13 Async fs in restore/backup; atomic config write
+
+**Phase 3 — Frontend**
+- [ ] R15 Chunking, bundle analysis, CSS cleanup, bundle budget
+- [ ] R17 Cents-safe expense total
+
+**Phase 4 — CI/CD**
+- [ ] R19 Lint cap = current count; `format:check`
+- [ ] R20 CodeQL, dependency review, Hadolint, SHA pins, Dependabot `docker`, `--omit=dev` audit gate
+- [ ] R21 Smoke suite, coverage floors, nightly PBT
+- [ ] R22 Dockerfile and published compose hardening; startup log text
+
+### Docs to update with the work
+
+- `docs/API_DOCUMENTATION.md`: SSE ticket endpoint (R5), 429 on auth routes (R2), health response shape (R7),
+  default limit on `GET /api/expenses` (R8).
+- `docs/features/REAL_TIME_SYNC.md`: `sync_broadcast` removal (R9) and SSE ticket (R5).
+- Auth feature doc under `docs/features/` and `docs/guides/USER_GUIDE.md`: password length, rate limit, sign-out
+  invalidates sessions, and what Open mode exposes on the LAN.
+- `docs/DATABASE_MIGRATIONS.md`: the transactional runner contract and `manageTransaction` (R12).
+- `docs/deployment/DEPLOYMENT_WORKFLOW.md` and `docs/development/GITHUB_ACTIONS_CICD.md`: new CI jobs, bundle budget,
+  compose hardening.
+- Activity log: R3 adds no entity types. Keep `auth_*` events logged once, in the service only.
+
+## Success Metrics
+
+| Metric | Now | Target |
+|---|---|---|
+| Legacy `.db` restore closes the live DB first | no | yes |
+| `expenses.db*` handles after 3 restores | grows by 3 | unchanged |
+| Half-applied migration on boot | `process.exit(1)` loop | completes |
+| `/api/health` with gate on | 401 | 200 |
+| Failed logins before 429 | about 1000 per minute | about 10 per 15 min |
+| Token valid after password change or logout | yes | no |
+| Unbounded `expenseRepository.findAll()` in services | 3 call sites | 0 |
+| Concurrent anomaly requests → detection runs | 2 (second degrades) | 1 |
+| `res.status(500).json({ error: error.message })` sites | 49 | ratcheting to 0 |
+| Main JS chunk | 526 kB | under 400 kB |
+| Lint warnings / cap | 514 / 587 | cap equals count, then falling |
+| Code scanning in CI | none | CodeQL + dependency review |
+
+## Implementation log
+
+### PR 1 — `feature/restore-safety` (R23, R24)
+
+- **R23.** `backupController.restoreBackup` (legacy branch) now delegates to the new `backupService.restoreLegacyDatabase()`.
+  It closes the live connection first (the close checkpoints the WAL, so the `pre-restore-backup-*.db` snapshot holds every
+  committed row), removes `-wal`/`-shm`, copies the upload over the database, and re-runs `initializeDatabase()`. If that fails it
+  copies the snapshot back. It then re-initialises auth state and logs `backup_restored`, as the archive path does. The
+  controller keeps the upload validation and the HTTP responses (404, 400).
+- **R24.** `initializeDatabase()` now ends with `adoptAsSingleton(db)`: its connection becomes the process-wide singleton, or is
+  closed when a singleton exists or is opening. This also fixes the server's own copy (it kept the handle forever) and the
+  extra handles that every restore added (`backupController` and `backupService._checkAndRunPaymentMethodMigration`).
+  The spec's planned `reinitializeDatabase()` was not needed.
+- **Tests.** New `backupService.legacyRestore.integration.test.js` (WAL-resident data survives into the snapshot, restored data is
+  served, a corrupt upload rolls back, and `initializeDatabase()` returns the singleton). One route-level test added to
+  `backupController.integration.test.js`. With both fixes reverted, 3 of the 4 new service tests fail.
+- **Validation.** `npm run test:backup:ci` (7 suites, 61 tests) and the db/schema/auth/shutdown/controller suites (10 suites,
+  200 tests) pass; ESLint reports no new warnings.
+- **Left alone (new debt).** The legacy restore does not reload Plaid settings or reset notification state after the swap, which the
+  archive restore does. Low impact for a legacy database-only restore; record here rather than widen the PR.
+- **Observation.** `initializeDatabase()` is still called twice per restore (the controller and
+  `_checkAndRunPaymentMethodMigration` both call it). That is harmless now (the second call closes its extra handle) but is
+  redundant; remove it when R13 reworks the restore path.
+
+## Cross-check log
+
+Second pass, 2026-12-01: every finding was re-read in source.
+
+| Item | Change | Evidence |
+|---|---|---|
+| R4 | **Corrected**, M → L: no unhandled rejection | `activityLogService.logEvent` wraps everything in `try/catch` (~31–80) |
+| R6(b) | **Rejected**: PDF signature is checked before storage | `invoiceService.js:61`, `creditCardStatementService.js:104` |
+| R11 | **Corrected**, M → L: `months` already validated 1–60 | `merchantAnalyticsController.js:93` |
+| R12 | **Upgraded**, M → H: boot loop on half-applied rebuild | `migrations.js` ~140–143; `runMigrations` ~575–582; `db.js` `applyPendingMigrations` |
+| R16 (Plaid status duplicates) | **Rejected**: requests in the same task are already shared | `plaidApi.getPlaidStatus` (~33–48) |
+| R1 | **Clarified**: latent in production (Open mode); CI cannot catch it | production `healthy`; `ci.yml` ~1037–1053 |
+| R2 | **Added**: frontend duplicates the 4-char rule | `SecuritySettings.jsx:18` |
+| R3 | **Added**: refresh tokens replayable (no `jti`) | `authService.js` ~355–370 |
+| R8 | **Added**: singleton per-run cache race; no in-flight dedupe; unbounded `GET /api/expenses` | `anomalyDetectionService.js` ~273–279, ~571, ~3294; `analyticsCache.js` ~60–79; `expenseController.js` ~135 |
+| R9 | **Added**: consumers to update | `REAL_TIME_SYNC.md:148`; `sseService.broadcast.pbt.test.js` |
+| R22 | **Added**: compose file is a release asset | `ci.yml` ~894–931 |
+| R23 | **New**, H: legacy restore overwrites the live DB | `backupController.js` ~301–313 vs `backupService.js` ~610–623 |
+| R24 | **New**, M: connection leaks | `db.js` ~50–125; `backupController.js` ~275, ~313; `backupService.js` ~1070 |
+| R25 | **New**, L–M: 49 raw 500 messages | grep `status(500).json({ error: error.message` in `controllers/` and `routes/` |
+
+## Rejected / Not Re-logged
+
+- "Plaintext secrets in the repo": not found. `.env`, `secrets/` and databases are git-ignored and in `.dockerignore`
+  (`**/.env*` at any depth).
+- "Provider values not memoized" and "ExpenseList renders every row": false. Contexts are memoized and the list is paginated.
+- "No SSE keepalive": false. `syncController.js:40` sets a keepalive interval.
+- "Dependency vulnerabilities": none. `npm audit --omit=dev` was clean for both packages on 2026-12-01.
+- "Path traversal in restore": false. `restoreFromArchive` uses a strict `^[A-Za-z0-9._-]+$` whitelist plus a resolved
+  path prefix check (`backupController.js` ~186–205). node-tar 7 strips `..` and absolute entry paths by default.
+- "PDF uploads trust the client MIME type": false. See R6.
+- "Duplicate `/api/plaid/status` requests": false within a task. See the cross-check log.

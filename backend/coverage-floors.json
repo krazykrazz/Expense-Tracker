@@ -1,0 +1,6 @@
+{
+  "./middleware/": { "statements": 70, "branches": 55, "functions": 75, "lines": 70 },
+  "./services/authService.js": { "statements": 84, "branches": 84, "functions": 90, "lines": 84 },
+  "./services/backupService.js": { "statements": 75, "branches": 50, "functions": 85, "lines": 75 },
+  "./database/": { "statements": 75, "branches": 55, "functions": 80, "lines": 75 }
+}

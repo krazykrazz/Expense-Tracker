@@ -5,7 +5,7 @@
 > second pass the same day that re-read every cited file. That pass corrected 5 findings, rejected 2 and added 5
 > (see [Cross-check log](#cross-check-log)).
 > **Status:** In progress. Done: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
-> (`feature/auth-health-fix`: R1). See [Implementation log](#implementation-log).
+> (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of R7). See [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
 > **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
@@ -131,7 +131,8 @@ Fixes:
 - Add an `authLimiter` (about 10 attempts per 15 min per IP, with `skipSuccessfulRequests`) on those three routes.
 - Require a minimum length of 8 for **new** passwords in both the backend and `SecuritySettings.jsx`; existing passwords
   keep working.
-- Raise the bcrypt cost to 12.
+- Raise the bcrypt cost to 12. **Not done (decision, PR 4):** with the limiter in place the hash only protects against someone who
+  already holds the database file, and cost 12 is about 4x the CPU per login on small NAS/Pi hardware; the cost stays at 10.
 
 Acceptance:
 - The 11th failed attempt inside the window returns 429.
@@ -145,20 +146,30 @@ Acceptance:
   every earlier refresh token stays valid until it expires, and replay works.
 - Refresh doesn't re-check that the user exists or that the gate is still on.
 
-Fixes:
-- Add a `token_version` in the `settings` table (no migration needed). Bump it on password set/remove and logout,
-  embed it in both tokens, and check it in `verifyToken` and `refreshAccessToken`.
-- Refresh also requires the gate to be active.
-- Optional: an absolute session cap (`auth_time` claim, 30 days).
+Fixes (as built in PR 4; the logout design changed from the first draft):
+- A `auth_token_version` setting (no migration needed), bumped on password set/remove. Both tokens carry it (`ver`) and
+  `verifyToken` and `refreshAccessToken` reject a mismatch. Tokens without `ver` count as version 0, so existing sessions
+  survive the upgrade until the first password change.
+- Logout does **not** bump the version: that would sign out every device (tablets, other browsers) when one logs out.
+  Instead each refresh token has a `jti`, and logout adds that session's `jti` to `auth_revoked_refresh_tokens` (a JSON map
+  in `settings`, pruned as entries expire). Refresh rejects revoked ids.
+- Refresh also requires the gate to be on and the user to exist, and refuses a session older than 30 days (`authAt` claim,
+  carried over by refreshes; old tokens without it are capped from their own issue time).
+- New finding fixed in the same PR: a refresh token was accepted as an access token (`Authorization: Bearer <refresh>`).
+  The middleware now rejects tokens with `type: 'refresh'`.
 
-Acceptance: a token issued before a password change or a logout returns 401 afterwards.
+Acceptance: a token issued before a password change returns 401 afterwards; a logged-out session's refresh token returns
+401 while another session's keeps working.
+Known limits: an access token already issued stays valid for up to 15 minutes after logout; refresh tokens are not
+rotated on use (rotating would sign out a second tab that refreshes at the same moment).
 
 **R4 (L, verified; downgraded from M) — Failed-login side effects.**
 Correction: `activityLogService.logEvent` catches all its own errors (`services/activityLogService.js` ~31–80), so there is no
 unhandled rejection. What remains: each failed login inserts `auth_login_failed`. It also triggers an SSE broadcast, and
 with any tab open, a second `sync_broadcast` row (see R9). So a brute-force attempt causes two writes per try and pushes
 refreshes to every tab.
-- Fix: R2's limiter bounds this. Additionally skip the SSE broadcast for `auth_*` events that change no data (`auth_login_failed`, `auth_login`, `auth_logout`).
+- Fix: R2's limiter bounds this. `activityLogService.logEvent` no longer broadcasts events whose `entityType` is `auth`
+  (`useDataSync` already ignored them). The rows are still recorded.
 
 **R5 (M, verified) — SSE token in the query string.**
 `useDataSync.js:216–224` appends `?token=<access JWT>`; `sseAuthMiddleware` reads `req.query.token` and validates only at
@@ -182,7 +193,9 @@ connect time. The 15-minute JWT ends up in proxy and access logs.
 - Refresh cookie (`authController.js` ~16–20) has no `secure`; set it when `req.secure` (with `trust proxy` already 1).
 - Pin `algorithms: ['HS256']` in both `jwt.verify` calls.
 - Unauthenticated `/api/health` (after R1) exposes image tag, commit, uptime and SSE count; return only `status` and
-  `database` unless authenticated.
+  `database` unless authenticated. **Deferred from PR 4:** `/api/health` is public in the middleware, so telling a caller with a
+  valid token apart needs an optional token check in the route, and the deployment scripts and System modal read this body. Do
+  it separately with a check of who consumes which fields.
 
 **R25 (L–M, verified; new) — 500 responses leak internal error text.**
 The centralized `errorHandler` (`middleware/errorHandler.js`) masks 5xx messages unless `expose` is set, but 49 call sites
@@ -362,12 +375,12 @@ Dependencies:
 
 **Phase 1 — Security**
 - [x] R1 Fix public-endpoint matching; real-app health test (PR 3)
-- [ ] R2 Auth limiter; min length 8 in `authService.js` and `SecuritySettings.jsx`; bcrypt cost 12
-- [ ] R3 `token_version` setting; bump on password change/removal and logout; check in verify and refresh
-- [ ] R4 Skip SSE broadcast for no-data `auth_*` events
+- [x] R2 Auth limiter; min length 8 in `authService.js` and `SecuritySettings.jsx` (PR 4). bcrypt cost deliberately left at 10 (see PR 4 log)
+- [x] R3 `auth_token_version` setting bumped on password set/removal; per-session refresh revocation on logout; 30-day session cap (PR 4)
+- [x] R4 Skip SSE broadcast for `auth` events (PR 4)
 - [ ] R5 SSE ticket endpoint; `useDataSync` uses it
 - [ ] R6 Restore upload `limits`; extraction size cap
-- [ ] R7 Cookie `secure`, JWT `algorithms`, trimmed unauthenticated health output
+- [~] R7 Done in PR 4: cookie `Secure` behind HTTPS, JWT `algorithms` pinned. Still open: trimmed unauthenticated health output
 - [ ] R25 Route 500s through `errorHandler` (ratchet, per controller)
 
 **Phase 2 — Backend**
@@ -408,7 +421,8 @@ Dependencies:
 | Half-applied migration leaves partial changes | possible | no (atomic) |
 | `/api/health` with gate on | 401 | 200 |
 | Failed logins before 429 | about 1000 per minute | about 10 per 15 min |
-| Token valid after password change or logout | yes | no |
+| Token valid after password change | yes | no |
+| Refresh token valid after logout | yes | no (access token up to 15 min) |
 | Unbounded `expenseRepository.findAll()` in services | 3 call sites | 0 |
 | Concurrent anomaly requests → detection runs | 2 (second degrades) | 1 |
 | `res.status(500).json({ error: error.message })` sites | 49 | ratcheting to 0 |
@@ -478,6 +492,30 @@ Dependencies:
   no new warnings.
 - **Still open from R1.** The test in `authMiddleware.integration.test.js` still builds its own app; it remains valid for token
   behaviour but cannot catch mount problems, which the smoke suite now covers.
+
+### PR 4 — `feature/auth-hardening` (R2, R3, R4, part of R7; stacked on PR 3)
+
+- **R2.** `authLimiter` (10 failed attempts per IP per 15 minutes, `skipSuccessfulRequests`) on `POST /api/auth/login`,
+  `PUT` and `DELETE /api/auth/password`. New passwords need 8 characters (`authService` and `SecuritySettings.jsx`, shared
+  `MIN_PASSWORD_LENGTH`); an existing shorter password still logs in. Decision: bcrypt cost stays 10 (see R2).
+- **R3.** Token version, per-session logout revocation, 30-day session cap, refresh checks the gate and the user, and
+  refresh tokens are no longer accepted as access tokens (see R3). New settings keys `auth_token_version` and
+  `auth_revoked_refresh_tokens` are documented in `DATABASE_SCHEMA.md`.
+- **R4.** `auth` events are no longer broadcast over SSE.
+- **R7 (part).** Refresh cookie is `Secure` when the request is HTTPS (`req.secure`); `jwt.verify` pins `HS256`.
+- **Tests.** New `server.authSessions.integration.test.js` (8 tests, real app): refresh keeps `authAt` and changes `jti`; a
+  refresh token is not an access token; logout revokes only that session; the session cap; a password change signs out earlier
+  sessions; removing the password makes refresh refuse; the cookie is `Secure` only behind HTTPS; the limiter trips after 10
+  failures and leaves `auth/status` and `refresh` alone. One test added to `activityLogService.tabContext.integration.test.js`.
+  With the source reverted, 9 of these 9 new tests fail. Fixtures that used passwords shorter than 8 characters were updated
+  (`authService` integration, activity-log and property tests; `SecuritySettings` tests).
+- **Validation.** Backend unit suite 203 suites / 3,205 tests pass; frontend auth tests (5 files, 76 tests) pass; ESLint, PBT
+  guardrails and the raw-fetch check report nothing new.
+- **Docs.** `API_DOCUMENTATION.md` (rate limit row, session rules, 429, minimum length, refresh and logout behaviour),
+  `DATABASE_SCHEMA.md` (settings keys), `REAL_TIME_SYNC.md` (auth events not broadcast).
+- **Upgrade effect to mention in release notes.** Nobody is signed out by the upgrade itself (tokens without `ver` stay valid),
+  but changing the password signs out every device, and a password gate user who has a 4 to 7 character password must pick
+  8 or more the next time they change it.
 
 ## Cross-check log
 

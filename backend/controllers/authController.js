@@ -13,11 +13,14 @@ const activityLogService = require('../services/activityLogService');
 const logger = require('../config/logger');
 
 const REFRESH_TOKEN_COOKIE = 'refreshToken';
-const COOKIE_OPTIONS = {
+
+/** Cookie options; `secure` follows the request (true behind an HTTPS proxy, via `trust proxy`) so plain-HTTP LAN installs keep working. */
+const cookieOptions = (req) => ({
   httpOnly: true,
   sameSite: 'strict',
+  secure: req.secure,
   path: '/'
-};
+});
 
 /**
  * Login with password
@@ -38,7 +41,7 @@ async function login(req, res) {
 
     const { accessToken, refreshToken } = await authService.login(password);
 
-    res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, COOKIE_OPTIONS);
+    res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, cookieOptions(req));
     res.json({ accessToken });
   } catch (error) {
     if (error.statusCode) {
@@ -69,7 +72,7 @@ async function refresh(req, res) {
 
     const { accessToken, refreshToken } = await authService.refreshAccessToken(token);
 
-    res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, COOKIE_OPTIONS);
+    res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, cookieOptions(req));
     res.json({ accessToken });
   } catch (error) {
     if (error.statusCode) {
@@ -88,6 +91,12 @@ async function refresh(req, res) {
  */
 async function logout(req, res) {
   try {
+    // Stop this session's refresh token from being used again, then clear the cookie
+    try {
+      await authService.revokeRefreshToken(req.cookies && req.cookies[REFRESH_TOKEN_COOKIE]);
+    } catch (revokeError) {
+      logger.error('Auth: Failed to revoke refresh token on logout', { error: revokeError.message });
+    }
     res.clearCookie(REFRESH_TOKEN_COOKIE, { path: '/' });
 
     // Log logout event (fire-and-forget)

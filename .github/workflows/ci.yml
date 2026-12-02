@@ -191,7 +191,9 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run ESLint
-        run: npm run lint -- --max-warnings=587
+        # The cap is the current warning count: a new warning fails CI. Lower it in any PR that fixes warnings, and
+        # never raise it.
+        run: npm run lint -- --max-warnings=514
 
   backend-unit-tests:
     name: Backend Unit Tests ${{ matrix.shard }}
@@ -590,9 +592,9 @@ jobs:
           {
             echo "## Security Audit Results"
             echo ""
-            echo "### Backend Dependencies"
+            echo "### Backend Dependencies (production)"
             echo ""
-            if npm audit --audit-level=high 2>&1 | tee audit-output.txt; then
+            if npm audit --omit=dev --audit-level=high 2>&1 | tee audit-output.txt; then
               echo "✅ No high or critical vulnerabilities found"
             else
               BACKEND_STATUS=fail
@@ -611,9 +613,9 @@ jobs:
         run: |
           FRONTEND_STATUS=pass
           {
-            echo "### Frontend Dependencies"
+            echo "### Frontend Dependencies (production)"
             echo ""
-            if npm audit --audit-level=high 2>&1 | tee audit-output.txt; then
+            if npm audit --omit=dev --audit-level=high 2>&1 | tee audit-output.txt; then
               echo "✅ No high or critical vulnerabilities found"
             else
               FRONTEND_STATUS=fail
@@ -627,10 +629,27 @@ jobs:
         working-directory: frontend
         continue-on-error: true
 
+      - name: Report development dependency advisories (not blocking)
+        # Dev dependencies (test runners, bundler, linters) never ship in the image, so an advisory there should not
+        # block an unrelated change; it is listed here instead.
+        if: always()
+        run: |
+          {
+            echo ""
+            echo "### Development dependencies (informational)"
+            for dir in backend frontend; do
+              echo ""
+              echo "#### $dir"
+              echo '```'
+              (cd "$dir" && npm audit --audit-level=high 2>&1 || true) | tail -n 20
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Fail on high or critical vulnerabilities
         if: steps.backend_audit.outputs.backend_status == 'fail' || steps.frontend_audit.outputs.frontend_status == 'fail'
         run: |
-          echo "::error::Security audit found high or critical vulnerabilities"
+          echo "::error::Security audit found high or critical vulnerabilities in production dependencies"
           exit 1
 
   test-health-report:

@@ -13,10 +13,12 @@ const logger = createLogger('SecuritySettings');
  * @param {string} confirmation
  * @returns {{ password?: string, confirmation?: string }}
  */
+export const MIN_PASSWORD_LENGTH = 8;
+
 export function validatePasswordFields(password, confirmation) {
   const errors = {};
-  if (password && password.length < 4) {
-    errors.password = 'Password must be at least 4 characters';
+  if (password && password.length < MIN_PASSWORD_LENGTH) {
+    errors.password = `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
   }
   if (password && confirmation && password !== confirmation) {
     errors.confirmation = 'Passwords do not match';
@@ -230,7 +232,7 @@ const SecuritySettings = () => {
                   type="password"
                   value={newPassword}
                   onChange={(e) => handleInputChange('newPassword', e.target.value)}
-                  placeholder="Enter password (min 4 characters)"
+                  placeholder={`Enter password (min ${MIN_PASSWORD_LENGTH} characters)`}
                   className={validationErrors.password ? 'input-error' : ''}
                   disabled={loading}
                   autoFocus
@@ -329,7 +331,7 @@ const SecuritySettings = () => {
                   type="password"
                   value={newPassword}
                   onChange={(e) => handleInputChange('newPassword', e.target.value)}
-                  placeholder="Enter new password (min 4 characters)"
+                  placeholder={`Enter new password (min ${MIN_PASSWORD_LENGTH} characters)`}
                   className={validationErrors.password ? 'input-error' : ''}
                   disabled={loading}
                 />

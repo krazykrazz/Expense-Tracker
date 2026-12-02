@@ -132,7 +132,7 @@ describe('SecuritySettings', () => {
       fireEvent.change(screen.getByLabelText('Confirm Password'), { target: { value: 'ab' } });
       fireEvent.click(screen.getByText('Enable Authentication'));
       await waitFor(() => {
-        expect(screen.getByText('Password must be at least 4 characters')).toBeInTheDocument();
+        expect(screen.getByText('Password must be at least 8 characters')).toBeInTheDocument();
       });
     });
 

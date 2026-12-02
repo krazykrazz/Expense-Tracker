@@ -68,4 +68,14 @@ describe('activityLogService tab id for SSE broadcast', () => {
     });
     expect(JSON.parse(row.metadata)).toEqual({ amount: 5 });
   });
+
+  test('auth events are recorded but not broadcast (no tab shows them, and failed logins would wake every tab)', async () => {
+    await activityLogService.logEvent('auth_login_failed', 'auth', null, "Failed login attempt for user 'admin'", {});
+
+    expect(broadcast).not.toHaveBeenCalled();
+    const row = await new Promise((resolve, reject) => {
+      db.get("SELECT COUNT(*) AS n FROM activity_logs WHERE event_type = 'auth_login_failed'", (err, r) => (err ? reject(err) : resolve(r)));
+    });
+    expect(row.n).toBe(1);
+  });
 });

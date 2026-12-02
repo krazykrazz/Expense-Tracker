@@ -73,12 +73,12 @@ async function setPasswordHashDirect(hash) {
   await authService.refreshAuthCache();
 }
 
-// Valid password: ≥4 chars, max 72 (bcrypt limit)
-const validPassword = fc.string({ minLength: 4, maxLength: 72 })
-  .filter(s => s.length >= 4);
+// Valid password: ≥8 chars, max 72 (bcrypt limit)
+const validPassword = fc.string({ minLength: 8, maxLength: 72 })
+  .filter(s => s.length >= 8);
 
-// Short password: 1-3 chars (invalid)
-const shortPassword = fc.string({ minLength: 1, maxLength: 3 });
+// Short password: 1-7 chars (invalid)
+const shortPassword = fc.string({ minLength: 1, maxLength: 7 });
 
 describe('Auth Service Property-Based Tests', () => {
   beforeEach(async () => {
@@ -89,7 +89,7 @@ describe('Auth Service Property-Based Tests', () => {
    * **Feature: auth-infrastructure, Property 1: Password hash round-trip**
    * **Validates: Requirements 2.1**
    *
-   * For any valid password (≥4 chars), bcrypt verify of stored hash returns true.
+   * For any valid password (≥8 chars), bcrypt verify of stored hash returns true.
    */
   test('Property 1: Password hash round-trip', () => {
     return fc.assert(
@@ -160,7 +160,7 @@ describe('Auth Service Property-Based Tests', () => {
    * **Feature: auth-infrastructure, Property 3: Password length validation**
    * **Validates: Requirements 2.5**
    *
-   * For any string <4 chars, setPassword rejects; for ≥4 chars, it does not
+   * For any string <8 chars, setPassword rejects; for ≥8 chars, it does not
    * reject due to length.
    */
   test('Property 3: Password length validation — short passwords rejected', () => {
@@ -168,7 +168,7 @@ describe('Auth Service Property-Based Tests', () => {
       fc.asyncProperty(shortPassword, async (password) => {
         await resetAdminToOpenMode();
         await expect(authService.setPassword(null, password))
-          .rejects.toThrow(/at least 4 characters/);
+          .rejects.toThrow(/at least 8 characters/);
       }),
       dbPbtOptions()
     );

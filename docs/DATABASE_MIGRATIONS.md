@@ -15,7 +15,8 @@ The project uses a consolidated schema-first approach (introduced in v1.0.0, rep
 1. Ensures config directories exist (`ensureDirectories()`), initializes invoice storage, and copies a legacy `backend/database/expenses.db` to the config path if needed (`migrateOldDatabase()`).
 2. Opens `<CONFIG_DIR>/database/expenses.db` and runs `PRAGMA foreign_keys = ON`.
 3. Executes every statement in `ALL_STATEMENTS` sequentially. Any error here rejects `initializeDatabase()` (server does not start).
-4. Calls `runMigrations(db)`. Migration errors are logged and **swallowed** — the app still starts; the failed migration is not marked applied and will be retried on the next start.
+4. Calls `runMigrations(db)`. A migration error closes the connection and rejects `initializeDatabase()`, so the server does not start (`server.js` logs it and exits). Each migration is applied atomically (see below), so the failed one leaves no partial change and is retried on the next start.
+5. Hands the connection over as the process-wide one returned by `getDatabase()`. If a process-wide connection already exists (a backup restore re-runs `initializeDatabase()`), the new connection is closed and the existing one is returned, so no handle is leaked.
 
 `backend/server.js` then enables `PRAGMA journal_mode = WAL` on the returned connection and calls `authService.initializeDefaultUser()`.
 
@@ -31,9 +32,11 @@ Exports of `backend/database/migrations.js`:
 
 - `checkMigrationApplied(db, migrationName)`
 - `markMigrationApplied(db, migrationName)` (`INSERT OR IGNORE`)
-- `runMigrations(db)`
+- `runMigrations(db, migrations = MIGRATIONS)`
 
-`runMigrations()` first records the `consolidated_schema_v1` marker if missing, then iterates `MIGRATIONS` in order, skipping any already recorded. Each entry is `{ name, async apply(db) }`; the name is recorded only after `apply()` resolves. Migrations are not wrapped in a transaction.
+`runMigrations()` first records the `consolidated_schema_v1` marker if missing, then iterates `MIGRATIONS` in order, skipping any already recorded. Each entry is `{ name, async apply(db), manageTransaction? }`.
+
+By default `runMigrations()` wraps `apply()` and the `schema_migrations` insert in one transaction: if `apply()` throws, both roll back, so there is no half-applied migration. A migration that must switch `PRAGMA foreign_keys` (a no-op inside a transaction), such as the table rebuilds `plaid_accounts_file_source_v1` and `investments_resp_type_v1`, sets `manageTransaction: true`. It then owns its own `BEGIN`/`COMMIT`/`ROLLBACK` and its name is recorded after `apply()` resolves. A test fails if a migration that turns `foreign_keys` off lacks the flag (a nested `BEGIN` would fail at startup).
 
 Current migrations (in run order):
 

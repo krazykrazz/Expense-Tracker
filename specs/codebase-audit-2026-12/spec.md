@@ -4,7 +4,7 @@
 > **Source:** Full-codebase review on 2026-12-01 (backend 1.36.0) using the `expense-tracker-audit` skill, then a
 > second pass the same day that re-read every cited file. That pass corrected 5 findings, rejected 2 and added 5
 > (see [Cross-check log](#cross-check-log)).
-> **Status:** In progress. PR 1 (`feature/restore-safety`: R23, R24) implemented; see [Implementation log](#implementation-log).
+> **Status:** In progress. PR 1 (`feature/restore-safety`: R23, R24) and PR 2 (`feature/migration-atomicity`: R12) implemented; see [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
 > **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
@@ -17,8 +17,8 @@ on every upload, and a large test suite (about 606 test files).
 
 The debt is concentrated in four places:
 
-1. **Restore and migration safety.** The legacy `.db` restore overwrites the live database without closing it, every
-   restore leaks a connection, and one migration can leave the server unable to boot.
+1. **Restore safety.** The legacy `.db` restore overwrote the live database without closing it, and every restore leaked a
+   connection (both fixed in PR 1).
 2. **Auth hardening.** The health check is broken under the password gate, there is no brute-force throttling, and
    tokens are never revoked. These are latent today (production runs in Open mode) but bite the moment a password is set.
 3. **Full-table analytics reads and write amplification** in the backend.
@@ -83,26 +83,21 @@ Result: 2 handles at runtime, plus one more per restore (the earlier spec's R26 
   Restore paths call a `reinitializeDatabase()` that does `closeDatabase()` → schema/migrations → singleton.
 - Acceptance: FD count on `expenses.db*` is unchanged after 3 consecutive restores (test or staging check).
 
-**R12 (H, verified; upgraded from M) — Migration rebuild can leave the server unable to boot.**
-`dismissed_anomalies_nullable_expense_id_v1` (`database/migrations.js` ~107–150) runs CREATE `_new` → INSERT → `DROP` →
-`RENAME` with no transaction. `runMigrations` (~565–585) runs `apply` and `markMigrationApplied` separately, not atomically.
+**R12 (L, verified; was rated H, see correction) — `runMigrations` is not atomic.**
+`runMigrations` ran `apply` and `markMigrationApplied` as separate steps with no transaction, so a migration that failed
+midway left a partial change behind and the next start re-ran it against that partial state.
 
-If the process stops between `DROP` and `RENAME`, the next boot re-runs the migration:
-1. `CREATE TABLE IF NOT EXISTS _new` is a no-op.
-2. `PRAGMA table_info(dismissed_anomalies)` returns no columns.
-3. `SELECT … FROM dismissed_anomalies` throws.
-4. `applyPendingMigrations` closes the DB and rethrows, and `server.js` calls `process.exit(1)`. This repeats on every
-   restart: a boot loop.
-
-The two later rebuilds (~465 and ~525) already use `BEGIN`/`COMMIT`/`ROLLBACK` with `foreign_keys = OFF` outside the transaction.
-- Fix:
-  - Make `runMigrations` wrap each `apply` and its `markMigrationApplied` in one transaction. Migrations that must toggle
-    `foreign_keys` declare `{ manageTransaction: true }` and do it themselves, as the later ones do.
-  - Make this migration recoverable: if `dismissed_anomalies` is missing and `_new` exists, finish the `RENAME`.
-  - Do not change its name (it is already recorded as applied in production).
-- Acceptance: a test simulates the half-applied state (only `_new` present) and `runMigrations` completes; a test proves a
-  throwing migration is not marked applied and leaves no partial table.
-
+Correction (second implementation pass): the specific scenario this spec first described, a boot loop after a stop
+between `DROP` and `RENAME` in `dismissed_anomalies_nullable_expense_id_v1`, **does not happen**. `initializeDatabase()` runs
+every `schema.js` statement before the migrations, and `schema.js` has `CREATE TABLE IF NOT EXISTS dismissed_anomalies` with
+the end-state definition, so the dropped table is recreated empty and the re-run migration copies the rows from `_new`,
+then renames it. A test pins this. The remaining value of R12 is general hardening (no half-applied migrations), not a
+reachable outage.
+- Fix: `runMigrations` wraps each `apply` and its `markMigrationApplied` in one transaction. A migration that must toggle
+  `foreign_keys` declares `manageTransaction: true` and does it itself (`plaid_accounts_file_source_v1`,
+  `investments_resp_type_v1`). No migration was renamed or edited.
+- Acceptance: a throwing migration is not marked applied and leaves no partial table; earlier migrations stay applied; a
+  guard test fails if a migration that turns `foreign_keys` off lacks `manageTransaction`.
 ### Phase 1 — Security
 
 **R1 (H, verified; latent in production) — `/api/health` returns 401 when a password is set.**
@@ -342,7 +337,7 @@ Order is by risk, then effort. Each row is one PR.
 | PR | Branch | Requirements | Effort | Validation |
 |---|---|---|---|---|
 | 1 | `feature/restore-safety` | R23, R24 | M | `npm run test:backup:ci`; new legacy-restore WAL test; FD count after 3 restores on staging |
-| 2 | `feature/migration-atomicity` | R12 | S–M | Half-applied-state test; throwing-migration test; boot against a copy of production DB |
+| 2 | `feature/migration-atomicity` | R12 (hardening only; see its correction) | S | Atomicity tests; schema/migration suites; boot against a copy of production DB |
 | 3 | `feature/auth-health-fix` | R1, R21 (smoke suite skeleton) | S | Real-app tests (gate on/off) |
 | 4 | `feature/auth-hardening` | R2, R3, R4, R7 | M | Auth unit + PBT; manual: login, change password, old token returns 401, 11th attempt returns 429 |
 | 5 | `feature/sse-ticket` | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
@@ -362,7 +357,7 @@ Dependencies:
 **Phase 0 — Data safety**
 - [x] R23 Legacy `.db` restore via `closeDatabase()` + WAL/SHM cleanup + consistent snapshot; moved into `backupService.restoreLegacyDatabase` (PR 1)
 - [x] R24 `initializeDatabase()` stops leaking a handle (it now becomes, or yields to, the singleton) (PR 1)
-- [ ] R12 Atomic `runMigrations`; recover half-applied `dismissed_anomalies` rebuild
+- [x] R12 Atomic `runMigrations` with `manageTransaction` opt-out (PR 2). The `dismissed_anomalies` recovery step was dropped: it self-heals
 
 **Phase 1 — Security**
 - [ ] R1 Fix public-endpoint matching; real-app health test
@@ -409,7 +404,7 @@ Dependencies:
 |---|---|---|
 | Legacy `.db` restore closes the live DB first | no | yes |
 | `expenses.db*` handles after 3 restores | grows by 3 | unchanged |
-| Half-applied migration on boot | `process.exit(1)` loop | completes |
+| Half-applied migration leaves partial changes | possible | no (atomic) |
 | `/api/health` with gate on | 401 | 200 |
 | Failed logins before 429 | about 1000 per minute | about 10 per 15 min |
 | Token valid after password change or logout | yes | no |
@@ -444,6 +439,27 @@ Dependencies:
   `_checkAndRunPaymentMethodMigration` both call it). That is harmless now (the second call closes its extra handle) but is
   redundant; remove it when R13 reworks the restore path.
 
+### PR 2 — `feature/migration-atomicity` (R12, stacked on PR 1)
+
+- `runMigrations(db, migrations = MIGRATIONS)` now applies each migration and records it inside one transaction
+  (`applyInTransaction`). The optional second argument exists so tests can inject migrations.
+- `plaid_accounts_file_source_v1` and `investments_resp_type_v1` got `manageTransaction: true`: they already own a
+  `BEGIN`/`COMMIT` with `foreign_keys = OFF` outside it, which a wrapping transaction would break. All other migrations only
+  run DDL, index/trigger and DML statements, which SQLite makes transactional; none uses another connection.
+- **Spec correction.** Re-reading the startup order showed the boot loop originally described for the
+  `dismissed_anomalies` rebuild cannot happen (see R12). The recovery step planned for that migration was therefore not written,
+  and no released migration was edited. A test pins the self-healing behaviour.
+- **Docs.** `docs/DATABASE_MIGRATIONS.md` and `database.instructions.md` describe the transactional runner and the
+  `manageTransaction` contract. `DATABASE_MIGRATIONS.md` also said migration errors are "swallowed" and the app still starts;
+  that was wrong (`applyPendingMigrations` rethrows and `server.js` exits), so it is corrected. It also notes the
+  connection hand-over from PR 1.
+- **Tests.** `migrations.atomicity.integration.test.js`: a throwing migration rolls back and is not recorded while earlier
+  ones stay applied; a `manageTransaction` migration owns its transaction; a guard fails if a migration that turns
+  `foreign_keys` off lacks the flag; the interrupted `dismissed_anomalies` rebuild completes with its rows. On the old runner
+  3 of these 4 fail (the interrupted-rebuild test passes there too, which is what disproved the boot loop).
+- **Validation.** schema, schema PBT, db initialization and fixed-expense link suites: 6 suites, 124 tests pass.
+- **Not verified.** I did not boot against a copy of production data, so confirm that on staging before release.
+
 ## Cross-check log
 
 Second pass, 2026-12-01: every finding was re-read in source.
@@ -453,7 +469,7 @@ Second pass, 2026-12-01: every finding was re-read in source.
 | R4 | **Corrected**, M → L: no unhandled rejection | `activityLogService.logEvent` wraps everything in `try/catch` (~31–80) |
 | R6(b) | **Rejected**: PDF signature is checked before storage | `invoiceService.js:61`, `creditCardStatementService.js:104` |
 | R11 | **Corrected**, M → L: `months` already validated 1–60 | `merchantAnalyticsController.js:93` |
-| R12 | **Upgraded**, M → H: boot loop on half-applied rebuild | `migrations.js` ~140–143; `runMigrations` ~575–582; `db.js` `applyPendingMigrations` |
+| R12 | **Upgraded**, M → H: boot loop on half-applied rebuild (**retracted in the implementation pass, now L**: `schema.js` recreates the dropped table before migrations run, so the rebuild self-heals; a test pins it) | `schema.js` ~238 (`CREATE TABLE IF NOT EXISTS dismissed_anomalies`); `db.js` `initializeDatabase` runs `ALL_STATEMENTS` before `runMigrations` |
 | R16 (Plaid status duplicates) | **Rejected**: requests in the same task are already shared | `plaidApi.getPlaidStatus` (~33–48) |
 | R1 | **Clarified**: latent in production (Open mode); CI cannot catch it | production `healthy`; `ci.yml` ~1037–1053 |
 | R2 | **Added**: frontend duplicates the 4-char rule | `SecuritySettings.jsx:18` |

@@ -32,7 +32,7 @@ The repository restricts which actions can run. Allowed: GitHub-owned actions (`
 | Backend PBT Tests | `backend-pbt-tests` | Backend or shared changes | Aggregates the shard results |
 | Backend Tests Status | `backend-tests-status` | Every run | **Required check** — passes if backend tests passed or were legitimately skipped |
 | Frontend Tests | `frontend-tests` | Frontend or shared changes | Vitest, test-naming and raw-fetch checks, runtime budget |
-| Frontend Production Build | `frontend-build` | Frontend or shared changes | Runs `npm run build`, then `scripts/check-bundle-size.js dist`, which fails when the entry chunk, the up-front JavaScript or the up-front CSS exceeds `bundle-budget.json` |
+| Frontend Production Build | `frontend-build` | Frontend or shared changes | Runs `npm run build -- --manifest`, then `scripts/check-bundle-size.js dist`, which fails when the entry chunk, the up-front JavaScript or the up-front CSS exceeds `bundle-budget.json` |
 | Docker Build Smoke | `docker-build-smoke` | Relevant PR changes | Loads a Docker image locally without pushing |
 | Frontend Tests Status | `frontend-tests-status` | Every run | **Required check** — passes if frontend tests passed or were legitimately skipped |
 | Test Health Report | `test-health-report` | Every run | Reports inventory plus actual files, tests, skips, retries, unhandled errors, duration, and slowest files from uploaded JSON artifacts |

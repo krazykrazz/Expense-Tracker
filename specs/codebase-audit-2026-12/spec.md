@@ -643,11 +643,13 @@ Dependencies:
 
 - **`vite.config.js`.** `build.rolldownOptions.output.codeSplitting` groups for `react`/`react-dom`/`scheduler` and
   `react-plaid-link`. Main chunk 526 kB → 297 kB; the Vite size warning is gone.
-- **Bundle budget.** `scripts/check-bundle-size.js` reads the built `index.html`, adds up the entry chunk, every
-  `modulepreload` chunk and the linked CSS, and compares them with `bundle-budget.json` (entry JS 340 kB, initial JS 600 kB,
-  initial CSS 320 kB; measured 297 / 526 / 281). It runs after the build in the `frontend-build` job, and
+- **Bundle budget.** `scripts/check-bundle-size.js` reads the Vite manifest (`vite build --manifest`), follows the entry chunk's
+  static imports, and compares the entry chunk, the up-front JavaScript and the up-front CSS with `bundle-budget.json`
+  (entry JS 340 kB, initial JS 600 kB, initial CSS 320 kB; measured 297 / 526 / 281). It runs after the build in the
+  `frontend-build` job (which builds with `--manifest`; the Docker image is built without it), and
   `bundle-budget.json` is in the `shared` path filter. Run against the old 526 kB build it fails; against the new one it
-  passes. `scripts/__tests__/check-bundle-size.test.js` covers the parsing and the limits.
+  passes. `scripts/__tests__/check-bundle-size.test.js` covers the import walk and the limits. (A first version parsed
+  `index.html` with a regular expression; CodeQL's `js/bad-tag-filter` flagged it, and the manifest is more exact anyway.)
 - **`ExpenseList.jsx`.** List total and day totals summed in cents (R17).
 - **Validation.** `src/components/expenses` suite (260 tests) passes; ESLint at the cap (514); CI-script tests (9 suites) pass.
 - **Not done.** Dead-CSS cleanup (281 kB global CSS). Left as a follow-up that needs real coverage data, not guesses.

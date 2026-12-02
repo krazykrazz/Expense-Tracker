@@ -539,10 +539,21 @@ Dependencies:
 - **R13 (part).** `backupService.saveConfig` writes a temp file and renames it.
 - **Tests.** `db.connectionPragmas.integration.test.js`, `migrations.syncBroadcastPurge.integration.test.js`,
   `backupController.restoreLimits.integration.test.js` (limits mocked tiny), `backupService.configWrite.integration.test.js`.
-- **Test-isolation fix (found while doing this).** With WAL on from `initializeDatabase`, a connection leaked by one backup test
-  file locked the database for the next file (the files of one run share a process), which broke the restore tests with
-  `SQLITE_BUSY`. `jest.setup.js` now calls `closeDatabase()` after every file that sets `SKIP_TEST_DB`. Production has a single
-  connection since PR 1, so this affected tests only.
+- **Test-isolation fix (found while doing this, and by CI).** With WAL on from `initializeDatabase`, a connection leaked by one
+  backup test file locked the database for the next file (the files of one run share a process), which broke the restore tests
+  with `SQLITE_BUSY`. `jest.setup.js` now calls `closeDatabase()` after every file that sets `SKIP_TEST_DB`. CI then failed two
+  tests that passed on Windows, because Linux is stricter about replacing a WAL database under an open connection:
+  `backupService.pbt.test.js` (Property 15) imitated a restore by copying the file over `DB_PATH` without closing the live
+  connection (the bug PR 1 fixed in the real restore), so it now calls `closeDatabase()` first; and the new legacy-restore
+  test was flaky because work left dangling by earlier files can reopen a connection to the shared test database. The new
+  real-database tests (`legacyRestore`, `connectionPragmas`) therefore run in their own `CONFIG_DIR` (set, then
+  `jest.resetModules()`, because `jest.setup.js` has already loaded `config/paths`). Production has a single connection since
+  PR 1, so none of this affects the app.
+- **Checking on Linux locally.** CI runs Ubuntu, so Windows-only passes are not enough for file and locking behaviour. A
+  `node:22-trixie` container (the prebuilt `sqlite3` needs glibc 2.38 or newer; `node:22` is Debian 12 and fails to load it)
+  with a copy of the repo and `npm ci` runs `npm run test:backup:ci` in about 2 minutes. On it the backup suites pass three
+  times in a row except `backupService.activityLog.integration`, which only passes when an earlier suite has created the real
+  database file (a pre-existing order dependency; CI's order satisfies it).
 - **Validation.** CI-equivalent backend unit run (199 suites, 3,156 tests), `test:backup:ci` (8 suites, 64 tests) pass.
   `test:pbt:ci`: 134 of 135 suites pass; `activityLogService.cleanup.pbt` fails on this machine with 30 s timeouts **identically
   on a clean `main` worktree** (3 tests, about 130 s), so it is a pre-existing local slowness, and CI runs it fine.

@@ -299,19 +299,28 @@ large restore runs.
 **R19 (M, verified) — Lint ratchet.**
 `npm run lint` reports 0 errors and 514 warnings (26 s); `ci.yml` lint job runs with `--max-warnings=587`.
 - Fix:
-  - Set the cap to the current count and lower it in every PR that fixes warnings.
-  - Promote rule groups to `error` per `codebase-quality-remediation`.
+  - Set the cap to the current count and lower it in every PR that fixes warnings. **Done (PR 7):** the cap is 514.
+  - Promote rule groups to `error` per `codebase-quality-remediation`. (Ongoing; not part of PR 7.)
   - Add `npm run format:check` to the lint job: Prettier is configured in the root `package.json`, but nothing in
-    `.github/workflows` runs it.
+    `.github/workflows` runs it. **Dropped:** `prettier --check .` reports **1,195 files** that don't match, so a gate would
+    fail every PR. Either format the tree in one dedicated, mechanical PR and then gate it, or remove the unused Prettier
+    scripts and dependencies; that is a decision for the owner.
 
 **R20 (M, verified) — Scanning and supply chain.**
-The only workflows are `ci.yml`, `release.yml`, `version-check.yml` and `ghcr-cleanup.yml`.
+The only workflows were `ci.yml`, `release.yml`, `version-check.yml` and `ghcr-cleanup.yml`.
 - Add CodeQL (JavaScript), `actions/dependency-review-action` on PRs, and Hadolint on the Dockerfile.
+  **Done (PR 7) for CodeQL** (`codeql.yml`: push and PR to `main`, weekly; skipped for Dependabot, whose token can't upload
+  results) **and dependency review** (`dependency-review.yml`: only when a `package.json` or lockfile changes; fails on high
+  or critical *runtime* dependency findings). **Hadolint evaluated and not added:** on the current Dockerfile it reports only
+  things that are intentional (unpinned `apk add` versions, a shell-form `HEALTHCHECK`), so a gate adds noise and finds nothing.
 - Pin third-party actions by commit SHA. Dependabot's `github-actions` ecosystem already updates them. Add the `docker`
-  ecosystem for base images (see R22).
+  ecosystem for base images (see R22). **Done in part (PR 7):** `dorny/paths-filter` (the one third-party action) and the new
+  actions are pinned by SHA with a `# vN` comment. GitHub's own `actions/*` and Docker's actions stay on major tags by
+  decision: they are first-party and Dependabot-tracked, and pinning all 41 `uses:` lines is a large churn for little
+  risk reduction. The Dependabot `docker` ecosystem is added.
 - `security-audit` (`ci.yml` ~558–634): run `npm audit --omit=dev --audit-level=high` as the blocking check, and report
-  dev-dependency advisories without blocking.
-- Optional: Trivy `fs` mode on PRs; today Trivy scans only the image built on `main` (`ci.yml` ~743).
+  dev-dependency advisories without blocking. **Done (PR 7).**
+- Optional: Trivy `fs` mode on PRs; today Trivy scans only the image built on `main` (`ci.yml` ~743). Not done.
 
 **R21 (M) — Test strategy.**
 - Add a real-app smoke suite (`supertest` against `server.js`, which already exports `app` without starting runtime in
@@ -326,21 +335,26 @@ The only workflows are `ci.yml`, `release.yml`, `version-check.yml` and `ghcr-cl
 - Local housekeeping: delete untracked result files (`test-*.txt`, `*-results*.txt`, `vitest-output.txt`, `coverage/`)
   in the repo root, `backend/` and `frontend/`.
 
-**R22 (L, verified) — Dockerfile and compose.**
+**R22 (L, verified) — Dockerfile and compose.** **Done (PR 7), with the changes below.**
 - Remove `RUN npm rebuild esbuild` from the Dockerfile: Vite 8 uses Rolldown/Lightning CSS and
-  `frontend/package-lock.json` has no `node_modules/esbuild`.
-- Pin `node:22-alpine` by digest (Dependabot `docker` ecosystem, R20).
+  `frontend/package-lock.json` has no `node_modules/esbuild`. Done; a local `docker build` succeeds without it.
+- Pin `node:22-alpine` by digest (Dependabot `docker` ecosystem, R20). Done (all three `FROM` lines).
 - `docker-compose.ghcr.yml` is **published as a release asset** (`ci.yml` ~894–931), so users deploy it as is. Changes:
-  - add `read_only: true` with `tmpfs: /tmp`;
-  - add `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`;
-  - add memory and CPU limits;
-  - drop the obsolete `version:` key;
-  - default to the versioned tag the release step already substitutes, rather than `:latest`.
+  - add `read_only: true` with `tmpfs: /tmp`; done;
+  - add `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`; done;
+  - add memory and CPU limits; **commented guidance only** (`mem_limit`, `cpus`), since the right size depends on the host
+    and a backup or restore of a large invoice folder needs headroom;
+  - drop the obsolete `version:` key; done;
+  - default to the versioned tag the release step already substitutes, rather than `:latest`. **Not changed:** the release
+    job's `sed` replaces the literal `:latest`, so the in-repo file must keep it as the placeholder; the published asset
+    already carries the version tag.
 
   Production already runs with `CapDrop [ALL]` and `no-new-privileges` (earlier spec), so this brings the published
-  file in line.
+  file in line. **Tested:** the image was built locally and run with `--read-only --tmpfs /tmp --cap-drop ALL
+  --security-opt no-new-privileges --memory 512m --cpus 1`; health, the web page, a manual backup, a download, a
+  restore by file name and a restore by upload all worked, with no `EROFS`/`EACCES` in the log.
 - Fix the startup log in `server.js`: it says "500 req/min general, 10 uploads/15min", but the real limits are 1000 and 30.
-  Build the text from the limiter constants.
+  Build the text from the limiter constants. Done (`RATE_LIMITS`).
 
 ---
 
@@ -358,7 +372,7 @@ Order is by risk, then effort. Each row is one PR.
 | 6 | `feature/db-pragmas-and-sync-log` | R9, R10, R13, R6 | M | Backup suites; `sseService.broadcast` PBT updated |
 | 7 | `feature/analytics-sql-aggregates` | R8, R11 | M | Analytics unit + PBT; cold anomaly timing; concurrency test |
 | 8 | `feature/frontend-bundle` | R15, R17 | S–M | `vite build` sizes; bundle budget step |
-| 9 | `feature/ci-hardening` | R19, R20, R21 (rest), R22 | M | CI run; `actionlint` |
+| 9 | `feature/ci-hardening` (done, except R21 rest) | R19, R20, R22 | M | CI run; `actionlint`; local hardened `docker run` |
 | 10 | ongoing | R14, R18, R25 | — | Per file when touched; R25 lint ratchet |
 
 Dependencies:
@@ -395,10 +409,10 @@ Dependencies:
 - [ ] R17 Cents-safe expense total
 
 **Phase 4 — CI/CD**
-- [ ] R19 Lint cap = current count; `format:check`
-- [ ] R20 CodeQL, dependency review, Hadolint, SHA pins, Dependabot `docker`, `--omit=dev` audit gate
+- [~] R19 Lint cap = current count (PR 7). `format:check` dropped (1,195 unformatted files; see R19)
+- [x] R20 CodeQL, dependency review, third-party and new actions pinned by SHA, Dependabot `docker`, `--omit=dev` audit gate (PR 7). Hadolint evaluated and skipped; first-party actions left on major tags (see R20)
 - [ ] R21 Smoke suite (started in PR 3: auth gate, cross-site guard, body limits; still to add: legacy restore), coverage floors, nightly PBT
-- [ ] R22 Dockerfile and published compose hardening; startup log text
+- [x] R22 Dockerfile and published compose hardening; startup log text (PR 7; compose tested read-only)
 
 ### Docs to update with the work
 
@@ -516,6 +530,20 @@ Dependencies:
 - **Upgrade effect to mention in release notes.** Nobody is signed out by the upgrade itself (tokens without `ver` stay valid),
   but changing the password signs out every device, and a password gate user who has a 4 to 7 character password must pick
   8 or more the next time they change it.
+
+### PR 7 — `feature/ci-hardening` (R19, R20, R22)
+
+- **CI.** Lint cap 514 (was 587). The security audit blocks on production dependencies only and lists dev-dependency
+  advisories in the job summary. `dorny/paths-filter` pinned by SHA.
+- **New workflows.** `codeql.yml` and `dependency-review.yml` (see R20). Their first run is on this PR, so check that both
+  pass; the dependency review needs the repository's dependency graph, which should be on for a public repository.
+- **Dockerfile.** `npm rebuild esbuild` removed; base image pinned by digest; Dependabot `docker` ecosystem added.
+- **Compose.** `docker-compose.ghcr.yml` hardened (read-only root, `/tmp` tmpfs, no capabilities, no-new-privileges, obsolete
+  `version` key removed). Verified with a real hardened `docker run` (see R22).
+- **`server.js`.** The startup log line is built from `RATE_LIMITS`, which the limiters also use.
+- **Validation.** `actionlint` (v1.7 container) clean on every workflow; the CI-enforcement script tests (8 suites, 89 tests)
+  pass; ESLint is at the cap (514, exit 0); a local `docker build` succeeds. Not run: the workflows themselves (they run on
+  this PR).
 
 ## Cross-check log
 

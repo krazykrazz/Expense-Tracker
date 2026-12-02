@@ -94,42 +94,49 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" } // Allow cross-origin for local network
 }));
 
-// Rate limiting configuration
-// General API rate limit: 1000 requests per minute per IP
+// Rate limiting configuration. The limits are named once and also used for the startup log line below.
+const RATE_LIMITS = {
+  general: 1000, // per minute
+  upload: 30, // per 15 minutes
+  backup: 5, // per hour
+  authFailures: 10 // per 15 minutes
+};
+
+// General API rate limit: per minute per IP
 // Note: The app fires ~8 parallel requests on page load/month change,
 // so rapid navigation needs headroom. This is a local network app.
 const generalLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  max: 1000,
+  max: RATE_LIMITS.general,
   message: { error: 'Too many requests, please try again later' },
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => req.path === '/api/health' // Skip health checks
 });
 
-// Rate limit for file uploads: 30 per 15 minutes
+// Rate limit for file uploads
 const uploadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 30,
+  max: RATE_LIMITS.upload,
   message: { error: 'Too many file uploads, please try again later' },
   standardHeaders: true,
   legacyHeaders: false
 });
 
-// Strict rate limit for backup/restore: 5 per hour
+// Strict rate limit for backup/restore
 const backupLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: 5,
+  max: RATE_LIMITS.backup,
   message: { error: 'Too many backup operations, please try again later' },
   standardHeaders: true,
   legacyHeaders: false
 });
 
-// Brute-force guard for the password routes: 10 failed attempts per 15 minutes per IP.
+// Brute-force guard for the password routes: failed attempts per IP.
 // Successful requests are not counted, so signing in normally never uses up the allowance.
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10,
+  max: RATE_LIMITS.authFailures,
   skipSuccessfulRequests: true,
   message: { error: 'Too many failed attempts, please try again in 15 minutes' },
   standardHeaders: true,
@@ -325,7 +332,7 @@ if (shouldStartRuntime) {
       logger.info('');
       logger.info('Security features enabled:');
       logger.info('  - Helmet security headers');
-      logger.info('  - Rate limiting (500 req/min general, 10 uploads/15min, 5 backups/hr)');
+      logger.info(`  - Rate limiting (${RATE_LIMITS.general} req/min general, ${RATE_LIMITS.upload} uploads/15min, ${RATE_LIMITS.backup} backups/hr, ${RATE_LIMITS.authFailures} failed logins/15min)`);
       logger.info('  - CORS restricted (origin: ' + (process.env.CORS_ORIGIN || 'same-origin') + ')');
       logger.info('  - Auth middleware (Password_Gate: ' + (authService.isPasswordGateActive() ? 'active' : 'Open_Mode') + ')');
       logger.info('');

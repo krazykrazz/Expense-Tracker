@@ -3081,7 +3081,7 @@ In open mode the stream needs no credentials. With a password set, `EventSource`
 
 ### Get a stream ticket
 
-**Endpoint:** `POST /api/sync/ticket` (requires `Authorization: Bearer <accessToken>` when a password is set; refused with `403` for a cross-site browser request)
+**Endpoint:** `POST /api/sync/ticket` (requires `Authorization: Bearer <accessToken>` when a password is set; refused with `403` for a cross-site browser request; limited to 60 requests per minute per IP, then `429`)
 
 ```json
 HTTP/1.1 200 OK

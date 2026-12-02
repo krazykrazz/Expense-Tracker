@@ -640,7 +640,9 @@ Dependencies:
 ### PR 8 — `feature/sse-ticket` (R5)
 
 - **Backend.** `services/sseTicketService.js` (random 32-byte tickets, single use, 30 s, in memory, bounded to 200);
-  `POST /api/sync/ticket` (Bearer auth + cross-site guard); `sseAuthMiddleware` consumes a ticket and no longer accepts
+  `POST /api/sync/ticket` (60 requests per minute per IP, Bearer auth + cross-site guard; the limiter was added after CodeQL
+  flagged `js/missing-rate-limiting` on the route, which is mounted ahead of the global limiter);
+  `sseAuthMiddleware` consumes a ticket and no longer accepts
   `?token=`. `server.js` mounts `syncRoutes` directly; the routes carry their own auth.
 - **Frontend.** `useDataSync.connect()` stays synchronous in open mode (so the 13 existing hook suites are untouched). With a
   password it requests a ticket through `authAwareFetch`, then opens `?ticket=`. A `connectSeqRef` counter plus the

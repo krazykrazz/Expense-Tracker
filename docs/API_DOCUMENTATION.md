@@ -16,7 +16,8 @@ http://localhost:2626/api  # Local backend (default PORT); the Vite dev server p
 Authentication is optional (see [Authentication API](#authentication-api)).
 
 - **Open mode** (no password set): every endpoint is accessible without credentials.
-- **Password gate** (password set): every `/api` endpoint requires `Authorization: Bearer <accessToken>`, except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login` and `POST /api/auth/refresh`. The access token comes from login/refresh; the refresh token is an HTTP-only cookie. The SSE stream (`/api/sync/events`) takes the token as a `?token=` query parameter.
+- **Password gate** (password set): every `/api` endpoint requires `Authorization: Bearer <accessToken>`, except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login` and `POST /api/auth/refresh`. The access token (15 minutes) comes from login/refresh; the refresh token (7 days) is an HTTP-only cookie, which is `Secure` when the request arrived over HTTPS (behind a reverse proxy). A refresh token is not accepted as an access token. The SSE stream (`/api/sync/events`) takes the token as a `?token=` query parameter.
+- **Sessions end** when the password is set, changed or removed (every earlier access and refresh token stops working), when that session logs out (its refresh token is revoked; an access token already issued stays valid until it expires), and 30 days after the login that started it (refreshing does not extend this).
 - **Cross-site requests** (both modes): a `POST`, `PUT`, `PATCH` or `DELETE` that a browser marks `Sec-Fetch-Site: cross-site` (a page on another site submitting a form to the app) is refused with `403 { error: 'Cross-site requests are not allowed' }`, unless its `Origin` is the one set in `CORS_ORIGIN`. The app's own pages send `same-origin`; clients that send no `Sec-Fetch-Site` (scripts, curl) are not affected.
 
 ### Rate Limiting
@@ -26,6 +27,7 @@ Authentication is optional (see [Authentication API](#authentication-api)).
 | All `/api` routes (except `GET /api/health` and `/api/sync`) | 1000 requests | 1 minute |
 | `POST /api/invoices/upload`, `POST /api/payment-methods/:id/statements` | 30 requests | 15 minutes |
 | `POST /api/backup/manual`, `/api/backup/restore`, `/api/backup/restore-archive` | 5 requests | 1 hour |
+| `POST /api/auth/login`, `PUT /api/auth/password`, `DELETE /api/auth/password` | 10 **failed** requests per IP (successful ones are not counted) | 15 minutes |
 
 Rate-limited requests get `429` with `{ "error": "Too many requests, please try again later" }` (message varies by limiter) and standard `RateLimit-*` headers.
 
@@ -3313,9 +3315,11 @@ HTTP/1.1 401 Unauthorized
 }
 ```
 
+After 10 failed attempts from one IP within 15 minutes the endpoint answers `429 { "error": "Too many failed attempts, please try again in 15 minutes" }`.
+
 **Notes:**
 - Uses constant-time bcrypt comparison to prevent timing attacks
-- Logs `auth_login` or `auth_login_failed` event to activity_logs
+- Logs `auth_login` or `auth_login_failed` event to activity_logs (auth events are not broadcast to other tabs)
 
 ---
 
@@ -3345,11 +3349,15 @@ HTTP/1.1 401 Unauthorized
 }
 ```
 
+**Notes:**
+- Refused (401) when the token was issued before a password change, was logged out, is older than the 30-day session cap, or the password gate is off.
+- Each refresh issues a new refresh token with a new `jti`; the session start (`authAt`) carries over.
+
 ---
 
 ### 4. Logout
 
-Clear the refresh token cookie and end the session.
+Revoke the session's refresh token, clear the cookie and end the session.
 
 **Endpoint:** `POST /api/auth/logout`
 
@@ -3385,7 +3393,7 @@ Set a new password or change the existing password.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | currentPassword | string | When Password_Gate active | Current password for verification |
-| newPassword | string | Yes | New password (minimum 4 characters) |
+| newPassword | string | Yes | New password (minimum 8 characters; an existing shorter password keeps working until it is changed) |
 
 **Success Response:**
 ```json
@@ -3395,11 +3403,13 @@ HTTP/1.1 200 OK
 }
 ```
 
+Every token issued before the change stops working, so the caller must log in again (the app does this automatically).
+
 **Error Responses:**
 ```json
 HTTP/1.1 400 Bad Request
 {
-  "error": "Password must be at least 4 characters"
+  "error": "Password must be at least 8 characters"
 }
 ```
 

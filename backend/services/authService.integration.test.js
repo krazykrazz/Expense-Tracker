@@ -146,9 +146,9 @@ describe('Auth Service Integration Tests', () => {
       expect(isValid).toBe(true);
     });
 
-    test('rejects password shorter than 4 characters', async () => {
-      await expect(authService.setPassword(null, 'abc')).rejects.toThrow(
-        'Password must be at least 4 characters'
+    test('rejects password shorter than 8 characters', async () => {
+      await expect(authService.setPassword(null, 'abcdefg')).rejects.toThrow(
+        'Password must be at least 8 characters'
       );
 
       // Verify no password was set
@@ -158,28 +158,28 @@ describe('Auth Service Integration Tests', () => {
 
     test('rejects empty password', async () => {
       await expect(authService.setPassword(null, '')).rejects.toThrow(
-        'Password must be at least 4 characters'
+        'Password must be at least 8 characters'
       );
     });
 
     test('rejects null password', async () => {
       await expect(authService.setPassword(null, null)).rejects.toThrow(
-        'Password must be at least 4 characters'
+        'Password must be at least 8 characters'
       );
     });
 
-    test('accepts password of exactly 4 characters', async () => {
-      await authService.setPassword(null, 'abcd');
+    test('accepts password of exactly 8 characters', async () => {
+      await authService.setPassword(null, 'abcdefgh');
 
       const user = await userRepository.findByUsername('admin');
-      const isValid = await bcrypt.compare('abcd', user.password_hash);
+      const isValid = await bcrypt.compare('abcdefgh', user.password_hash);
       expect(isValid).toBe(true);
     });
 
     test('requires current password when Password_Gate is active', async () => {
       await authService.setPassword(null, 'original');
 
-      await expect(authService.setPassword(null, 'newpass')).rejects.toThrow(
+      await expect(authService.setPassword(null, 'newpass12')).rejects.toThrow(
         'Current password is required'
       );
     });
@@ -187,7 +187,7 @@ describe('Auth Service Integration Tests', () => {
     test('rejects incorrect current password', async () => {
       await authService.setPassword(null, 'original');
 
-      await expect(authService.setPassword('wrongpass', 'newpass')).rejects.toThrow(
+      await expect(authService.setPassword('wrongpass', 'newpass12')).rejects.toThrow(
         'Current password is incorrect'
       );
     });
@@ -511,18 +511,18 @@ describe('Auth Service Integration Tests', () => {
 
     test('multiple transitions: set → remove → set again', async () => {
       // First cycle
-      await authService.setPassword(null, 'first');
+      await authService.setPassword(null, 'firstpass');
       expect(authService.isPasswordGateActive()).toBe(true);
-      await authService.removePassword('first');
+      await authService.removePassword('firstpass');
       expect(authService.isPasswordGateActive()).toBe(false);
 
       // Second cycle
-      await authService.setPassword(null, 'second');
+      await authService.setPassword(null, 'secondpass');
       expect(authService.isPasswordGateActive()).toBe(true);
-      const { accessToken } = await authService.login('second');
+      const { accessToken } = await authService.login('secondpass');
       expect(accessToken).toBeDefined();
 
-      await authService.removePassword('second');
+      await authService.removePassword('secondpass');
       expect(authService.isPasswordGateActive()).toBe(false);
     });
 
@@ -530,10 +530,10 @@ describe('Auth Service Integration Tests', () => {
       await authService.setPassword(null, 'original');
       expect(authService.isPasswordGateActive()).toBe(true);
 
-      await authService.setPassword('original', 'changed');
+      await authService.setPassword('original', 'changed01');
       expect(authService.isPasswordGateActive()).toBe(true);
 
-      await authService.setPassword('changed', 'changed2');
+      await authService.setPassword('changed01', 'changed02');
       expect(authService.isPasswordGateActive()).toBe(true);
     });
   });

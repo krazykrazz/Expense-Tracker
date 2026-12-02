@@ -314,10 +314,13 @@ The only workflows were `ci.yml`, `release.yml`, `version-check.yml` and `ghcr-c
   or critical *runtime* dependency findings). **Hadolint evaluated and not added:** on the current Dockerfile it reports only
   things that are intentional (unpinned `apk add` versions, a shell-form `HEALTHCHECK`), so a gate adds noise and finds nothing.
 - Pin third-party actions by commit SHA. Dependabot's `github-actions` ecosystem already updates them. Add the `docker`
-  ecosystem for base images (see R22). **Done in part (PR 7):** `dorny/paths-filter` (the one third-party action) and the new
-  actions are pinned by SHA with a `# vN` comment. GitHub's own `actions/*` and Docker's actions stay on major tags by
-  decision: they are first-party and Dependabot-tracked, and pinning all 41 `uses:` lines is a large churn for little
-  risk reduction. The Dependabot `docker` ecosystem is added.
+  ecosystem for base images (see R22). **Not done for `dorny/paths-filter`, and why:** the repository's allowed-actions
+  list (Settings > Actions) names `dorny/paths-filter@v3` and `@v4` explicitly, so a SHA reference is not permitted. A first
+  attempt with the SHA made the whole CI workflow fail at startup (`startup_failure`, "workflow file issue"), which is how
+  this was found. To pin it, the owner would first add `dorny/paths-filter@*` (or the SHA) to that list. The actions added
+  by PR 7 are pinned by SHA with a `# vN` comment; they are covered by the list (`actions/*` and GitHub-owned). GitHub's own
+  `actions/*` and Docker's actions stay on major tags by decision: they are first-party and Dependabot-tracked, and pinning
+  all 41 `uses:` lines is a large churn for little risk reduction. The Dependabot `docker` ecosystem is added.
 - `security-audit` (`ci.yml` ~558–634): run `npm audit --omit=dev --audit-level=high` as the blocking check, and report
   dev-dependency advisories without blocking. **Done (PR 7).**
 - Optional: Trivy `fs` mode on PRs; today Trivy scans only the image built on `main` (`ci.yml` ~743). Not done.
@@ -410,7 +413,7 @@ Dependencies:
 
 **Phase 4 — CI/CD**
 - [~] R19 Lint cap = current count (PR 7). `format:check` dropped (1,195 unformatted files; see R19)
-- [x] R20 CodeQL, dependency review, third-party and new actions pinned by SHA, Dependabot `docker`, `--omit=dev` audit gate (PR 7). Hadolint evaluated and skipped; first-party actions left on major tags (see R20)
+- [x] R20 CodeQL, dependency review, Dependabot `docker`, `--omit=dev` audit gate (PR 7). Not done: SHA-pinning `dorny/paths-filter` (blocked by the repo's allowed-actions list), Hadolint (skipped), first-party actions on major tags (see R20)
 - [ ] R21 Smoke suite (started in PR 3: auth gate, cross-site guard, body limits; still to add: legacy restore), coverage floors, nightly PBT
 - [x] R22 Dockerfile and published compose hardening; startup log text (PR 7; compose tested read-only)
 
@@ -534,7 +537,7 @@ Dependencies:
 ### PR 7 — `feature/ci-hardening` (R19, R20, R22)
 
 - **CI.** Lint cap 514 (was 587). The security audit blocks on production dependencies only and lists dev-dependency
-  advisories in the job summary. `dorny/paths-filter` pinned by SHA.
+  advisories in the job summary.
 - **New workflows.** `codeql.yml` and `dependency-review.yml` (see R20). Their first run is on this PR, so check that both
   pass; the dependency review needs the repository's dependency graph, which should be on for a public repository.
 - **Dockerfile.** `npm rebuild esbuild` removed; base image pinned by digest; Dependabot `docker` ecosystem added.

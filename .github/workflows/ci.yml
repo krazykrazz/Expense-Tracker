@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Evaluate path filters
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -74,7 +74,7 @@ jobs:
       # Anything that isn't documentation. A separate step because `every` applies to all of a step's
       # filters: a file counts only if it matches '**' and none of the documentation patterns.
       - name: Detect non-documentation changes
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        uses: dorny/paths-filter@v4
         id: code_filter
         with:
           predicate-quantifier: 'every'

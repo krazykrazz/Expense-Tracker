@@ -151,7 +151,7 @@ describe('Auth Activity Logging - Integration Tests', () => {
   describe('Password Gate Enabled Event (Requirement 2.7)', () => {
     test('should log auth_password_gate_enabled when setting password from Open_Mode', async () => {
       // Act — transition from Open_Mode to Password_Gate
-      await authService.setPassword(null, 'newpass');
+      await authService.setPassword(null, 'newpass12');
       await waitForLogging();
 
       // Assert

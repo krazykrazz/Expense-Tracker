@@ -50,8 +50,10 @@ function extractBearerToken(authHeader) {
  */
 async function verifyToken(token) {
   const secret = await authService.getJwtSecret();
+  const authRequired = () => Object.assign(new Error('Authentication required'), { statusCode: 401, code: 'AUTH_REQUIRED' });
+  let decoded;
   try {
-    return jwt.verify(token, secret);
+    decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
       const error = new Error('Token expired');
@@ -59,11 +61,13 @@ async function verifyToken(token) {
       error.code = 'TOKEN_EXPIRED';
       throw error;
     }
-    const error = new Error('Authentication required');
-    error.statusCode = 401;
-    error.code = 'AUTH_REQUIRED';
-    throw error;
+    throw authRequired();
   }
+  // A refresh token is only for /api/auth/refresh, and a token from before a password change is revoked
+  if (decoded.type === 'refresh' || !authService.isCurrentTokenVersion(decoded)) {
+    throw authRequired();
+  }
+  return decoded;
 }
 
 // ─── Main auth middleware ───

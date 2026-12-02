@@ -16,7 +16,7 @@ http://localhost:2626/api  # Local backend (default PORT); the Vite dev server p
 Authentication is optional (see [Authentication API](#authentication-api)).
 
 - **Open mode** (no password set): every endpoint is accessible without credentials.
-- **Password gate** (password set): every `/api` endpoint requires `Authorization: Bearer <accessToken>`, except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login` and `POST /api/auth/refresh`. The access token (15 minutes) comes from login/refresh; the refresh token (7 days) is an HTTP-only cookie, which is `Secure` when the request arrived over HTTPS (behind a reverse proxy). A refresh token is not accepted as an access token. The SSE stream (`/api/sync/events`) takes the token as a `?token=` query parameter.
+- **Password gate** (password set): every `/api` endpoint requires `Authorization: Bearer <accessToken>`, except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login` and `POST /api/auth/refresh`. The access token (15 minutes) comes from login/refresh; the refresh token (7 days) is an HTTP-only cookie, which is `Secure` when the request arrived over HTTPS (behind a reverse proxy). A refresh token is not accepted as an access token. The SSE stream (`/api/sync/events`) takes a single-use ticket as `?ticket=` (see `POST /api/sync/ticket`); the access token is not accepted in the URL.
 - **Sessions end** when the password is set, changed or removed (every earlier access and refresh token stops working), when that session logs out (its refresh token is revoked; an access token already issued stays valid until it expires), and 30 days after the login that started it (refreshing does not extend this).
 - **Cross-site requests** (both modes): a `POST`, `PUT`, `PATCH` or `DELETE` that a browser marks `Sec-Fetch-Site: cross-site` (a page on another site submitting a form to the app) is refused with `403 { error: 'Cross-site requests are not allowed' }`, unless its `Origin` is the one set in `CORS_ORIGIN`. The app's own pages send `same-origin`; clients that send no `Sec-Fetch-Site` (scripts, curl) are not affected.
 
@@ -245,7 +245,8 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | GET | `/api/health` | Health check (public; 503 if the database is unreachable) |
 | GET | `/api/version` | Version, commit, build date, `startupId` |
 | GET | `/api/version/check-update` | Check GitHub Releases for a newer version |
-| GET | `/api/sync/events` | Server-Sent Events stream for real-time sync |
+| GET | `/api/sync/events` | Server-Sent Events stream for real-time sync (with a password set: `?ticket=` from the endpoint below) |
+| POST | `/api/sync/ticket` | Single-use, 30-second ticket for opening the stream (Bearer token required when a password is set) |
 
 ### Notifications — `notificationRoutes.js`
 
@@ -3071,6 +3072,25 @@ HTTP/1.1 200 OK
 The real-time sync endpoint provides a persistent Server-Sent Events (SSE) stream. Clients subscribe once and receive lightweight push notifications whenever data changes on the server. No polling required.
 
 The SSE route bypasses the general rate limiter so connections are not subject to the 200 req/min limit.
+
+---
+
+## Authentication
+
+In open mode the stream needs no credentials. With a password set, `EventSource` cannot send an `Authorization` header, so the client first asks for a ticket and uses that in the URL instead of its access token (which would otherwise end up in proxy and access logs):
+
+### Get a stream ticket
+
+**Endpoint:** `POST /api/sync/ticket` (requires `Authorization: Bearer <accessToken>` when a password is set; refused with `403` for a cross-site browser request)
+
+```json
+HTTP/1.1 200 OK
+Cache-Control: no-store
+
+{ "ticket": "<64 hex characters>", "expiresInSeconds": 30 }
+```
+
+Then connect with `GET /api/sync/events?ticket=<ticket>`. A ticket works **once** and for 30 seconds; a missing, used, expired or unknown ticket (or the access token passed as `?token=`) gets `401`. Tickets are kept in memory only, so a server restart drops them and clients request a new one. A client that loses its stream asks for a fresh ticket before reconnecting.
 
 ---
 

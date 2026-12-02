@@ -302,39 +302,40 @@ describe('Auth Middleware Integration Tests', () => {
     });
   });
 
-  describe('SSE query param auth', () => {
-    test('Open_Mode: SSE endpoint accessible without token', async () => {
+  describe('SSE ticket auth', () => {
+    const sseTicketService = require('../services/sseTicketService');
+
+    test('Open_Mode: SSE endpoint accessible without a ticket', async () => {
       await resetToOpenMode();
       const res = await request(app).get('/api/events').expect(200);
       expect(res.body.data).toBe('sse');
     });
 
-    test('Password_Gate: SSE endpoint rejects without token query param', async () => {
+    test('Password_Gate: SSE endpoint rejects a request without a ticket', async () => {
       await enablePasswordGate();
       const res = await request(app).get('/api/events').expect(401);
       expect(res.body.code).toBe('AUTH_REQUIRED');
     });
 
-    test('Password_Gate: SSE endpoint accepts valid token in query param', async () => {
+    test('Password_Gate: SSE endpoint accepts a valid ticket, once', async () => {
+      await enablePasswordGate();
+      const { ticket } = sseTicketService.issue();
+
+      await request(app).get(`/api/events?ticket=${ticket}`).expect(200);
+      const reused = await request(app).get(`/api/events?ticket=${ticket}`).expect(401);
+      expect(reused.body.code).toBe('AUTH_REQUIRED');
+    });
+
+    test('Password_Gate: SSE endpoint no longer accepts the access token in the URL', async () => {
       await enablePasswordGate();
       const token = await generateValidToken();
-      const res = await request(app).get(`/api/events?token=${token}`).expect(200);
-      expect(res.body.data).toBe('sse');
-      expect(res.body.user).toBeDefined();
-      expect(res.body.user.username).toBe('admin');
+      await request(app).get(`/api/events?token=${token}`).expect(401);
+      await request(app).get(`/api/events?ticket=${token}`).expect(401);
     });
 
-    test('Password_Gate: SSE endpoint rejects expired token in query param', async () => {
+    test('Password_Gate: SSE endpoint rejects an unknown ticket', async () => {
       await enablePasswordGate();
-      const token = await generateExpiredToken();
-      const res = await request(app).get(`/api/events?token=${token}`).expect(401);
-      expect(res.body.code).toBe('TOKEN_EXPIRED');
-    });
-
-    test('Password_Gate: SSE endpoint rejects invalid token in query param', async () => {
-      await enablePasswordGate();
-      const res = await request(app).get('/api/events?token=invalid-jwt').expect(401);
-      expect(res.body.code).toBe('AUTH_REQUIRED');
+      await request(app).get('/api/events?ticket=not-a-ticket').expect(401);
     });
   });
 

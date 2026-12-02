@@ -371,6 +371,19 @@ Each test job records its start time and finishes with a `Check runtime budget` 
 - Budgets are ~2x the observed median so only a material slowdown trips them (see the comments in `test-budget.json`)
 - Override: `[skip-budget]` in the commit message. The script reads `github.event.head_commit.message`, which only exists on `push` events — the override has no effect on `pull_request` runs
 
+## Nightly Workflow
+
+`.github/workflows/nightly.yml` runs at 05:23 UTC on the default branch (and on demand through **Run workflow**, which accepts the number of cases). It is not part of the required checks; a red run means "look at it", and nothing blocks a merge.
+
+| Job | What it does |
+|-----|--------------|
+| `Deep PBT Shard 1/3 … 3/3` | The property-based tests at `FAST_CHECK_NUM_RUNS=200` (pull requests use 15), split like the CI shards; shard 1 also runs the serial backup suites |
+| `Coverage Floors` | One serial `jest --runInBand --coverage` run with `backend/jest.coverage.config.js`, which adds the per-path floors from `backend/coverage-floors.json` (`middleware/`, `services/authService.js`, `services/backupService.js`, `database/`) to the `package.json` config. There is no global threshold. |
+
+- The floors sit a few points under the measured values (statements/lines/functions/branches), so they catch a path losing its tests, not ordinary drift. Raise a floor when coverage of that path rises; lower one only with a reason in the PR.
+- The floors are in a config file, not in `package.json`, because `npm run test:coverage` skips the serial backup suites and `backupService` would always miss its floor there. Jest also ignores path-keyed thresholds passed on the command line, so they must come from a config.
+- A failing property is a real finding: fast-check prints the seed and counterexample in the job log, and each shard uploads its JSON results as an artifact.
+
 ### Performance Test Exclusion
 
 The frontend tests exclude `App.performance.test.jsx` because:

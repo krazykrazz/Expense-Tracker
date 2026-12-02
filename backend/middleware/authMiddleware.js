@@ -84,8 +84,9 @@ async function authMiddleware(req, res, next) {
       return next();
     }
 
-    // Public endpoints — always accessible
-    if (isPublicEndpoint(req.method, req.path)) {
+    // Public endpoints — always accessible. Inside `app.use('/api', ...)` req.path has the mount point stripped,
+    // so compare against baseUrl + path (the full path), which is also correct when mounted at the root.
+    if (isPublicEndpoint(req.method, (req.baseUrl || '') + req.path)) {
       return next();
     }
 

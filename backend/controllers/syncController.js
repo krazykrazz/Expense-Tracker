@@ -5,7 +5,18 @@
 
 const crypto = require('crypto');
 const sseService = require('../services/sseService');
+const sseTicketService = require('../services/sseTicketService');
 const logger = require('../config/logger');
+
+/**
+ * Issue a single-use ticket for opening the SSE stream
+ * POST /api/sync/ticket
+ * Returns: { ticket, expiresInSeconds }
+ */
+function issueTicket(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(sseTicketService.issue());
+}
 
 /**
  * Handle a new SSE connection
@@ -61,4 +72,4 @@ function handleSSEConnection(req, res) {
   req.on('close', () => cleanup());
 }
 
-module.exports = { handleSSEConnection };
+module.exports = { handleSSEConnection, issueTicket };

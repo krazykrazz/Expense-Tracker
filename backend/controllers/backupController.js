@@ -1,5 +1,6 @@
 const backupService = require('../services/backupService');
 const logger = require('../config/logger');
+const { sendServerError } = require('../middleware/errorHandler');
 const fs = require('fs');
 const path = require('path');
 const { DB_PATH } = require('../database/db');
@@ -31,7 +32,7 @@ async function getBackupConfig(req, res) {
       nextBackup: nextBackup ? nextBackup.toISOString() : null
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -90,7 +91,7 @@ async function performManualBackup(req, res) {
     const result = await backupService.performBackup(null, { trigger: 'manual' });
     res.status(200).json(result);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -137,8 +138,7 @@ async function downloadBackup(req, res) {
 
     fileStream.pipe(res);
   } catch (error) {
-    logger.error('Download backup error:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -151,7 +151,7 @@ async function getBackupList(req, res) {
     const backups = backupService.getBackupList();
     res.status(200).json(backups);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -164,8 +164,7 @@ async function getStorageStats(req, res) {
     const stats = await backupService.getStorageStats();
     res.status(200).json(stats);
   } catch (error) {
-    logger.error('Error getting storage stats:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -218,8 +217,7 @@ async function restoreFromArchive(req, res) {
       message: result.message
     });
   } catch (error) {
-    logger.error('Restore from archive error:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -326,8 +324,7 @@ async function restoreBackup(req, res) {
       fs.unlinkSync(req.file.path);
     }
     
-    logger.error('Restore error:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 

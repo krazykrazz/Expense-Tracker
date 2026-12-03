@@ -90,6 +90,29 @@ const arbExpense = fc.record({
 
 const arbExpenseSet = fc.array(arbExpense, { minLength: 1, maxLength: 20 });
 
+// Found by the nightly deep run (seed 12345, case 71 of 200): six categories, with Entertainment and Other tied at $0.11
+// for 5th place. SQLite's `ORDER BY total DESC` gave no defined order for the tie.
+const TIE_FOR_FIFTH_PLACE = [
+  { place: 'Sobeys', amount: 80.59, type: 'Insurance' },
+  { place: 'Shoppers', amount: 499.94, type: 'Gas' },
+  { place: 'Metro', amount: 0.16, type: 'Subscriptions' },
+  { place: 'Home Depot', amount: 116.25, type: 'Gas' },
+  { place: 'Home Depot', amount: 0.11, type: 'Entertainment' },
+  { place: 'Loblaws', amount: 22.03, type: 'Insurance' },
+  { place: 'Loblaws', amount: 158.84, type: 'Utilities' },
+  { place: 'Amazon', amount: 0.11, type: 'Other' },
+];
+
+// The same shape for merchants: six merchants, Metro and Tim Hortons tied at $0.11 for 5th place
+const MERCHANT_TIE_FOR_FIFTH_PLACE = [
+  { place: 'Costco', amount: 500, type: 'Groceries' },
+  { place: 'Walmart', amount: 400, type: 'Groceries' },
+  { place: 'Amazon', amount: 300, type: 'Other' },
+  { place: 'Loblaws', amount: 200, type: 'Groceries' },
+  { place: 'Tim Hortons', amount: 0.11, type: 'Dining Out' },
+  { place: 'Metro', amount: 0.11, type: 'Groceries' },
+];
+
 const arbBudget = fc.record({
   category: fc.constantFrom(...categories),
   limit: fc.integer({ min: 100, max: 500000 }).map(n => n / 100),
@@ -158,15 +181,17 @@ describe('MonthlySummaryService — PBT', () => {
             expect(cat.total).toBeCloseTo(expected, 1);
           }
 
-          // Top 5 are the highest-total categories
+          // Top 5 are the highest-total categories. The totals are shown to the cent, so equal cents tie, and a tie is
+          // ordered by name: the service must give the same order every time.
           const sortedCats = Object.entries(catTotals)
-            .sort((a, b) => b[1] - a[1])
+            .sort((a, b) => Math.round(b[1] * 100) - Math.round(a[1] * 100) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
             .slice(0, 5)
             .map(([name]) => name);
           const returnedCats = topCategories.map(c => c.category);
           expect(returnedCats).toEqual(sortedCats);
         }),
-        dbPbtOptions()
+        // The nightly run (seed 12345, case 71 of 200) found a tie for 5th place: Entertainment and Other both $0.11.
+        dbPbtOptions({ examples: [[TIE_FOR_FIFTH_PLACE]] })
       );
     });
   });
@@ -214,15 +239,16 @@ describe('MonthlySummaryService — PBT', () => {
             expect(m.total).toBeCloseTo(expected, 1);
           }
 
-          // Top 5 are the highest
+          // Top 5 are the highest. Equal cents tie, and a tie is ordered by name (see the categories property).
           const sortedMerch = Object.entries(merchTotals)
-            .sort((a, b) => b[1] - a[1])
+            .sort((a, b) => Math.round(b[1] * 100) - Math.round(a[1] * 100) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
             .slice(0, 5)
             .map(([name]) => name);
           const returnedMerch = topMerchants.map(m => m.merchant);
           expect(returnedMerch).toEqual(sortedMerch);
         }),
-        dbPbtOptions()
+        // Six merchants, two tied at $0.11 for 5th place (the merchant form of the nightly's category counterexample)
+        dbPbtOptions({ examples: [[MERCHANT_TIE_FOR_FIFTH_PLACE]] })
       );
     });
   });

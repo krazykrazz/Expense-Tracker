@@ -13,6 +13,7 @@ const balanceCalculationService = require('../services/balanceCalculationService
 const paymentSuggestionService = require('../services/paymentSuggestionService');
 const migrationService = require('../services/migrationService');
 const autoPaymentLoggerService = require('../services/autoPaymentLoggerService');
+const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Create a new payment entry for a loan
@@ -49,7 +50,7 @@ async function createPayment(req, res) {
         error.message.includes('Balance override')) {
       return res.status(400).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -73,7 +74,7 @@ async function getPayments(req, res) {
     if (error.message === 'Loan not found') {
       return res.status(404).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -109,7 +110,7 @@ async function getPaymentById(req, res) {
     
     res.status(200).json(payment);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -164,7 +165,7 @@ async function updatePayment(req, res) {
         error.message.includes('Balance override')) {
       return res.status(400).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -206,7 +207,7 @@ async function deletePayment(req, res) {
     if (error.message === 'Loan not found') {
       return res.status(404).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+        sendServerError(req, res, error);
   }
 }
 
@@ -231,7 +232,7 @@ async function getCalculatedBalance(req, res) {
     if (error.message === 'Loan not found') {
       return res.status(404).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -255,7 +256,7 @@ async function getBalanceHistory(req, res) {
     if (error.message === 'Loan not found') {
       return res.status(404).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -282,7 +283,7 @@ async function getPaymentSuggestion(req, res) {
     if (error.message === 'Payment suggestions are not available for lines of credit') {
       return res.status(400).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -309,7 +310,7 @@ async function previewMigration(req, res) {
     if (error.message === 'Migration is only available for loans and mortgages') {
       return res.status(400).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -336,7 +337,7 @@ async function migrateBalances(req, res) {
     if (error.message === 'Migration is only available for loans and mortgages') {
       return res.status(400).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -404,7 +405,7 @@ async function autoLogPayment(req, res) {
         error.message === 'A payment already exists for this loan this month') {
       return res.status(400).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 

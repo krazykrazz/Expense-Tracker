@@ -151,6 +151,7 @@ export const API_ENDPOINTS = {
   
   // Real-time sync (SSE)
   SYNC_EVENTS: `${API_BASE_URL}/api/sync/events`,
+  SYNC_TICKET: `${API_BASE_URL}/api/sync/ticket`,
 
   // Health
   HEALTH: `${API_BASE_URL}/api/health`,

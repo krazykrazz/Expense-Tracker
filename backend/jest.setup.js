@@ -25,9 +25,12 @@ const { getTestDatabase, closeTestDatabase, closeDatabase } = require('./databas
 // Detect CI environment
 const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true';
 
-// Global test timeout - longer in CI due to slower runners
+// Global test timeout - longer in CI due to slower runners. A property-based test runs FAST_CHECK_NUM_RUNS cases inside
+// one jest test, so its runtime grows with that number: the nightly deep run (200 cases) timed out suites that pass at
+// CI's 15. Allow 2 s per case; at 15 cases or fewer this is below the base value and nothing changes.
 const baseTimeout = isCI ? 45000 : 30000;
-jest.setTimeout(baseTimeout);
+const pbtRuns = parseInt(process.env.FAST_CHECK_NUM_RUNS, 10) || 0;
+jest.setTimeout(Math.max(baseTimeout, pbtRuns * 2000));
 
 // Ensure required directories exist for file-based tests
 const ensureTestDirectories = () => {

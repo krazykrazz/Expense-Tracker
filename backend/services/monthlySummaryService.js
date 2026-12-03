@@ -64,7 +64,7 @@ class MonthlySummaryService {
        FROM expenses
        WHERE date >= ? AND date < ?
        GROUP BY type
-       ORDER BY total DESC
+       ORDER BY ROUND(total, 2) DESC, category ASC
        LIMIT 5`,
       [range.start, range.end]
     );
@@ -84,7 +84,7 @@ class MonthlySummaryService {
        WHERE date >= ? AND date < ?
          AND place IS NOT NULL AND place != ''
        GROUP BY place
-       ORDER BY total DESC
+       ORDER BY ROUND(total, 2) DESC, merchant ASC
        LIMIT 5`,
       [range.start, range.end]
     );

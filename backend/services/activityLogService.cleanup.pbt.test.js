@@ -17,6 +17,12 @@ const activityLogRepository = require('../repositories/activityLogRepository');
 const { getDatabase } = require('../database/db');
 const { dbPbtOptions } = require('../test/pbtArbitraries');
 
+// Every property here inserts rows one at a time, so a run takes time proportional to the number of cases. The jest
+// timeout has to grow with FAST_CHECK_NUM_RUNS (the nightly deep run uses 200; CI uses 15, where this stays 45 s / 30 s).
+const NUM_RUNS = parseInt(process.env.FAST_CHECK_NUM_RUNS, 10) || 0;
+const TEST_TIMEOUT = Math.max(process.env.CI ? 45000 : 30000, NUM_RUNS * 3000);
+jest.setTimeout(TEST_TIMEOUT);
+
 describe('activityLogService - Cleanup Properties', () => {
   let db;
 
@@ -486,7 +492,7 @@ describe('activityLogService - Cleanup Properties', () => {
         ),
         dbPbtOptions()
       );
-    }, 30000); // 30 second timeout
+    }, TEST_TIMEOUT);
 
     it('should delete oldest events first when exceeding maxCount', async () => {
       await fc.assert(
@@ -555,7 +561,7 @@ describe('activityLogService - Cleanup Properties', () => {
         ),
         dbPbtOptions()
       );
-    }, 30000); // 30 second timeout
+    }, TEST_TIMEOUT);
 
     it('should handle edge case where event count exactly equals maxCount', async () => {
       await fc.assert(
@@ -605,7 +611,7 @@ describe('activityLogService - Cleanup Properties', () => {
         ),
         dbPbtOptions()
       );
-    }, 30000); // 30 second timeout
+    }, TEST_TIMEOUT);
 
     it('should apply count-based cleanup after age-based cleanup', async () => {
       await fc.assert(
@@ -682,6 +688,6 @@ describe('activityLogService - Cleanup Properties', () => {
         ),
         dbPbtOptions()
       );
-    }, 30000); // 30 second timeout
+    }, TEST_TIMEOUT);
   });
 });

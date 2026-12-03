@@ -35,11 +35,24 @@ describe('server.js wiring', () => {
       await authService.removePassword(PASSWORD);
     });
 
-    test('GET /api/health stays public so the container health check passes', async () => {
+    test('GET /api/health stays public so the container health check passes, with only status and database', async () => {
       const res = await request(app).get('/api/health').expect(200);
 
-      expect(res.body.status).toBe('ok');
-      expect(res.body.database).toBe('connected');
+      expect(res.body).toEqual({ status: 'ok', database: 'connected' });
+    });
+
+    test('GET /api/health gives a signed-in caller the details, and treats a bad token as anonymous', async () => {
+      const signedIn = await request(app).get('/api/health').set('Authorization', `Bearer ${accessToken}`).expect(200);
+      expect(signedIn.body).toEqual(expect.objectContaining({
+        status: 'ok',
+        database: 'connected',
+        version: expect.any(String),
+        uptime: expect.any(Number),
+        sseConnections: expect.any(Number)
+      }));
+
+      const badToken = await request(app).get('/api/health').set('Authorization', 'Bearer not-a-token').expect(200);
+      expect(badToken.body).toEqual({ status: 'ok', database: 'connected' });
     });
 
     test('other API routes, including /api/version, require a token', async () => {

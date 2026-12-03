@@ -92,6 +92,15 @@ async function authMiddleware(req, res, next) {
     // Public endpoints — always accessible. Inside `app.use('/api', ...)` req.path has the mount point stripped,
     // so compare against baseUrl + path (the full path), which is also correct when mounted at the root.
     if (isPublicEndpoint(req.method, (req.baseUrl || '') + req.path)) {
+      // Optional authentication: a public route may return more to a caller who is signed in (e.g. /api/health)
+      const optionalToken = extractBearerToken(req.headers.authorization);
+      if (optionalToken) {
+        try {
+          req.user = await verifyToken(optionalToken);
+        } catch {
+          // An invalid or expired token on a public route is treated as anonymous
+        }
+      }
       return next();
     }
 

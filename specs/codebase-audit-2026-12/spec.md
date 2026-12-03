@@ -631,6 +631,10 @@ Dependencies:
   pass; ESLint is at the cap (514, exit 0); a local `docker build` succeeds; CI on the PR passed.
 - **Found by CI (see R20):** the repository's allowed-actions list names `dorny/paths-filter` by tag, so a SHA-pinned reference
   stopped the whole CI workflow from starting; it was reverted to `@v4`.
+- **Follow-up (CodeQL on test code).** The `CodeQL` check (code scanning's "new alerts" gate) failed two later PRs on
+  `js/missing-rate-limiting` and `js/bad-tag-filter`. One finding was in production code and was fixed there; another was in
+  `authMiddleware.integration.test.js`, whose hand-built app has routes with no limiter by design (and the same alert was already
+  open on `main`). `.github/codeql/codeql-config.yml` now excludes test files and fixtures from analysis.
 
 ## Cross-check log
 

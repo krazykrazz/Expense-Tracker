@@ -29,7 +29,7 @@ router.get('/items', asyncHandler(async (req, res) => {
 ## Auth
 
 - `authMiddleware` is applied to all of `/api` in `server.js`. Public endpoints are listed in `PUBLIC_ENDPOINTS` in `backend/middleware/authMiddleware.js` (`GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/refresh`); add new public endpoints there.
-- Open mode (no password) lets everything through; password gate requires `Authorization: Bearer <accessToken>`. SSE (`/api/sync`) uses `sseAuthMiddleware` with `?token=`.
+- Open mode (no password) lets everything through; password gate requires `Authorization: Bearer <accessToken>`. The SSE stream (`/api/sync/events`) takes a single-use ticket (`?ticket=`) from `POST /api/sync/ticket` (`sseAuthMiddleware`); the access token is never put in a URL.
 - `PUBLIC_ENDPOINTS` entries are full paths (`/api/...`). The middleware is mounted with `app.use('/api', ...)`, where `req.path` has the mount stripped, so it compares `req.baseUrl + req.path`. Test auth wiring against the real app (`backend/server.smoke.integration.test.js`), not a hand-built one.
 
 ## Data Access

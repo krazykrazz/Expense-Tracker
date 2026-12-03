@@ -7,8 +7,8 @@
 > **Status:** In progress. Merged: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
 > (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of R7), PR 5
 > (`feature/db-pragmas-and-sync-log`: R9, R10, R6, part of R13), PR 6 (`feature/analytics-sql-aggregates`: R8, R11) and the
-> unplanned `tar` advisory fix. Open: PR 7 (`feature/ci-hardening`: R19, R20, R22). Not started: R5, R7 (health output), R15,
-> R17, R21 (rest), R25. See [Implementation log](#implementation-log).
+> unplanned `tar` advisory fix, PR 7 (`feature/ci-hardening`: R19, R20, R22). Open: PR 8 (`feature/sse-ticket`: R5) and the
+> flaky-test fix #592. Not started: R7 (health output), R15, R17, R21 (rest), R25. See [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
 > **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
@@ -180,6 +180,11 @@ connect time. The 15-minute JWT ends up in proxy and access logs.
 - Fix: add `POST /api/sync/ticket` (authenticated). It returns a random single-use ticket valid for 30 s, kept in memory,
   and `/api/sync` accepts only that. Update `useDataSync` to fetch a ticket before each (re)connect.
 - Docs: `docs/API_DOCUMENTATION.md` endpoint row; `docs/features/REAL_TIME_SYNC.md`.
+  **Done (PR 8).** Open mode is unchanged (the stream opens at once, no ticket). `sseAuthMiddleware` now consumes a ticket
+  and refuses `?token=`; `POST /api/sync/ticket` sits behind the normal Bearer auth and the cross-site guard. Not covered by
+  the spec's first draft: the sync router is mounted ahead of the global guards (so the stream isn't rate limited), so those
+  guards are applied to the ticket route explicitly. Known effect: a tab left open across the upgrade runs the old code, which
+  sends `?token=`, and gets `401` until reloaded (the app's update banner covers that case).
 
 **R6 (L, verified) — Restore upload limits.**
 - `routes/backupRoutes.js:11` uses `multer({ dest })` with no `limits` (file size, files, fields).
@@ -396,7 +401,7 @@ Order is by risk, then effort. Each row is one PR.
 | 2 | `feature/migration-atomicity` | R12 (hardening only; see its correction) | S | Atomicity tests; schema/migration suites; boot against a copy of production DB |
 | 3 | `feature/auth-health-fix` | R1, R21 (smoke suite skeleton) | S | Real-app tests (gate on/off) |
 | 4 | `feature/auth-hardening` | R2, R3, R4, R7 | M | Auth unit + PBT; manual: login, change password, old token returns 401, 11th attempt returns 429 |
-| 5 | `feature/sse-ticket` | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
+| 5 | `feature/sse-ticket` (done, PR 8) | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
 | 6 | `feature/db-pragmas-and-sync-log` (done) | R9, R10, R6, part of R13 | M | Backup suites; `sseService.broadcast` PBT updated |
 | 7 | `feature/analytics-sql-aggregates` (done) | R8, R11 | M | Analytics unit + PBT; concurrency tests; cold anomaly timing still to measure on staging |
 | 8 | `feature/frontend-bundle` | R15, R17 | S–M | `vite build` sizes; bundle budget step |
@@ -420,7 +425,7 @@ Dependencies:
 - [x] R2 Auth limiter; min length 8 in `authService.js` and `SecuritySettings.jsx` (PR 4). bcrypt cost deliberately left at 10 (see PR 4 log)
 - [x] R3 `auth_token_version` setting bumped on password set/removal; per-session refresh revocation on logout; 30-day session cap (PR 4)
 - [x] R4 Skip SSE broadcast for `auth` events (PR 4)
-- [ ] R5 SSE ticket endpoint; `useDataSync` uses it
+- [x] R5 SSE ticket endpoint; `useDataSync` uses it (PR 8)
 - [x] R6 Restore upload `limits` (413) and a pre-extraction cap on the unpacked size (PR 5)
 - [~] R7 Done in PR 4: cookie `Secure` behind HTTPS, JWT `algorithms` pinned. Still open: trimmed unauthenticated health output
 - [x] R25 No raw `error.message` in 500 responses: `sendServerError` + lint rule at `error` (PR 10); `asyncHandler` adoption stays in `codebase-quality-remediation`
@@ -638,6 +643,33 @@ Dependencies:
   pass; ESLint is at the cap (514, exit 0); a local `docker build` succeeds; CI on the PR passed.
 - **Found by CI (see R20):** the repository's allowed-actions list names `dorny/paths-filter` by tag, so a SHA-pinned reference
   stopped the whole CI workflow from starting; it was reverted to `@v4`.
+- **Follow-up (CodeQL on test code).** The `CodeQL` check (code scanning's "new alerts" gate) failed two later PRs on
+  `js/missing-rate-limiting` and `js/bad-tag-filter`. One finding was in production code and was fixed there; another was in
+  `authMiddleware.integration.test.js`, whose hand-built app has routes with no limiter by design (and the same alert was already
+  open on `main`). `.github/codeql/codeql-config.yml` now excludes test files and fixtures from analysis.
+
+### PR 8 — `feature/sse-ticket` (R5)
+
+- **Backend.** `services/sseTicketService.js` (random 32-byte tickets, single use, 30 s, in memory, bounded to 200);
+  `POST /api/sync/ticket` (60 requests per minute per IP, Bearer auth + cross-site guard; the limiter was added after CodeQL
+  flagged `js/missing-rate-limiting` on the route, which is mounted ahead of the global limiter);
+  `sseAuthMiddleware` consumes a ticket and no longer accepts
+  `?token=`. `server.js` mounts `syncRoutes` directly; the routes carry their own auth.
+- **Frontend.** `useDataSync.connect()` stays synchronous in open mode (so the 13 existing hook suites are untouched). With a
+  password it requests a ticket through `authAwareFetch`, then opens `?ticket=`. A `connectSeqRef` counter plus the
+  hidden/unmounted flags drop a ticket that arrives after the tab was hidden, the hook unmounted or a newer connect started,
+  so at most one stream opens. A failed ticket request uses the existing backoff and a dropped stream asks for a fresh ticket.
+- **Tests.** `sseTicketService.test.js` (single use, expiry, uniqueness, bound); `server.syncTicket.integration.test.js` (real
+  app on a socket: ticket needs Bearer, cross-site refused, `no-store`, stream refuses no ticket / the access token / a reused
+  ticket, opens with a ticket; 4 of 7 fail against the old sources); `useDataSync.ticket.test.js` (7; 6 fail against the old
+  hook); the two existing SSE-auth test files were rewritten for tickets.
+- **Found while doing it.** My PR 6 test `getMerchantTrend months` failed when run on 2 December in a US timezone: it parsed
+  `'YYYY-MM-DD'` with `new Date()` (UTC) and then read the local month, which lands a month early west of UTC. It now builds
+  the dates from local parts and passes in UTC, New York and Auckland. (The repo's checklist warns about exactly this; I
+  should have caught it in review.)
+- **Validation.** CI-equivalent backend unit run and the full frontend suite (273 files) pass; ESLint is still at the cap
+  (514); the raw-fetch check is clean.
+- **Release note.** With a password set, open tabs from before the upgrade will not reconnect until reloaded.
 
 ### PR 10 — `feature/error-message-leak` (R25)
 

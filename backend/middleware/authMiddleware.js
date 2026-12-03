@@ -7,6 +7,7 @@
 
 const jwt = require('jsonwebtoken');
 const authService = require('../services/authService');
+const sseTicketService = require('../services/sseTicketService');
 const logger = require('../config/logger');
 
 // ─── Public endpoints (exempt from auth) ───
@@ -128,9 +129,10 @@ async function authMiddleware(req, res, next) {
 // ─── SSE auth middleware ───
 
 /**
- * SSE-specific middleware that reads the token from a query parameter.
- * EventSource API doesn't support custom headers, so JWT is passed as ?token=<jwt>.
- * Tokens are validated at connection time only.
+ * SSE-specific middleware. EventSource cannot send an Authorization header, so when the password gate is on the
+ * stream takes a single-use ticket (`?ticket=`), obtained from POST /api/sync/ticket with the normal Bearer token.
+ * A ticket is checked at connection time only. The access token itself is no longer accepted in the URL, where it
+ * would end up in proxy and access logs.
  */
 async function sseAuthMiddleware(req, res, next) {
   try {
@@ -141,31 +143,15 @@ async function sseAuthMiddleware(req, res, next) {
       return next();
     }
 
-    const token = req.query.token || null;
-    if (!token) {
-      logger.debug('SSE auth: missing token query parameter');
+    if (!sseTicketService.consume(req.query.ticket)) {
+      logger.debug('SSE auth: missing, used or expired ticket');
       return res.status(401).json({
         error: 'Authentication required',
         code: 'AUTH_REQUIRED'
       });
     }
-
-    const decoded = await verifyToken(token);
-    req.user = decoded;
     return next();
   } catch (err) {
-    if (err.code === 'TOKEN_EXPIRED') {
-      return res.status(401).json({
-        error: 'Token expired',
-        code: 'TOKEN_EXPIRED'
-      });
-    }
-    if (err.code === 'AUTH_REQUIRED') {
-      return res.status(401).json({
-        error: 'Authentication required',
-        code: 'AUTH_REQUIRED'
-      });
-    }
     logger.error('SSE auth middleware error:', err);
     return next(err);
   }

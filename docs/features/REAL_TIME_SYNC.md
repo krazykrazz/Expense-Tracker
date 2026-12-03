@@ -147,13 +147,20 @@ The active SSE connection count is exposed via `GET /api/health` as `sseConnecti
 
 Broadcasts are not written to the activity log (each used to add a `sync_broadcast` row, roughly doubling log writes); they are logged at `debug` level (`SSE: Broadcast sync event`). A one-time migration (`purge_sync_broadcast_logs_v1`) removed the old rows.
 
+## Authentication
+
+Open mode: the stream opens with no credentials. With a password set, `EventSource` can't send an `Authorization` header, so `useDataSync` first calls `POST /api/sync/ticket` (through `authAwareFetch`, so the normal Bearer token and silent refresh apply) and opens `GET /api/sync/events?ticket=<ticket>`. A ticket is random, works **once** and for **30 seconds** (`backend/services/sseTicketService.js`, in memory), so a URL that ends up in a proxy or access log is worthless. The access token itself is never put in a URL, and `?token=` is refused.
+
+Every (re)connect asks for a fresh ticket. If the ticket request fails (for example the session expired), the hook reports `disconnected` and retries with the usual backoff. A connect that is overtaken while its ticket is in flight (the tab was hidden, the hook unmounted, or a newer connect started) is dropped, so at most one stream is ever open. A tab left open across an upgrade runs the old code, which sends `?token=` and gets `401` until the page is reloaded.
+
 ## Key Files
 
 | File | Purpose |
 |------|---------|
+| `backend/services/sseTicketService.js` | Single-use, short-lived stream tickets |
 | `backend/services/sseService.js` | Client registry, broadcast, connection count |
-| `backend/controllers/syncController.js` | SSE HTTP endpoint handler |
-| `backend/routes/syncRoutes.js` | Route: `GET /api/sync/events` |
+| `backend/controllers/syncController.js` | SSE HTTP endpoint handler and ticket issuing |
+| `backend/routes/syncRoutes.js` | Routes: `GET /api/sync/events`, `POST /api/sync/ticket` |
 | `frontend/src/hooks/useDataSync.js` | EventSource lifecycle, entity type aliases, routing, debounce, backoff |
 | `frontend/src/hooks/useSyncEvent.js` | Subscribe a component to window `syncEvent`s for given entity types |
 | `backend/utils/requestContext.js` | Request-scoped `X-Tab-ID` for activity-log broadcasts |

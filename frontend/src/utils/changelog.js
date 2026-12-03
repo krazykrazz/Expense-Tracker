@@ -11,6 +11,14 @@
 
 const changelogEntries = [
   {
+    version: '1.37.0',
+    date: "December 3, 2026",
+    added: [],
+    changed: ["Security and reliability hardening: login throttling and session revocation, single-use sync stream tickets, minimal public health output, no raw error text in 500 responses, atomic migrations, safer backup restore, faster analytics, smaller main bundle, CI security scanning"],
+    fixed: [],
+    removed: [],
+  },
+  {
     version: '1.36.0',
     date: "November 28, 2026",
     added: [],

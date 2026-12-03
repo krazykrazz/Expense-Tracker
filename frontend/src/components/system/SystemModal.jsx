@@ -452,6 +452,16 @@ const SystemModal = () => {
           <div className="changelog">
             <div className="changelog-entry">
               <div className="changelog-version">
+                v1.37.0
+                {isCurrentVersion('v1.37.0') && <span className="current-version-badge">Current Version</span>}
+              </div>
+              <div className="changelog-date">December 3, 2026</div>
+              <ul className="changelog-items">
+                <li>Security and reliability hardening: login throttling and session revocation, single-use sync stream tickets, minimal public health output, no raw error text in 500 responses, atomic migrations, safer backup restore, faster analytics, smaller main bundle, CI security scanning</li>
+              </ul>
+            </div>
+            <div className="changelog-entry">
+              <div className="changelog-version">
                 v1.36.0
                 {isCurrentVersion('v1.36.0') && <span className="current-version-badge">Current Version</span>}
               </div>

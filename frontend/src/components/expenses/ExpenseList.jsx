@@ -17,6 +17,7 @@ import FilterChip from './FilterChip';
 import Icon from '../shared/Icon';
 import './ExpenseList.css';
 import { formatAmount, formatLocalDate, getTodayLocalDate } from '../../utils/formatters';
+import { toCents } from '../../utils/money';
 import { getCategoryHue } from '../../utils/categoryColors';
 
 const PAYMENT_TYPE_ICONS = {
@@ -628,8 +629,9 @@ const ExpenseList = memo(({
     [dropdownFilteredExpenses, quickViewMatchers, quickView]
   );
 
+  // Summed in whole cents so a long list doesn't drift (0.1 + 0.2 style float error)
   const filteredTotal = useMemo(
-    () => filteredExpenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0),
+    () => filteredExpenses.reduce((cents, e) => cents + (toCents(e.amount) || 0), 0) / 100,
     [filteredExpenses]
   );
 
@@ -655,13 +657,15 @@ const ExpenseList = memo(({
   const dateGroups = [];
   for (const expense of paginatedExpenses) {
     const last = dateGroups[dateGroups.length - 1];
+    const cents = toCents(expense.amount) || 0;
     if (last && last.date === expense.date) {
       last.expenses.push(expense);
-      last.total += parseFloat(expense.amount) || 0;
+      last.cents += cents;
     } else {
-      dateGroups.push({ date: expense.date, expenses: [expense], total: parseFloat(expense.amount) || 0 });
+      dateGroups.push({ date: expense.date, expenses: [expense], cents });
     }
   }
+  for (const group of dateGroups) group.total = group.cents / 100;
 
   // Handle page change
   const handlePageChange = useCallback((newPage) => {

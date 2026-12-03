@@ -54,7 +54,7 @@ describe('loanController', () => {
       await loanController.getAllLoans(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Database error' });
+      expect(res.json).toHaveBeenCalledWith({ error: 'Internal server error' });
     });
   });
 
@@ -285,7 +285,7 @@ describe('loanController', () => {
       await loanController.deleteLoan(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Delete failed' });
+      expect(res.json).toHaveBeenCalledWith({ error: 'Internal server error' });
     });
   });
 
@@ -474,7 +474,7 @@ describe('loanController', () => {
       await loanController.updateCurrentRate(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Update failed' });
+      expect(res.json).toHaveBeenCalledWith({ error: 'Internal server error' });
     });
   });
 

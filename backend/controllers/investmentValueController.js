@@ -1,4 +1,5 @@
 const investmentValueService = require('../services/investmentValueService');
+const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Get value history for an investment
@@ -15,7 +16,7 @@ async function getValueHistory(req, res) {
     const valueHistory = await investmentValueService.getValueHistory(investmentId);
     res.status(200).json(valueHistory);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -50,7 +51,7 @@ async function getValueForMonth(req, res) {
     
     res.status(200).json(valueEntry);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -126,7 +127,7 @@ async function deleteValue(req, res) {
     
     res.status(200).json({ message: 'Value entry deleted successfully' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+        sendServerError(req, res, error);
   }
 }
 

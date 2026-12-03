@@ -5,6 +5,7 @@ const { getBackupPath, getBackupConfigPath, getInvoicesPath, getStatementsPath }
 const logger = require('../config/logger');
 const archiveUtils = require('../utils/archiveUtils');
 const activityLogService = require('./activityLogService');
+const { fail } = require('../utils/httpError');
 
 /** Loaded on use: the notification service pulls in the settings and Plaid layers. */
 const notifications = () => require('./notificationService');
@@ -154,7 +155,7 @@ class BackupService {
     try {
       // Check if database exists
       if (!fs.existsSync(DB_PATH)) {
-        throw new Error('Database file not found');
+        throw fail('Database file not found', 500);
       }
 
       // Run integrity check before backup (BUG-007 fix)
@@ -184,7 +185,7 @@ class BackupService {
         try {
           fs.mkdirSync(backupPath, { recursive: true });
         } catch (error) {
-          throw new Error(`Cannot create backup directory at "${backupPath}": ${error.message}`);
+          throw fail(`Cannot create backup directory at "${backupPath}": ${error.message}`, 500);
         }
       }
 
@@ -566,7 +567,7 @@ class BackupService {
         const extractResult = await archiveUtils.extractArchive(backupPath, tempExtractPath);
         
         if (!extractResult.success) {
-          throw new Error('Failed to extract backup archive');
+          throw fail('Failed to extract backup archive', 500);
         }
 
         // Snapshot current DB + config for rollback in case restore fails midway.

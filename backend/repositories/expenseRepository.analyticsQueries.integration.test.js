@@ -47,22 +47,28 @@ describe('getMonthTotalsByYear', () => {
 });
 
 describe('getMerchantTrend months', () => {
+  // The first of the month n months ago, as its calendar parts. Built from local parts and formatted by hand:
+  // new Date('YYYY-MM-DD') parses as UTC, so reading its local month would be off by one west of UTC.
   const monthsAgo = (n) => {
     const d = new Date();
     d.setDate(1);
     d.setMonth(d.getMonth() - n);
-    return d.toISOString().slice(0, 10);
+    const year = d.getFullYear();
+    const month = d.getMonth() + 1;
+    return { year, month, date: `${year}-${String(month).padStart(2, '0')}-01` };
   };
+  const addFixed = (when, amount) => run(
+    "INSERT INTO fixed_expenses (year, month, name, amount, category, payment_type) VALUES (?, ?, 'Cafe', ?, 'Other', 'Cash')",
+    [when.year, when.month, amount]
+  );
 
   test('includes only the requested window, with the same bound value for expenses and fixed expenses', async () => {
-    await addExpense(monthsAgo(1), 10, 'Cafe');
-    await addExpense(monthsAgo(8), 20, 'Cafe');
-    const old = new Date(monthsAgo(1));
-    await run("INSERT INTO fixed_expenses (year, month, name, amount, category, payment_type) VALUES (?, ?, 'Cafe', 7, 'Other', 'Cash')",
-      [old.getFullYear(), old.getMonth() + 1]);
-    const older = new Date(monthsAgo(8));
-    await run("INSERT INTO fixed_expenses (year, month, name, amount, category, payment_type) VALUES (?, ?, 'Cafe', 9, 'Other', 'Cash')",
-      [older.getFullYear(), older.getMonth() + 1]);
+    const recent = monthsAgo(1);
+    const older = monthsAgo(8);
+    await addExpense(recent.date, 10, 'Cafe');
+    await addExpense(older.date, 20, 'Cafe');
+    await addFixed(recent, 7);
+    await addFixed(older, 9);
 
     const narrow = await expenseRepository.getMerchantTrend('Cafe', 3, true);
     const wide = await expenseRepository.getMerchantTrend('Cafe', 12, true);

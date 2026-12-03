@@ -105,6 +105,15 @@ module.exports = [
       'no-console': 'error',
       'no-unused-vars': ['warn', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
       'no-empty': ['warn', { allowEmptyCatch: true }],
+      // A 500 must not carry the raw exception text (SQL, file paths); use sendServerError from middleware/errorHandler
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.property.name='json'][callee.object.callee.property.name='status'][callee.object.arguments.0.value=500] > ObjectExpression > Property[key.name='error'] > MemberExpression[property.name='message']",
+          message: 'Do not send error.message in a 500 response. Use sendServerError(req, res, error) from middleware/errorHandler.',
+        },
+      ],
     },
   },
 

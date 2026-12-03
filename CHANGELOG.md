@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.37.0] - 2026-12-03
+
+### Security and reliability hardening: login throttling and session revocation, single-use sync stream tickets, minimal public health output, no raw error text in 500 responses, atomic migrations, safer backup restore, faster analytics, smaller main bundle, CI security scanning
+
 ## [1.36.0] - 2026-11-28
 
 ### Plaid workflow polish: card payments recorded from either side and linked automatically; Not an expense = done; Unlink from bank; stuck-bank strip; one primary action on deposits; split pending charges; Update to amount pre-ticked within 5%

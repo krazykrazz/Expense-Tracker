@@ -20,6 +20,17 @@ const errorHandler = (err, req, res, next) => {
   // Determine status code
   const statusCode = err.statusCode || err.status || 500;
 
+  respond(err, req, res, statusCode);
+};
+
+/**
+ * The catch-all of a controller that handles its own errors: answers 500, logs the real error, and shows the client the
+ * same message the errorHandler would (never an internal exception text). Use instead of `res.status(500).json({ error:
+ * error.message })`, which ESLint forbids in `backend/`.
+ */
+const sendServerError = (req, res, err) => respond(err, req, res, 500);
+
+function respond(err, req, res, statusCode) {
   // The full error is always logged, whatever the client is told
   logger.error('Error occurred:', {
     message: err.message,
@@ -29,7 +40,6 @@ const errorHandler = (err, req, res, next) => {
     method: req.method
   });
 
-  // Send response
   res.status(statusCode).json({
     error: clientMessage(err, statusCode),
     ...(process.env.NODE_ENV === 'development' && { 
@@ -37,7 +47,7 @@ const errorHandler = (err, req, res, next) => {
       details: err.details 
     })
   });
-};
+}
 
 /**
  * Async handler wrapper to catch errors in async route handlers
@@ -49,4 +59,4 @@ const asyncHandler = (fn) => {
   };
 };
 
-module.exports = { errorHandler, asyncHandler };
+module.exports = { errorHandler, asyncHandler, sendServerError };

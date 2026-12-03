@@ -5,6 +5,7 @@ const loanBalanceService = require('../services/loanBalanceService');
 const balanceCalculationService = require('../services/balanceCalculationService');
 const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
+const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Current mortgage balance from the interest-aware engine, and the latest recorded rate
@@ -29,7 +30,7 @@ async function getAllLoans(req, res) {
     const loans = await loanService.getAllLoans();
     res.status(200).json(loans);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -126,7 +127,7 @@ async function deleteLoan(req, res) {
     
     res.status(200).json({ message: 'Loan deleted successfully' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+        sendServerError(req, res, error);
   }
 }
 
@@ -218,7 +219,7 @@ async function getAmortizationSchedule(req, res) {
       schedule
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -289,7 +290,7 @@ async function getEquityHistory(req, res) {
       history: equityHistory
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -370,7 +371,7 @@ async function getMortgageInsights(req, res) {
     if (error.message === 'Insights are only available for mortgages') {
       return res.status(400).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -419,7 +420,7 @@ async function calculateScenario(req, res) {
     if (error.message === 'Insights are only available for mortgages') {
       return res.status(400).json({ error: error.message });
     }
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -469,7 +470,7 @@ async function updateCurrentRate(req, res) {
       currentStatus: insights.currentStatus
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 

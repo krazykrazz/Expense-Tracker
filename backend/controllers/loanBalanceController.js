@@ -1,5 +1,6 @@
 const loanBalanceService = require('../services/loanBalanceService');
 const loanRepository = require('../repositories/loanRepository');
+const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Get balance history for a loan
@@ -16,7 +17,7 @@ async function getBalanceHistory(req, res) {
     const balanceHistory = await loanBalanceService.getBalanceHistory(loanId);
     res.status(200).json(balanceHistory);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -50,7 +51,7 @@ async function getBalanceForMonth(req, res) {
     
     res.status(200).json(balanceEntry);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -162,7 +163,7 @@ async function deleteBalance(req, res) {
     
     res.status(200).json({ message: 'Balance entry deleted successfully' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+        sendServerError(req, res, error);
   }
 }
 
@@ -175,7 +176,7 @@ async function getTotalDebtOverTime(req, res) {
     const totalDebtHistory = await loanBalanceService.getTotalDebtOverTime();
     res.status(200).json(totalDebtHistory);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 

@@ -7,6 +7,7 @@ applyTo: "backend/**/*.js"
 ## Error Handling
 
 - Current state: most controllers still wrap their body in `try/catch` and send `res.status(...).json({ error })` themselves. `plaidController`, `budgetPlanController`, `notificationController` and `peopleController` use `asyncHandler`; migrating the rest is tracked as R9 in `specs/codebase-quality-remediation/spec.md` (one controller per PR).
+- A controller's own catch-all must answer with `sendServerError(req, res, error)` from `backend/middleware/errorHandler.js`, never `res.status(500).json({ error: error.message })` (ESLint `no-restricted-syntax` makes that an error in `backend/`). It logs the real error and sends the client the same message `errorHandler` would.
 - When editing an existing controller, follow its existing pattern unless the change is that controller's R9 migration. New controllers use `asyncHandler` from `backend/middleware/errorHandler.js` and let errors reach `errorHandler` (registered last in `server.js`).
 - Services throw errors with `error.statusCode` set (400 validation, 404 not found, 409 conflict): use `fail(message, statusCode)` from `backend/utils/httpError.js`. Honour `error.statusCode` instead of hard-coding 500.
 - What `errorHandler` tells the client: a 4xx always gets the specific message. A 5xx gets `Internal server error` outside development, unless the error is marked `expose: true`, which `fail()` does (use it for a 5xx the user can act on, e.g. a missing encryption key or Plaid's "log in again"). A bare `Error` or an unexpected throw is therefore a generic 500; the full error and stack are always logged.
@@ -28,7 +29,7 @@ router.get('/items', asyncHandler(async (req, res) => {
 ## Auth
 
 - `authMiddleware` is applied to all of `/api` in `server.js`. Public endpoints are listed in `PUBLIC_ENDPOINTS` in `backend/middleware/authMiddleware.js` (`GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/refresh`); add new public endpoints there.
-- Open mode (no password) lets everything through; password gate requires `Authorization: Bearer <accessToken>`. SSE (`/api/sync`) uses `sseAuthMiddleware` with `?token=`.
+- Open mode (no password) lets everything through; password gate requires `Authorization: Bearer <accessToken>`. The SSE stream (`/api/sync/events`) takes a single-use ticket (`?ticket=`) from `POST /api/sync/ticket` (`sseAuthMiddleware`); the access token is never put in a URL.
 - `PUBLIC_ENDPOINTS` entries are full paths (`/api/...`). The middleware is mounted with `app.use('/api', ...)`, where `req.path` has the mount stripped, so it compares `req.baseUrl + req.path`. Test auth wiring against the real app (`backend/server.smoke.integration.test.js`), not a hand-built one.
 
 ## Data Access

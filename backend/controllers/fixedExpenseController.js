@@ -1,4 +1,5 @@
 const fixedExpenseService = require('../services/fixedExpenseService');
+const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Get all fixed expense items for a specific month
@@ -30,7 +31,7 @@ async function getMonthlyFixedExpenses(req, res) {
     const result = await fixedExpenseService.getMonthlyFixedExpensesWithLoans(yearNum, monthNum);
     res.status(200).json(result);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -111,7 +112,7 @@ async function deleteFixedExpense(req, res) {
     
     res.status(200).json({ message: 'Fixed expense deleted successfully' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+        sendServerError(req, res, error);
   }
 }
 
@@ -171,7 +172,7 @@ async function getFixedExpensesByLoan(req, res) {
     const fixedExpenses = await fixedExpenseService.getFixedExpensesByLoanId(loanId);
     res.status(200).json(fixedExpenses);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 

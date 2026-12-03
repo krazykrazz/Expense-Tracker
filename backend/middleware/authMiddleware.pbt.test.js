@@ -281,7 +281,7 @@ describe('Auth Middleware Property-Based Tests', () => {
     );
   });
 
-  test('Property 5: SSE Password_Gate enforcement — no token gets 401', async () => {
+  test('Property 5: SSE Password_Gate enforcement — no ticket gets 401', async () => {
     await setPasswordGateActive('testpass1234');
 
     const req = createMockReq('GET', '/api/events', {}, {});
@@ -296,20 +296,38 @@ describe('Auth Middleware Property-Based Tests', () => {
     expect(res.body.code).toBe('AUTH_REQUIRED');
   });
 
-  test('Property 5: SSE Password_Gate enforcement — valid token passes through', async () => {
+  test('Property 5: SSE Password_Gate enforcement — a valid ticket passes through, once', async () => {
+    await setPasswordGateActive('testpass1234');
+
+    const { ticket } = require('../services/sseTicketService').issue();
+    const run = async () => {
+      const req = createMockReq('GET', '/api/events', {}, { ticket });
+      const res = createMockRes();
+      let nextCalled = false;
+      await sseAuthMiddleware(req, res, () => { nextCalled = true; });
+      return { nextCalled, res };
+    };
+
+    const first = await run();
+    expect(first.nextCalled).toBe(true);
+    expect(first.res.statusCode).toBeNull();
+
+    const second = await run();
+    expect(second.nextCalled).toBe(false);
+    expect(second.res.statusCode).toBe(401);
+  });
+
+  test('Property 5: SSE Password_Gate enforcement — an access token in the URL is not accepted', async () => {
     await setPasswordGateActive('testpass1234');
 
     const token = await generateValidToken();
-    const req = createMockReq('GET', '/api/events', {}, { token });
+    const req = createMockReq('GET', '/api/events', {}, { token, ticket: token });
     const res = createMockRes();
     let nextCalled = false;
-    const next = () => { nextCalled = true; };
 
-    await sseAuthMiddleware(req, res, next);
+    await sseAuthMiddleware(req, res, () => { nextCalled = true; });
 
-    expect(nextCalled).toBe(true);
-    expect(res.statusCode).toBeNull();
-    expect(req.user).toBeDefined();
-    expect(req.user.username).toBe('admin');
+    expect(nextCalled).toBe(false);
+    expect(res.statusCode).toBe(401);
   });
 });

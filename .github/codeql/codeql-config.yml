@@ -1,0 +1,9 @@
+name: Expense Tracker CodeQL config
+
+# Test code builds throwaway Express apps and fixtures; query results there are noise (for example "missing rate
+# limiting" on a route that exists only to exercise a middleware). Production code is still analysed in full.
+paths-ignore:
+  - '**/*.test.js'
+  - '**/*.test.jsx'
+  - 'backend/test/**'
+  - 'frontend/src/test/**'

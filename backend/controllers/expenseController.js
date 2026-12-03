@@ -3,6 +3,7 @@ const expenseRepository = require('../repositories/expenseRepository');
 const categorySuggestionService = require('../services/categorySuggestionService');
 const { analyticsCache } = require('../middleware/analyticsCache');
 const logger = require('../config/logger');
+const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Generate success message for future expenses creation
@@ -162,7 +163,7 @@ async function getExpenses(req, res) {
     const expenses = await expenseService.getExpenses(filters);
     res.status(200).json(expenses);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -194,7 +195,7 @@ async function getExpenseCount(req, res) {
     const count = await expenseRepository.getCount(filters);
     res.status(200).json({ count });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -218,7 +219,7 @@ async function getExpenseWithPeople(req, res) {
     
     res.status(200).json(expense);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -296,7 +297,7 @@ async function deleteExpense(req, res) {
     analyticsCache.invalidate();
     res.status(200).json({ message: 'Expense deleted successfully' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+        sendServerError(req, res, error);
   }
 }
 
@@ -454,7 +455,7 @@ async function getDistinctPlaces(req, res) {
     const places = await expenseService.getDistinctPlaces();
     res.status(200).json(places);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -485,7 +486,7 @@ async function getSuggestedCategory(req, res) {
       breakdown: breakdown
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -530,8 +531,7 @@ async function updateInsuranceStatus(req, res) {
       return res.status(400).json({ error: error.message });
     }
     
-    logger.error('Error updating insurance status:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 

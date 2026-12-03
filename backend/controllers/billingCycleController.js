@@ -485,7 +485,7 @@ async function updateBillingCycle(req, res) {
     if (error.code === 'UPDATE_FAILED') {
       return res.status(500).json({
         success: false,
-        error: error.message
+        error: 'Failed to update billing cycle record'
       });
     }
     

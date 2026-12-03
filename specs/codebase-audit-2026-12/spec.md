@@ -7,8 +7,11 @@
 > **Status:** In progress. Merged: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
 > (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of R7), PR 5
 > (`feature/db-pragmas-and-sync-log`: R9, R10, R6, part of R13), PR 6 (`feature/analytics-sql-aggregates`: R8, R11) and the
-> unplanned `tar` advisory fix, PR 7 (`feature/ci-hardening`: R19, R20, R22). Open: PR 8 (`feature/sse-ticket`: R5) and the
-> flaky-test fix #592. Not started: R7 (health output), R15, R17, R21 (rest), R25. See [Implementation log](#implementation-log).
+> unplanned `tar` advisory fix, PR 7 (`feature/ci-hardening`: R19, R20, R22), PR 8 (`feature/sse-ticket`: R5), PR 9
+> (`feature/frontend-bundle`: R15, R17), PR 10 (`feature/error-message-leak`: R25), PR 11 (`feature/health-output`: rest of R7),
+> PR 12 (`feature/nightly-checks`: rest of R21), the flaky-test fix #592 and the CodeQL test-file exclusion #597.
+> Still open: dead-CSS cleanup (R15), R14, R18 (ongoing, not planned here), the R21 housekeeping, and the checks that need
+> staging. See [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
 > **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
@@ -312,11 +315,18 @@ large restore runs.
   - Find what keeps the main chunk large: run `npx vite-bundle-visualizer` once and record the result here.
   - Find dead CSS: `TaxDeductible.css` is 2,157 lines, and `ExpenseList.css`, `FinancialOverviewModal.css` and
     `BackupSettings.css` are each over 1,500.
-- Acceptance: main chunk under 400 kB. A CI step in `frontend-build` fails when it exceeds a `bundle` budget added to `test-budget.json`.
+- Acceptance: main chunk under 400 kB. A CI step in `frontend-build` fails when it exceeds a budget stored in `bundle-budget.json`
+  (beside `test-budget.json`; see PR 9).
+- **Done (PR 9), except dead CSS.** Main chunk 526 kB → 297 kB; `react-vendor` (213 kB) and `plaid-vendor` (7 kB) split out.
+  The first download is the same size (526 kB of JavaScript); the gain is that React stays cached across releases and the app
+  chunk is smaller to parse. The CSS cleanup was not done: global CSS is still 281 kB and needs a per-selector coverage
+  analysis, which this PR does not attempt.
 
 **R17 (L, verified) — Float total in `ExpenseList.jsx:631–632`.**
 `filteredExpenses.reduce((sum, e) => sum + parseFloat(e.amount), 0)` accumulates float error. Fix: sum integer cents
-(`Math.round(amount * 100)`) and divide once.
+(`Math.round(amount * 100)`) and divide once. **Done (PR 9):** the list total and the per-day totals sum `toCents` values.
+Display was never wrong (amounts are two decimals and are rounded for display), so there is no test that fails against the
+old code; the fix removes drift from the `total / rangeDays` average.
 
 **R18 (Ongoing) — Mega-components.** Handled opportunistically: extract hooks when a file is touched.
 - Frontend: `BackupSettings.jsx` (1.7k lines), `LoanDetailView` (1.6k), `ExpenseForm` (1.55k), `TaxDeductible` (1.5k,
@@ -404,7 +414,7 @@ Order is by risk, then effort. Each row is one PR.
 | 5 | `feature/sse-ticket` (done, PR 8) | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
 | 6 | `feature/db-pragmas-and-sync-log` (done) | R9, R10, R6, part of R13 | M | Backup suites; `sseService.broadcast` PBT updated |
 | 7 | `feature/analytics-sql-aggregates` (done) | R8, R11 | M | Analytics unit + PBT; concurrency tests; cold anomaly timing still to measure on staging |
-| 8 | `feature/frontend-bundle` | R15, R17 | S–M | `vite build` sizes; bundle budget step |
+| 8 | `feature/frontend-bundle` (done, PR 9; CSS cleanup open) | R15, R17 | S–M | `vite build` sizes; bundle budget step |
 | 9 | `feature/ci-hardening` (done, except R21 rest) | R19, R20, R22 | M | CI run; `actionlint`; local hardened `docker run` |
 | 10 | ongoing | R14, R18, R25 | — | Per file when touched; R25 lint ratchet |
 
@@ -438,8 +448,8 @@ Dependencies:
 - [~] R13 Atomic config write done (PR 5); async fs in the restore deliberately not done (see R13)
 
 **Phase 3 — Frontend**
-- [ ] R15 Chunking, bundle analysis, CSS cleanup, bundle budget
-- [ ] R17 Cents-safe expense total
+- [x] R15 Chunking, bundle budget (PR 9); bundle analysis done by chunk listing; **CSS cleanup not done**
+- [x] R17 Cents-safe expense total (PR 9)
 
 **Phase 4 — CI/CD**
 - [~] R19 Lint cap = current count (PR 7). `format:check` dropped (1,195 unformatted files; see R19)
@@ -647,6 +657,21 @@ Dependencies:
   `js/missing-rate-limiting` and `js/bad-tag-filter`. One finding was in production code and was fixed there; another was in
   `authMiddleware.integration.test.js`, whose hand-built app has routes with no limiter by design (and the same alert was already
   open on `main`). `.github/codeql/codeql-config.yml` now excludes test files and fixtures from analysis.
+
+### PR 9 — `feature/frontend-bundle` (R15, R17)
+
+- **`vite.config.js`.** `build.rolldownOptions.output.codeSplitting` groups for `react`/`react-dom`/`scheduler` and
+  `react-plaid-link`. Main chunk 526 kB → 297 kB; the Vite size warning is gone.
+- **Bundle budget.** `scripts/check-bundle-size.js` reads the Vite manifest (`vite build --manifest`), follows the entry chunk's
+  static imports, and compares the entry chunk, the up-front JavaScript and the up-front CSS with `bundle-budget.json`
+  (entry JS 340 kB, initial JS 600 kB, initial CSS 320 kB; measured 297 / 526 / 281). It runs after the build in the
+  `frontend-build` job (which builds with `--manifest`; the Docker image is built without it), and
+  `bundle-budget.json` is in the `shared` path filter. Run against the old 526 kB build it fails; against the new one it
+  passes. `scripts/__tests__/check-bundle-size.test.js` covers the import walk and the limits. (A first version parsed
+  `index.html` with a regular expression; CodeQL's `js/bad-tag-filter` flagged it, and the manifest is more exact anyway.)
+- **`ExpenseList.jsx`.** List total and day totals summed in cents (R17).
+- **Validation.** `src/components/expenses` suite (260 tests) passes; ESLint at the cap (514); CI-script tests (9 suites) pass.
+- **Not done.** Dead-CSS cleanup (281 kB global CSS). Left as a follow-up that needs real coverage data, not guesses.
 
 ### PR 8 — `feature/sse-ticket` (R5)
 

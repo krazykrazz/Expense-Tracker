@@ -4,16 +4,18 @@
 > **Source:** Full-codebase review on 2026-12-01 (backend 1.36.0) using the `expense-tracker-audit` skill, then a
 > second pass the same day that re-read every cited file. That pass corrected 5 findings, rejected 2 and added 5
 > (see [Cross-check log](#cross-check-log)).
-> **Status:** In progress. Merged: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
-> (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of R7), PR 5
-> (`feature/db-pragmas-and-sync-log`: R9, R10, R6, part of R13), PR 6 (`feature/analytics-sql-aggregates`: R8, R11) and the
-> unplanned `tar` advisory fix, PR 7 (`feature/ci-hardening`: R19, R20, R22), PR 8 (`feature/sse-ticket`: R5), PR 9
+> **Status:** **Complete (closed 2026-12-02).** All planned work is merged: PR 1 (`feature/restore-safety`: R23, R24), PR 2
+> (`feature/migration-atomicity`: R12), PR 3 (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of
+> R7), PR 5 (`feature/db-pragmas-and-sync-log`: R9, R10, R6, part of R13), PR 6 (`feature/analytics-sql-aggregates`: R8, R11),
+> the unplanned `tar` advisory fix, PR 7 (`feature/ci-hardening`: R19, R20, R22), PR 8 (`feature/sse-ticket`: R5), PR 9
 > (`feature/frontend-bundle`: R15, R17), PR 10 (`feature/error-message-leak`: R25), PR 11 (`feature/health-output`: rest of R7),
-> PR 12 (`feature/nightly-checks`: rest of R21), the flaky-test fix #592 and the CodeQL test-file exclusion #597.
-> Still open: dead-CSS cleanup (R15), R14, R18 (ongoing, not planned here), the R21 housekeeping, and the checks that need
-> staging. See [Implementation log](#implementation-log).
+> PR 12 (`feature/nightly-checks`: rest of R21), the flaky-test fix #592, the CodeQL test-file exclusion #597, and three fixes
+> the first nightly runs led to (#599, #600, #601). Verified on staging against a copy of production data and by a green
+> nightly run. Left open on purpose (none blocking): dead-CSS cleanup, the Prettier `format:check` decision, SHA-pinning
+> `dorny/paths-filter`, and the ongoing R14 and R18; see [Close-out](#close-out-2026-12-02) and the
+> [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
-> **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
+> **Complements** [`codebase-quality-remediation`](../../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
 
 ## Introduction
@@ -89,6 +91,9 @@ Result: 2 handles at runtime, plus one more per restore (the earlier spec's R26 
 - Fix: `initializeDatabase()` runs schema and migrations on a connection it closes (or adopts as `dbInstance`).
   Restore paths call a `reinitializeDatabase()` that does `closeDatabase()` → schema/migrations → singleton.
 - Acceptance: FD count on `expenses.db*` is unchanged after 3 consecutive restores (test or staging check).
+  **Checked on staging 2026-12-02:** the count was 4 (the same 4 production holds) before and after each of four successful
+  legacy restores; a restore that failed (`EPERM` on a file my host-side copy had left owned by the wrong user) rolled back to
+  its pre-restore snapshot, as designed. The fifth restore in the hour was refused by the backup limiter (429).
 
 **R12 (L, verified; was rated H, see correction) — `runMigrations` is not atomic.**
 `runMigrations` ran `apply` and `markMigrationApplied` as separate steps with no transaction, so a migration that failed
@@ -263,7 +268,8 @@ Acceptance:
   (a test pins that). A test that greps for unfiltered `findAll()` was not added: the remaining call sites are the
   deliberate ones above.
 - Cold `/api/analytics/anomalies` timing was **not** measured before and after (no production-sized data here); measure on
-  staging.
+  staging. **Measured 2026-12-02 on staging with a copy of production data (21,757 expenses): 1.25 s cold, 4 ms cached**,
+  against the 6–10 s cold the audit recorded.
 
 **R9 (M, verified) — `sync_broadcast` write amplification.**
 `sseService.broadcast` (`services/sseService.js` ~66–81) inserts an `activity_logs` row for every broadcast while any client
@@ -381,12 +387,12 @@ The only workflows were `ci.yml`, `release.yml`, `version-check.yml` and `ghcr-c
 - Run property-based tests with `FAST_CHECK_NUM_RUNS` of 200 or more in a nightly scheduled workflow; CI keeps 15.
 - Local housekeeping: delete untracked result files (`test-*.txt`, `*-results*.txt`, `vitest-output.txt`, `coverage/`)
   in the repo root, `backend/` and `frontend/`.
-- **Done (PR 12), except housekeeping.** The legacy-restore smoke test is `server.backupRestore.integration.test.js` (gate in
+- **Done (PR 12), housekeeping included.** The legacy-restore smoke test is `server.backupRestore.integration.test.js` (gate in
   front of the route, format checks, restored data served). Coverage floors and the nightly PBT run live in
   `.github/workflows/nightly.yml`, not in PR CI: a serial run with coverage is too slow for pull requests, and
   `backupService` only has coverage when the serial backup suites run. The floors are in `backend/coverage-floors.json`
   and applied by `backend/jest.coverage.config.js`, because Jest ignores path-keyed thresholds given on the command line.
-  The housekeeping files are git-ignored local logs that were not created by this work, so they were left for their owner.
+  The git-ignored local result files were deleted at close-out.
 
 **R22 (L, verified) — Dockerfile and compose.** **Done (PR 7), with the changes below.**
 - Remove `RUN npm rebuild esbuild` from the Dockerfile: Vite 8 uses Rolldown/Lightning CSS and
@@ -423,7 +429,7 @@ Order is by risk, then effort. Each row is one PR.
 | 4 | `feature/auth-hardening` | R2, R3, R4, R7 | M | Auth unit + PBT; manual: login, change password, old token returns 401, 11th attempt returns 429 |
 | 5 | `feature/sse-ticket` (done, PR 8) | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
 | 6 | `feature/db-pragmas-and-sync-log` (done) | R9, R10, R6, part of R13 | M | Backup suites; `sseService.broadcast` PBT updated |
-| 7 | `feature/analytics-sql-aggregates` (done) | R8, R11 | M | Analytics unit + PBT; concurrency tests; cold anomaly timing still to measure on staging |
+| 7 | `feature/analytics-sql-aggregates` (done) | R8, R11 | M | Analytics unit + PBT; concurrency tests; cold anomaly timing measured on staging: 1.25 s |
 | 8 | `feature/frontend-bundle` (done, PR 9; CSS cleanup open) | R15, R17 | S–M | `vite build` sizes; bundle budget step |
 | 9 | `feature/ci-hardening` (done; R21 rest in PR 12) | R19, R20, R22 | M | CI run; `actionlint`; local hardened `docker run` |
 | 10 | ongoing | R14, R18, R25 | — | Per file when touched; R25 lint ratchet |
@@ -481,21 +487,23 @@ Dependencies:
 
 ## Success Metrics
 
-| Metric | Now | Target |
-|---|---|---|
-| Legacy `.db` restore closes the live DB first | no | yes |
-| `expenses.db*` handles after 3 restores | grows by 3 | unchanged |
-| Half-applied migration leaves partial changes | possible | no (atomic) |
-| `/api/health` with gate on | 401 | 200 |
-| Failed logins before 429 | about 1000 per minute | about 10 per 15 min |
-| Token valid after password change | yes | no |
-| Refresh token valid after logout | yes | no (access token up to 15 min) |
-| Unbounded `expenseRepository.findAll()` in services | 3 call sites | 2 (baselines, once per run; and the deliberate global view) |
-| Concurrent anomaly requests → overlapping detection runs | 2 (second degrades) | 0 (queued; identical URLs share one) |
-| `res.status(500).json({ error: error.message })` sites | 49 | ratcheting to 0 |
-| Main JS chunk | 526 kB | under 400 kB |
-| Lint warnings / cap | 514 / 587 | cap equals count, then falling |
-| Code scanning in CI | none | CodeQL + dependency review |
+| Metric | At audit | Target | Result (2026-12-02) |
+|---|---|---|---|
+| Legacy `.db` restore closes the live DB first | no | yes | yes (test + staging) |
+| `expenses.db*` handles after 3 restores | grows by 3 | unchanged | unchanged at 4 across 4 restores (staging) |
+| Half-applied migration leaves partial changes | possible | no (atomic) | no; migrations applied on a production copy |
+| `/api/health` with gate on | 401 | 200 | 200, `{ status, database }` to anonymous callers |
+| Failed logins before 429 | about 1000 per minute | about 10 per 15 min | 10 per 15 min |
+| Token valid after password change | yes | no | no |
+| Refresh token valid after logout | yes | no (access token up to 15 min) | no |
+| Token in the SSE URL | access token | none | single-use 30 s ticket (checked in a browser on staging) |
+| Unbounded `expenseRepository.findAll()` in services | 3 call sites | 2 (baselines, once per run; and the deliberate global view) | 2 |
+| Concurrent anomaly requests → overlapping detection runs | 2 (second degrades) | 0 (queued; identical URLs share one) | 0 |
+| Cold `/api/analytics/anomalies` | 6–10 s | not set | 1.25 s on 21,757 expenses (staging) |
+| `res.status(500).json({ error: error.message })` sites | 49 | ratcheting to 0 | 0, and ESLint forbids it |
+| Main JS chunk | 526 kB | under 400 kB | 297 kB (first download unchanged at 526 kB; React is a cached chunk) |
+| Lint warnings / cap | 514 / 587 | cap equals count, then falling | 514 / 514 |
+| Code scanning in CI | none | CodeQL + dependency review | CodeQL on every PR; dependency review not yet run on a real dependency change |
 
 ## Implementation log
 
@@ -541,6 +549,9 @@ Dependencies:
   3 of these 4 fail (the interrupted-rebuild test passes there too, which is what disproved the boot loop).
 - **Validation.** schema, schema PBT, db initialization and fixed-expense link suites: 6 suites, 124 tests pass.
 - **Not verified.** I did not boot against a copy of production data, so confirm that on staging before release.
+  **Verified 2026-12-02:** the staging container (image `9f80ead`) booted on a snapshot of the production database and applied
+  every pending migration (including `plaid_accounts_file_source_v1`, `investments_resp_type_v1` and
+  `purge_sync_broadcast_logs_v1`) without error.
 
 ### PR 3 — `feature/auth-health-fix` (R1, stacked on PR 2)
 
@@ -743,8 +754,59 @@ Dependencies:
   name, in CI's serial backup run.
 - **Found while doing it.** A request refused with 401 before its upload is read resets the client's connection (`ECONNRESET`)
   if the body is large, so the gate test uploads a tiny body.
-- **Not verified on GitHub.** A new workflow can only be dispatched from the default branch, so the first real run happens
-  after merge. The coverage command was also run end to end in a `node:22-trixie` container beforehand (see the PR).
+- **First real run.** A new workflow can only be dispatched from the default branch, so this was checked after merge: the
+  first run was red and led to three fixes (PR 13–15 below); the third run was green. The coverage command was also run end to
+  end in a `node:22-trixie` container beforehand.
+
+### PR 13 — `fix/nightly-pbt-timeouts` (#599) and PR 14 — `fix/top-n-tiebreak` (#600): what the first nightly found
+
+The first manual run of `nightly.yml` on `main` (run 47024154417, 200 cases) was red, which is what it is for:
+- **Coverage Floors passed** on GitHub, so the floors and `jest.coverage.config.js` work.
+- **Shard 2: `activityLogService.cleanup.pbt.test.js` timed out** (fixed 30/45 s jest timeouts against a runtime that grows with
+  the case count). Not a defect in the code. The file's timeout now scales with `FAST_CHECK_NUM_RUNS` (#599); verified on Linux
+  at 200 cases (9 tests, 18.5 min).
+- **Shard 1: a real counterexample in the monthly summary** (seed 12345, case 71): two categories tied at $0.11 for 5th place.
+  `ORDER BY total DESC LIMIT 5` has no defined order for ties, so the summary could swap tied categories or merchants between
+  loads. Both queries now order by the displayed (rounded) total and then by name, and the counterexample plus a merchant
+  version of it are pinned as examples; both failed before the change (#600). Other `ORDER BY total DESC LIMIT n` queries were
+  not audited.
+- **Shard 1's serial backup suites were skipped** because the step before them failed; the re-run after both fixes covers them
+  (result below).
+
+### PR 15 — `fix/pbt-timeout-global` (#601)
+
+The second nightly run (after #599 and #600) was green except shard 3: `expenseService.filtering.pbt.test.js` timed out on the
+45 s CI timeout (it had passed in the first run). Same cause as #599, so `jest.setup.js` now sets
+`max(base, FAST_CHECK_NUM_RUNS × 2 s)` for every suite instead of fixing files one by one; at 15 cases nothing changes.
+Verified on Linux at 200 cases (6 tests, 6 min).
+
+**Third nightly run, on `main` after #599, #600 and #601 (run 47033472026): all four jobs green** — three PBT shards at 200
+cases (shard 1 with the serial backup suites) and Coverage Floors (every floor met).
+
+### Close-out, 2026-12-02
+
+- **Verified on staging** (image `9f80ead` on a snapshot of the production database, 21,757 expenses):
+  - the migrations applied without error;
+  - cold `/api/analytics/anomalies` took 1.25 s (it was 6–10 s);
+  - the handle count on `expenses.db*` stayed at 4 across four successful legacy restores (a failed one rolled back cleanly);
+  - cross-tab sync works in open mode and with a password set, in a real browser: `POST /api/sync/ticket`, a stream opened with
+    a single-use ticket, and a second tab's change appeared in the open page ("↻ Expenses updated"). A reused ticket, the access
+    token in the URL and a ticket request without a Bearer token all returned 401; logins produced no sync event; an anonymous
+    `/api/health` returned only `status` and `database`.
+  - the staging container logs a non-critical `EPERM` when it tries to `chmod /config/invoices` on the Windows bind mount
+    (capabilities are dropped); the app is unaffected and it is not caused by this work.
+- **Housekeeping done:** the git-ignored local result files (`coverage/`, `test-*.txt`, `vitest-output.txt` and similar) were deleted.
+- **Left open on purpose, none blocking:**
+  - dead-CSS cleanup (R15): global CSS is still 281 kB; it needs per-selector coverage data, and removing CSS blind risks
+    visual regressions;
+  - the Prettier `format:check` gate (R19) needs a decision: reformat 1,195 files, or remove the unused Prettier setup;
+  - SHA-pinning `dorny/paths-filter` (R20) needs the repository's allowed-actions list widened; Hadolint and Trivy `fs` mode on
+    PRs were optional and skipped;
+  - the restore's synchronous fs calls (R13) were left alone because the code works and the change touches about 70 calls;
+  - Dependency Review has not yet run on a real dependency change (it triggers only on `package.json` or lockfile changes);
+  - R14 (repository helper) and R18 (mega-component splits) are per-file work for whoever touches those files, not part of this spec.
+
+## Cross-check log
 
 Second pass, 2026-12-01: every finding was re-read in source.
 

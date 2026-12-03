@@ -1,0 +1,118 @@
+name: Nightly
+
+# Slow checks that would make pull requests too slow: the property-based tests at full strength (CI runs 15 cases per
+# property) and the per-path coverage floors in backend/coverage-floors.json. Runs on the default branch only; use
+# "Run workflow" to run it by hand.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      pbt_runs:
+        description: 'fast-check cases per property'
+        required: false
+        default: '200'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  PBT_RUNS: ${{ github.event.inputs.pbt_runs || '200' }}
+
+jobs:
+  deep-pbt:
+    name: Deep PBT Shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/3', '2/3', '3/3']
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run PBT tests (shard ${{ matrix.shard }}, ${{ env.PBT_RUNS }} cases)
+        run: |
+          mkdir -p test-results
+          npx cross-env NODE_ENV=test CI=true FAST_CHECK_NUM_RUNS="$PBT_RUNS" jest \
+            --testPathPatterns=pbt \
+            --testPathIgnorePatterns="backup" \
+            --shard=${{ matrix.shard }} \
+            --json --outputFile=test-results/nightly-pbt-${{ strategy.job-index }}.json
+
+      - name: Run backup tests (serial, shard 1 only)
+        if: matrix.shard == '1/3'
+        run: |
+          npx cross-env NODE_ENV=test CI=true FAST_CHECK_NUM_RUNS="$PBT_RUNS" jest --runInBand \
+            --testPathPatterns="backup.*\.(integration|pbt)\.test" \
+            --json --outputFile=test-results/nightly-backup.json
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-pbt-${{ strategy.job-index }}-test-results
+          path: backend/test-results/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  coverage-floors:
+    name: Coverage Floors
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # One serial run, so the backup suites (which need a database of their own) count towards backupService. The other
+      # property-based suites are left out (the Deep PBT jobs run them), which roughly halves the run. The negative lookahead
+      # ignores a "pbt" test unless its path also contains "backup". jest.coverage.config.js adds the floors from
+      # coverage-floors.json to the package.json config.
+      - name: Run unit and backup tests with coverage
+        run: |
+          npx cross-env NODE_ENV=test CI=true FAST_CHECK_NUM_RUNS=15 jest \
+            --config jest.coverage.config.js --runInBand \
+            --testPathIgnorePatterns="^(?!.*backup).*pbt" \
+            --coverage --coverageReporters=text-summary --coverageReporters=json-summary
+
+      - name: Upload coverage summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-coverage-summary
+          path: backend/coverage/coverage-summary.json
+          if-no-files-found: warn
+          retention-days: 14

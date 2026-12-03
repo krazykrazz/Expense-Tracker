@@ -50,7 +50,7 @@ const { BANK_FILE_IMPORT_PATH, BANK_FILE_IMPORT_LIMIT } = require('./config/requ
 const { errorHandler } = require('./middleware/errorHandler');
 const { requestContextMiddleware } = require('./utils/requestContext');
 const { createGracefulShutdown } = require('./utils/gracefulShutdown');
-const { authMiddleware, sseAuthMiddleware } = require('./middleware/authMiddleware');
+const { authMiddleware } = require('./middleware/authMiddleware');
 const crossSiteGuard = require('./middleware/crossSiteGuard');
 
 // Wire SSE service into activityLogService (avoids circular dependency)
@@ -145,8 +145,9 @@ const authLimiter = rateLimit({
 
 // SSE sync route — registered BEFORE generalLimiter so persistent connections
 // are not counted against the per-IP rate limit.
-// sseAuthMiddleware validates JWT from ?token= query param when Password_Gate is active.
-app.use('/api/sync', sseAuthMiddleware, syncRoutes);
+// The routes carry their own auth (see routes/syncRoutes.js): a single-use ticket for the stream when Password_Gate
+// is active, and the normal Bearer token to obtain one.
+app.use('/api/sync', syncRoutes);
 
 // Apply general rate limiting to all API routes
 app.use('/api', generalLimiter);

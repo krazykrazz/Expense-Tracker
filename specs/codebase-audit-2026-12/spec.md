@@ -381,6 +381,12 @@ The only workflows were `ci.yml`, `release.yml`, `version-check.yml` and `ghcr-c
 - Run property-based tests with `FAST_CHECK_NUM_RUNS` of 200 or more in a nightly scheduled workflow; CI keeps 15.
 - Local housekeeping: delete untracked result files (`test-*.txt`, `*-results*.txt`, `vitest-output.txt`, `coverage/`)
   in the repo root, `backend/` and `frontend/`.
+- **Done (PR 12), except housekeeping.** The legacy-restore smoke test is `server.backupRestore.integration.test.js` (gate in
+  front of the route, format checks, restored data served). Coverage floors and the nightly PBT run live in
+  `.github/workflows/nightly.yml`, not in PR CI: a serial run with coverage is too slow for pull requests, and
+  `backupService` only has coverage when the serial backup suites run. The floors are in `backend/coverage-floors.json`
+  and applied by `backend/jest.coverage.config.js`, because Jest ignores path-keyed thresholds given on the command line.
+  The housekeeping files are git-ignored local logs that were not created by this work, so they were left for their owner.
 
 **R22 (L, verified) — Dockerfile and compose.** **Done (PR 7), with the changes below.**
 - Remove `RUN npm rebuild esbuild` from the Dockerfile: Vite 8 uses Rolldown/Lightning CSS and
@@ -419,7 +425,7 @@ Order is by risk, then effort. Each row is one PR.
 | 6 | `feature/db-pragmas-and-sync-log` (done) | R9, R10, R6, part of R13 | M | Backup suites; `sseService.broadcast` PBT updated |
 | 7 | `feature/analytics-sql-aggregates` (done) | R8, R11 | M | Analytics unit + PBT; concurrency tests; cold anomaly timing still to measure on staging |
 | 8 | `feature/frontend-bundle` (done, PR 9; CSS cleanup open) | R15, R17 | S–M | `vite build` sizes; bundle budget step |
-| 9 | `feature/ci-hardening` (done, except R21 rest) | R19, R20, R22 | M | CI run; `actionlint`; local hardened `docker run` |
+| 9 | `feature/ci-hardening` (done; R21 rest in PR 12) | R19, R20, R22 | M | CI run; `actionlint`; local hardened `docker run` |
 | 10 | ongoing | R14, R18, R25 | — | Per file when touched; R25 lint ratchet |
 
 Dependencies:
@@ -458,7 +464,7 @@ Dependencies:
 **Phase 4 — CI/CD**
 - [~] R19 Lint cap = current count (PR 7). `format:check` dropped (1,195 unformatted files; see R19)
 - [x] R20 CodeQL, dependency review, Dependabot `docker`, `--omit=dev` audit gate (PR 7). Not done: SHA-pinning `dorny/paths-filter` (blocked by the repo's allowed-actions list), Hadolint (skipped), first-party actions on major tags (see R20)
-- [ ] R21 Smoke suite (started in PR 3: auth gate, cross-site guard, body limits; still to add: legacy restore), coverage floors, nightly PBT
+- [x] R21 Smoke suite (PR 3: auth gate, cross-site guard, body limits; PR 12: legacy restore), coverage floors and nightly PBT (PR 12, `nightly.yml`)
 - [x] R22 Dockerfile and published compose hardening; startup log text (PR 7; compose tested read-only)
 
 ### Docs to update with the work
@@ -721,6 +727,24 @@ Dependencies:
   controller tests that asserted the leaked text now assert `Internal server error`.
 - **Validation.** CI-equivalent backend unit run (203 suites) and the backup suites pass; the one failure on this branch is the
   timezone test that PR 8 fixes.
+
+### PR 12 — `feature/nightly-checks` (R21, rest)
+
+- **`nightly.yml`** (05:23 UTC, plus manual with a case count): three PBT shards at `FAST_CHECK_NUM_RUNS=200` (shard 1 also runs the
+  serial backup suites), and a `Coverage Floors` job (one serial `jest --runInBand --coverage` run). Not a required check.
+- **Floors** (`backend/coverage-floors.json`, statements/branches/functions/lines, a few points under what was measured):
+  `middleware/` 70/55/75/70 (measured 73/62/81/73), `authService.js` 84/84/90/84 (87/88/95/88), `backupService.js` 75/50/85/75
+  (79/58/91/79), `database/` 75/55/80/75 (79/64/86/81). No global threshold.
+- **Why a config file.** Jest silently ignores path-keyed `--coverageThreshold` given on the command line (tested: exit 0 with
+  coverage at 3%); `backend/jest.coverage.config.js` loads the floors, and that is the only way they are enforced. They are
+  not in `package.json` because `npm run test:coverage` skips the backup suites, so `backupService` would always miss.
+- **Smoke test.** `server.backupRestore.integration.test.js`: legacy `.db` restore through the real app (gate, upload field,
+  format check, restored data served, snapshot kept). It runs against its own config directory and, having "backup" in its
+  name, in CI's serial backup run.
+- **Found while doing it.** A request refused with 401 before its upload is read resets the client's connection (`ECONNRESET`)
+  if the body is large, so the gate test uploads a tiny body.
+- **Not verified on GitHub.** A new workflow can only be dispatched from the default branch, so the first real run happens
+  after merge. The coverage command was also run end to end in a `node:22-trixie` container beforehand (see the PR).
 
 Second pass, 2026-12-01: every finding was re-read in source.
 

@@ -242,7 +242,7 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | POST | `/api/auth/logout` | Log out |
 | PUT | `/api/auth/password` | Set or change the password |
 | DELETE | `/api/auth/password` | Remove the password (back to open mode) |
-| GET | `/api/health` | Health check (public; 503 if the database is unreachable) |
+| GET | `/api/health` | Health check (public; 503 if the database is unreachable). Anonymous callers with a password set get only `status` and `database`; a valid Bearer token (or open mode) adds version, uptime, image details and the SSE count |
 | GET | `/api/version` | Version, commit, build date, `startupId` |
 | GET | `/api/version/check-update` | Check GitHub Releases for a newer version |
 | GET | `/api/sync/events` | Server-Sent Events stream for real-time sync (with a password set: `?ticket=` from the endpoint below) |
@@ -3183,6 +3183,8 @@ The existing health endpoint includes the current SSE connection count:
 ```
 
 `sseConnections` is a non-negative integer representing the number of currently active SSE client connections. This value is also displayed in the System Information modal (About tab → Real-Time Sync).
+
+**Who sees what.** `GET /api/health` is public so Docker and the CI health check can call it without a token, but then it returns only `status` and `database` (and `503` when the database is unreachable). With a password set, `sseConnections`, `timestamp`, `uptime`, `version`, `docker` (image tag, build date, commit) and, on a `503`, `error` are returned only when the request carries a valid `Authorization: Bearer <accessToken>`; an invalid or expired token is treated as anonymous (still `200`, minimal body). In open mode (no password) every caller gets the full body.
 
 ---
 

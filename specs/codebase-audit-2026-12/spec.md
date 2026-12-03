@@ -7,8 +7,11 @@
 > **Status:** In progress. Merged: PR 1 (`feature/restore-safety`: R23, R24), PR 2 (`feature/migration-atomicity`: R12), PR 3
 > (`feature/auth-health-fix`: R1), PR 4 (`feature/auth-hardening`: R2, R3, R4, part of R7), PR 5
 > (`feature/db-pragmas-and-sync-log`: R9, R10, R6, part of R13), PR 6 (`feature/analytics-sql-aggregates`: R8, R11) and the
-> unplanned `tar` advisory fix. Open: PR 7 (`feature/ci-hardening`: R19, R20, R22). Not started: R5, R7 (health output), R15,
-> R17, R21 (rest), R25. See [Implementation log](#implementation-log).
+> unplanned `tar` advisory fix, PR 7 (`feature/ci-hardening`: R19, R20, R22), PR 8 (`feature/sse-ticket`: R5), PR 9
+> (`feature/frontend-bundle`: R15, R17), PR 10 (`feature/error-message-leak`: R25), PR 11 (`feature/health-output`: rest of R7),
+> PR 12 (`feature/nightly-checks`: rest of R21), the flaky-test fix #592 and the CodeQL test-file exclusion #597.
+> Still open: dead-CSS cleanup (R15), R14, R18 (ongoing, not planned here), the R21 housekeeping, and the checks that need
+> staging. See [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
 > **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
@@ -180,6 +183,11 @@ connect time. The 15-minute JWT ends up in proxy and access logs.
 - Fix: add `POST /api/sync/ticket` (authenticated). It returns a random single-use ticket valid for 30 s, kept in memory,
   and `/api/sync` accepts only that. Update `useDataSync` to fetch a ticket before each (re)connect.
 - Docs: `docs/API_DOCUMENTATION.md` endpoint row; `docs/features/REAL_TIME_SYNC.md`.
+  **Done (PR 8).** Open mode is unchanged (the stream opens at once, no ticket). `sseAuthMiddleware` now consumes a ticket
+  and refuses `?token=`; `POST /api/sync/ticket` sits behind the normal Bearer auth and the cross-site guard. Not covered by
+  the spec's first draft: the sync router is mounted ahead of the global guards (so the stream isn't rate limited), so those
+  guards are applied to the ticket route explicitly. Known effect: a tab left open across the upgrade runs the old code, which
+  sends `?token=`, and gets `401` until reloaded (the app's update banner covers that case).
 
 **R6 (L, verified) — Restore upload limits.**
 - `routes/backupRoutes.js:11` uses `multer({ dest })` with no `limits` (file size, files, fields).
@@ -199,6 +207,10 @@ connect time. The 15-minute JWT ends up in proxy and access logs.
   `database` unless authenticated. **Deferred from PR 4:** `/api/health` is public in the middleware, so telling a caller with a
   valid token apart needs an optional token check in the route, and the deployment scripts and System modal read this body. Do
   it separately with a check of who consumes which fields.
+  **Done (PR 11).** Consumers checked: Docker, compose and the CI/deploy `health-check.sh` read only the HTTP status; the System
+  modal (signed in) reads `sseConnections`. The public branch of `authMiddleware` now verifies an optional Bearer token
+  (an invalid one is anonymous, not a 401), and the route returns the full body only with a valid token or in open mode;
+  anonymous callers get `{ status, database }` and, on a 503, no `error` text.
 
 **R25 (L–M, verified; new) — 500 responses leak internal error text.**
 The centralized `errorHandler` (`middleware/errorHandler.js`) masks 5xx messages unless `expose` is set, but 49 call sites
@@ -208,6 +220,13 @@ reach the client.
 - Fix: replace those sites with `next(error)` (or `asyncHandler`), one controller per PR, as part of the
   `codebase-quality-remediation` `asyncHandler` adoption. Add a lint rule (`no-restricted-syntax` on
   `status(500).json({ error: error.message })`) at `warn` with a ratchet.
+- **Done (PR 10), differently.** Moving every controller to `asyncHandler` would change dozens of signatures, so the 50
+  sites (49 plus one `UPDATE_FAILED` variant in `billingCycleController`) now call `sendServerError(req, res, error)`
+  (`middleware/errorHandler.js`): it logs the real error and answers with the message `errorHandler` would send. The lint rule
+  is at `error`, not `warn`, because the count is zero, so no ratchet is needed. Catches that deliberately map messages to
+  400/404 are unchanged. Three backup errors an operator needs to read (database file missing, backup directory not writable,
+  archive extraction failed) now use `fail(..., 500)` so they still reach the client. `asyncHandler` adoption stays tracked in
+  `codebase-quality-remediation`.
 
 ### Phase 2 — Backend performance and correctness
 
@@ -300,11 +319,18 @@ large restore runs.
   - Find what keeps the main chunk large: run `npx vite-bundle-visualizer` once and record the result here.
   - Find dead CSS: `TaxDeductible.css` is 2,157 lines, and `ExpenseList.css`, `FinancialOverviewModal.css` and
     `BackupSettings.css` are each over 1,500.
-- Acceptance: main chunk under 400 kB. A CI step in `frontend-build` fails when it exceeds a `bundle` budget added to `test-budget.json`.
+- Acceptance: main chunk under 400 kB. A CI step in `frontend-build` fails when it exceeds a budget stored in `bundle-budget.json`
+  (beside `test-budget.json`; see PR 9).
+- **Done (PR 9), except dead CSS.** Main chunk 526 kB → 297 kB; `react-vendor` (213 kB) and `plaid-vendor` (7 kB) split out.
+  The first download is the same size (526 kB of JavaScript); the gain is that React stays cached across releases and the app
+  chunk is smaller to parse. The CSS cleanup was not done: global CSS is still 281 kB and needs a per-selector coverage
+  analysis, which this PR does not attempt.
 
 **R17 (L, verified) — Float total in `ExpenseList.jsx:631–632`.**
 `filteredExpenses.reduce((sum, e) => sum + parseFloat(e.amount), 0)` accumulates float error. Fix: sum integer cents
-(`Math.round(amount * 100)`) and divide once.
+(`Math.round(amount * 100)`) and divide once. **Done (PR 9):** the list total and the per-day totals sum `toCents` values.
+Display was never wrong (amounts are two decimals and are rounded for display), so there is no test that fails against the
+old code; the fix removes drift from the `total / rangeDays` average.
 
 **R18 (Ongoing) — Mega-components.** Handled opportunistically: extract hooks when a file is touched.
 - Frontend: `BackupSettings.jsx` (1.7k lines), `LoanDetailView` (1.6k), `ExpenseForm` (1.55k), `TaxDeductible` (1.5k,
@@ -395,10 +421,10 @@ Order is by risk, then effort. Each row is one PR.
 | 2 | `feature/migration-atomicity` | R12 (hardening only; see its correction) | S | Atomicity tests; schema/migration suites; boot against a copy of production DB |
 | 3 | `feature/auth-health-fix` | R1, R21 (smoke suite skeleton) | S | Real-app tests (gate on/off) |
 | 4 | `feature/auth-hardening` | R2, R3, R4, R7 | M | Auth unit + PBT; manual: login, change password, old token returns 401, 11th attempt returns 429 |
-| 5 | `feature/sse-ticket` | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
+| 5 | `feature/sse-ticket` (done, PR 8) | R5 | S–M | `sseService` / `syncRoutes` tests; two-tab sync check with gate on |
 | 6 | `feature/db-pragmas-and-sync-log` (done) | R9, R10, R6, part of R13 | M | Backup suites; `sseService.broadcast` PBT updated |
 | 7 | `feature/analytics-sql-aggregates` (done) | R8, R11 | M | Analytics unit + PBT; concurrency tests; cold anomaly timing still to measure on staging |
-| 8 | `feature/frontend-bundle` | R15, R17 | S–M | `vite build` sizes; bundle budget step |
+| 8 | `feature/frontend-bundle` (done, PR 9; CSS cleanup open) | R15, R17 | S–M | `vite build` sizes; bundle budget step |
 | 9 | `feature/ci-hardening` (done; R21 rest in PR 12) | R19, R20, R22 | M | CI run; `actionlint`; local hardened `docker run` |
 | 10 | ongoing | R14, R18, R25 | — | Per file when touched; R25 lint ratchet |
 
@@ -419,10 +445,10 @@ Dependencies:
 - [x] R2 Auth limiter; min length 8 in `authService.js` and `SecuritySettings.jsx` (PR 4). bcrypt cost deliberately left at 10 (see PR 4 log)
 - [x] R3 `auth_token_version` setting bumped on password set/removal; per-session refresh revocation on logout; 30-day session cap (PR 4)
 - [x] R4 Skip SSE broadcast for `auth` events (PR 4)
-- [ ] R5 SSE ticket endpoint; `useDataSync` uses it
+- [x] R5 SSE ticket endpoint; `useDataSync` uses it (PR 8)
 - [x] R6 Restore upload `limits` (413) and a pre-extraction cap on the unpacked size (PR 5)
-- [~] R7 Done in PR 4: cookie `Secure` behind HTTPS, JWT `algorithms` pinned. Still open: trimmed unauthenticated health output
-- [ ] R25 Route 500s through `errorHandler` (ratchet, per controller)
+- [x] R7 Cookie `Secure` behind HTTPS and JWT `algorithms` pinned (PR 4); trimmed anonymous health output (PR 11)
+- [x] R25 No raw `error.message` in 500 responses: `sendServerError` + lint rule at `error` (PR 10); `asyncHandler` adoption stays in `codebase-quality-remediation`
 
 **Phase 2 — Backend**
 - [x] R8 SQL aggregate for `compareToHistorical`; anomaly runs queue; in-flight dedupe in `analyticsCache` (PR 6). Baselines in SQL and a bounded `GET /api/expenses` dropped (see R8)
@@ -432,8 +458,8 @@ Dependencies:
 - [~] R13 Atomic config write done (PR 5); async fs in the restore deliberately not done (see R13)
 
 **Phase 3 — Frontend**
-- [ ] R15 Chunking, bundle analysis, CSS cleanup, bundle budget
-- [ ] R17 Cents-safe expense total
+- [x] R15 Chunking, bundle budget (PR 9); bundle analysis done by chunk listing; **CSS cleanup not done**
+- [x] R17 Cents-safe expense total (PR 9)
 
 **Phase 4 — CI/CD**
 - [~] R19 Lint cap = current count (PR 7). `format:check` dropped (1,195 unformatted files; see R19)
@@ -637,8 +663,70 @@ Dependencies:
   pass; ESLint is at the cap (514, exit 0); a local `docker build` succeeds; CI on the PR passed.
 - **Found by CI (see R20):** the repository's allowed-actions list names `dorny/paths-filter` by tag, so a SHA-pinned reference
   stopped the whole CI workflow from starting; it was reverted to `@v4`.
+- **Follow-up (CodeQL on test code).** The `CodeQL` check (code scanning's "new alerts" gate) failed two later PRs on
+  `js/missing-rate-limiting` and `js/bad-tag-filter`. One finding was in production code and was fixed there; another was in
+  `authMiddleware.integration.test.js`, whose hand-built app has routes with no limiter by design (and the same alert was already
+  open on `main`). `.github/codeql/codeql-config.yml` now excludes test files and fixtures from analysis.
 
-## Cross-check log
+### PR 11 — `feature/health-output` (R7, remainder)
+
+- `authMiddleware` verifies an optional Bearer token on public endpoints (sets `req.user`; failures are ignored).
+- `GET /api/health` returns `{ status, database }` to anonymous callers when a password is set; version, uptime, image details,
+  `sseConnections` and the failure reason need a valid token (open mode: everyone).
+- **Tests.** Two new smoke tests through the real `server.js` (anonymous body is exactly `status` + `database`; a signed-in
+  caller gets the details; a bad token is anonymous). Both fail against the old code.
+- **Docs.** `API_DOCUMENTATION.md` (endpoint table and the health section).
+
+### PR 9 — `feature/frontend-bundle` (R15, R17)
+
+- **`vite.config.js`.** `build.rolldownOptions.output.codeSplitting` groups for `react`/`react-dom`/`scheduler` and
+  `react-plaid-link`. Main chunk 526 kB → 297 kB; the Vite size warning is gone.
+- **Bundle budget.** `scripts/check-bundle-size.js` reads the Vite manifest (`vite build --manifest`), follows the entry chunk's
+  static imports, and compares the entry chunk, the up-front JavaScript and the up-front CSS with `bundle-budget.json`
+  (entry JS 340 kB, initial JS 600 kB, initial CSS 320 kB; measured 297 / 526 / 281). It runs after the build in the
+  `frontend-build` job (which builds with `--manifest`; the Docker image is built without it), and
+  `bundle-budget.json` is in the `shared` path filter. Run against the old 526 kB build it fails; against the new one it
+  passes. `scripts/__tests__/check-bundle-size.test.js` covers the import walk and the limits. (A first version parsed
+  `index.html` with a regular expression; CodeQL's `js/bad-tag-filter` flagged it, and the manifest is more exact anyway.)
+- **`ExpenseList.jsx`.** List total and day totals summed in cents (R17).
+- **Validation.** `src/components/expenses` suite (260 tests) passes; ESLint at the cap (514); CI-script tests (9 suites) pass.
+- **Not done.** Dead-CSS cleanup (281 kB global CSS). Left as a follow-up that needs real coverage data, not guesses.
+
+### PR 8 — `feature/sse-ticket` (R5)
+
+- **Backend.** `services/sseTicketService.js` (random 32-byte tickets, single use, 30 s, in memory, bounded to 200);
+  `POST /api/sync/ticket` (60 requests per minute per IP, Bearer auth + cross-site guard; the limiter was added after CodeQL
+  flagged `js/missing-rate-limiting` on the route, which is mounted ahead of the global limiter);
+  `sseAuthMiddleware` consumes a ticket and no longer accepts
+  `?token=`. `server.js` mounts `syncRoutes` directly; the routes carry their own auth.
+- **Frontend.** `useDataSync.connect()` stays synchronous in open mode (so the 13 existing hook suites are untouched). With a
+  password it requests a ticket through `authAwareFetch`, then opens `?ticket=`. A `connectSeqRef` counter plus the
+  hidden/unmounted flags drop a ticket that arrives after the tab was hidden, the hook unmounted or a newer connect started,
+  so at most one stream opens. A failed ticket request uses the existing backoff and a dropped stream asks for a fresh ticket.
+- **Tests.** `sseTicketService.test.js` (single use, expiry, uniqueness, bound); `server.syncTicket.integration.test.js` (real
+  app on a socket: ticket needs Bearer, cross-site refused, `no-store`, stream refuses no ticket / the access token / a reused
+  ticket, opens with a ticket; 4 of 7 fail against the old sources); `useDataSync.ticket.test.js` (7; 6 fail against the old
+  hook); the two existing SSE-auth test files were rewritten for tickets.
+- **Found while doing it.** My PR 6 test `getMerchantTrend months` failed when run on 2 December in a US timezone: it parsed
+  `'YYYY-MM-DD'` with `new Date()` (UTC) and then read the local month, which lands a month early west of UTC. It now builds
+  the dates from local parts and passes in UTC, New York and Auckland. (The repo's checklist warns about exactly this; I
+  should have caught it in review.)
+- **Validation.** CI-equivalent backend unit run and the full frontend suite (273 files) pass; ESLint is still at the cap
+  (514); the raw-fetch check is clean.
+- **Release note.** With a password set, open tabs from before the upgrade will not reconnect until reloaded.
+
+### PR 10 — `feature/error-message-leak` (R25)
+
+- **Helper.** `sendServerError(req, res, error)` in `middleware/errorHandler.js`; `errorHandler` and the helper share one
+  `respond()`, so logging and the client message cannot drift apart.
+- **Migration.** 50 sites in 11 files (`backup`, `expense`, `fixedExpense`, `income`, `investment`, `investmentValue`,
+  `loan`, `loanBalance`, `loanPayment`, `reminder`, `billingCycle`). None of those catches logged the error before; they do now.
+- **Guard.** ESLint `no-restricted-syntax` (error) for `res.status(500).json({ error: <x>.message })` in `backend/`. The lint
+  count stays at the 514 cap.
+- **Tests.** Two for `sendServerError` (generic body plus log; an `expose` error still shows its message); four existing
+  controller tests that asserted the leaked text now assert `Internal server error`.
+- **Validation.** CI-equivalent backend unit run (203 suites) and the backup suites pass; the one failure on this branch is the
+  timezone test that PR 8 fixes.
 
 ### PR 12 — `feature/nightly-checks` (R21, rest)
 

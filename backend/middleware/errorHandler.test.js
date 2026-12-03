@@ -1,4 +1,4 @@
-const { errorHandler, asyncHandler } = require('./errorHandler');
+const { errorHandler, asyncHandler, sendServerError } = require('./errorHandler');
 const { fail } = require('../utils/httpError');
 const logger = require('../config/logger');
 
@@ -184,6 +184,27 @@ describe('errorHandler', () => {
       expect(res.json).toHaveBeenCalledWith({
         error: 'String error'
       });
+    });
+  });
+
+  describe('sendServerError', () => {
+    it('answers 500 with a generic message, logs the cause, and does not echo the exception text', () => {
+      sendServerError(req, res, new Error('SQLITE_ERROR: no such table: expenses at C:\\data\\db.sqlite'));
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Internal server error' });
+      expect(logger.error).toHaveBeenCalledWith('Error occurred:', expect.objectContaining({
+        message: expect.stringContaining('no such table'),
+        statusCode: 500,
+        path: '/api/test'
+      }));
+    });
+
+    it('stays 500 even when the error carries another status, and shows an exposed message', () => {
+      sendServerError(req, res, fail('Plaid needs you to log in again', 502));
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Plaid needs you to log in again' });
     });
   });
 

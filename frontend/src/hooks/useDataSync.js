@@ -4,6 +4,19 @@ import { API_ENDPOINTS } from '../config.js';
 import { getTabId } from '../utils/tabId.js';
 import { notifyInvoicesChanged } from '../utils/invoiceEvents.js';
 import { PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi.js';
+import { authAwareFetch } from '../utils/fetchProvider.js';
+
+/**
+ * Ask the server for a single-use ticket to open the SSE stream (see connect()).
+ * @returns {Promise<string>}
+ */
+async function fetchSyncTicket() {
+  const response = await authAwareFetch(API_ENDPOINTS.SYNC_TICKET, { method: 'POST' });
+  if (!response.ok) throw new Error(`Sync ticket request failed (${response.status})`);
+  const body = await response.json();
+  if (!body || typeof body.ticket !== 'string') throw new Error('Sync ticket response had no ticket');
+  return body.ticket;
+}
 
 /**
  * Computes the exponential backoff delay for reconnect attempts.
@@ -109,6 +122,8 @@ export function useDataSync({
   const unmountedRef = useRef(false);
   const intentionalCloseRef = useRef(false);
   const visibilityReconnectRef = useRef(false);
+  // Bumped by every connect(); a ticket request that finishes after a newer connect() started is dropped
+  const connectSeqRef = useRef(0);
 
   // Refs for refresh callbacks — keeps routeEntityType stable across renders
   const refreshExpensesRef = useRef(refreshExpenses);
@@ -205,88 +220,21 @@ export function useDataSync({
     [routeEntityType]
   );
 
-  /** Connect to the SSE endpoint */
+  /**
+   * Connect to the SSE endpoint. With a password set, EventSource cannot send the Authorization header, so a
+   * single-use ticket is requested first (POST /api/sync/ticket, with the normal Bearer token) and put in the URL
+   * instead of the access token, which would otherwise end up in proxy and access logs. Without a password the
+   * stream opens immediately.
+   */
   const connect = useCallback(() => {
     if (unmountedRef.current) return;
 
     intentionalCloseRef.current = false;
     setConnectionStatus('connecting');
+    const seq = ++connectSeqRef.current;
 
-    // When Password_Gate is active, append token as query param (Requirement 7.1)
-    let sseUrl = API_ENDPOINTS.SYNC_EVENTS;
-    if (isPasswordRequiredRef.current && getAccessTokenRef.current) {
-      const token = getAccessTokenRef.current();
-      if (token) {
-        sseUrl += `?token=${encodeURIComponent(token)}`;
-      }
-    }
-
-    const es = new EventSource(sseUrl);
-    eventSourceRef.current = es;
-
-    es.onopen = () => {
-      if (unmountedRef.current) return;
-      // Determine if this is a reconnection before resetting state
-      const isReconnection = attemptRef.current > 0 || visibilityReconnectRef.current;
-      attemptRef.current = 0; // reset backoff on successful connection
-      setConnectionStatus('connected');
-
-      // If reconnecting after visibility change, refresh all data to catch up
-      if (visibilityReconnectRef.current) {
-        visibilityReconnectRef.current = false;
-        // Refresh context-based entity types
-        refreshExpensesRef.current?.();
-        refreshBudgetsRef.current?.();
-        refreshPeopleRef.current?.();
-        refreshPaymentMethodsRef.current?.();
-        // Dispatch window events for modal-based entity types
-        for (const entityType of WINDOW_EVENT_ENTITY_TYPES) {
-          window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType } }));
-        }
-        window.dispatchEvent(new CustomEvent(PLAID_SETTINGS_CHANGED_EVENT));
-      }
-
-      // Fire onReconnect callback on reconnections (not initial connect)
-      if (isReconnection) {
-        onReconnectRef.current?.();
-      }
-    };
-
-    es.onmessage = (event) => {
-      if (unmountedRef.current) return;
-      let data;
-      try {
-        data = JSON.parse(event.data);
-      } catch {
-        return; // malformed JSON — skip
-      }
-
-      const { entityType: rawEntityType, tabId } = data;
-      const entityType = normalizeEntityType(rawEntityType);
-
-      // Self-update suppression: ignore events from our own tab
-      if (tabId === getTabId()) return;
-
-      // Only route known entity types
-      if (
-        CONTEXT_ENTITY_TYPES.has(entityType) ||
-        WINDOW_EVENT_ENTITY_TYPES.has(entityType) ||
-        entityType === SETTINGS_ENTITY_TYPE
-      ) {
-        scheduleDebounced(entityType);
-      }
-    };
-
-    es.onerror = () => {
-      if (unmountedRef.current) return;
-      // If the close was intentional (visibility hide or unmount), don't reconnect —
-      // the visibility handler or cleanup will manage reconnection.
-      if (intentionalCloseRef.current) return;
-
+    const scheduleReconnect = () => {
       setConnectionStatus('disconnected');
-      es.close();
-      eventSourceRef.current = null;
-
       // Exponential backoff reconnect
       attemptRef.current += 1;
       const delay = computeBackoff(attemptRef.current);
@@ -296,6 +244,96 @@ export function useDataSync({
         }
       }, delay);
     };
+
+    const openStream = (sseUrl) => {
+      const es = new EventSource(sseUrl);
+      eventSourceRef.current = es;
+
+      es.onopen = () => {
+        if (unmountedRef.current) return;
+        // Determine if this is a reconnection before resetting state
+        const isReconnection = attemptRef.current > 0 || visibilityReconnectRef.current;
+        attemptRef.current = 0; // reset backoff on successful connection
+        setConnectionStatus('connected');
+
+        // If reconnecting after visibility change, refresh all data to catch up
+        if (visibilityReconnectRef.current) {
+          visibilityReconnectRef.current = false;
+          // Refresh context-based entity types
+          refreshExpensesRef.current?.();
+          refreshBudgetsRef.current?.();
+          refreshPeopleRef.current?.();
+          refreshPaymentMethodsRef.current?.();
+          // Dispatch window events for modal-based entity types
+          for (const entityType of WINDOW_EVENT_ENTITY_TYPES) {
+            window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType } }));
+          }
+          window.dispatchEvent(new CustomEvent(PLAID_SETTINGS_CHANGED_EVENT));
+        }
+
+        // Fire onReconnect callback on reconnections (not initial connect)
+        if (isReconnection) {
+          onReconnectRef.current?.();
+        }
+      };
+
+      es.onmessage = (event) => {
+        if (unmountedRef.current) return;
+        let data;
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          return; // malformed JSON — skip
+        }
+
+        const { entityType: rawEntityType, tabId } = data;
+        const entityType = normalizeEntityType(rawEntityType);
+
+        // Self-update suppression: ignore events from our own tab
+        if (tabId === getTabId()) return;
+
+        // Only route known entity types
+        if (
+          CONTEXT_ENTITY_TYPES.has(entityType) ||
+          WINDOW_EVENT_ENTITY_TYPES.has(entityType) ||
+          entityType === SETTINGS_ENTITY_TYPE
+        ) {
+          scheduleDebounced(entityType);
+        }
+      };
+
+      es.onerror = () => {
+        if (unmountedRef.current) return;
+        // If the close was intentional (visibility hide or unmount), don't reconnect —
+        // the visibility handler or cleanup will manage reconnection.
+        if (intentionalCloseRef.current) return;
+
+        es.close();
+        eventSourceRef.current = null;
+        scheduleReconnect();
+      };
+    };
+
+    const hasToken = isPasswordRequiredRef.current && getAccessTokenRef.current && getAccessTokenRef.current();
+    if (!hasToken) {
+      openStream(API_ENDPOINTS.SYNC_EVENTS);
+      return;
+    }
+
+    // The ticket request is asynchronous: drop its result if anything else happened meanwhile (the tab was hidden,
+    // the hook unmounted, or a newer connect() started)
+    const superseded = () =>
+      unmountedRef.current || intentionalCloseRef.current || seq !== connectSeqRef.current || eventSourceRef.current;
+
+    fetchSyncTicket()
+      .then((ticket) => {
+        if (superseded()) return;
+        openStream(`${API_ENDPOINTS.SYNC_EVENTS}?ticket=${encodeURIComponent(ticket)}`);
+      })
+      .catch(() => {
+        if (superseded()) return;
+        scheduleReconnect();
+      });
   }, [scheduleDebounced]);
 
   const handleVisibilityChange = useCallback(() => {

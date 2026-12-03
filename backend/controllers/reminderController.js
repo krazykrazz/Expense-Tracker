@@ -1,6 +1,6 @@
 const reminderService = require('../services/reminderService');
 const autoPaymentLoggerService = require('../services/autoPaymentLoggerService');
-const logger = require('../config/logger');
+const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Get reminder status for a specific month
@@ -22,8 +22,7 @@ async function getReminderStatus(req, res) {
     const reminderStatus = await reminderService.getReminderStatus(year, month);
     res.status(200).json(reminderStatus);
   } catch (error) {
-    logger.error('Error in getReminderStatus controller:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 
@@ -55,8 +54,7 @@ async function getAutoLogSuggestions(req, res) {
     const suggestions = await autoPaymentLoggerService.getPendingAutoLogSuggestions(year, month);
     res.status(200).json(suggestions);
   } catch (error) {
-    logger.error('Error in getAutoLogSuggestions controller:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(req, res, error);
   }
 }
 

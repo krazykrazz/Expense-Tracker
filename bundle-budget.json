@@ -1,0 +1,8 @@
+{
+  "//": "Limits are decimal kB (1 kB = 1000 bytes, as Vite prints them) of the entry chunk, its static imports and their CSS (from the Vite manifest). Measured 2026-12 after vendor splitting: entry JS 297 kB, initial JS 526 kB (entry + react-vendor + preloads), initial CSS 281 kB. Splitting does not shrink the first download; it keeps React (213 kB) in a chunk that stays cached across releases. Limits leave ~12-15% headroom; raise one only with a reason in the PR.",
+  "budgets": {
+    "entryJs": { "maxKb": 340, "description": "The app's main chunk (the module script in index.html). It was 526 kB before vendor splitting." },
+    "initialJs": { "maxKb": 600, "description": "Entry chunk plus every modulepreload chunk: all JavaScript downloaded before the first render." },
+    "initialCss": { "maxKb": 320, "description": "Stylesheets linked from index.html. Lazy modals ship their own CSS and are not counted." }
+  }
+}

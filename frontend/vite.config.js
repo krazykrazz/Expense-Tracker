@@ -3,6 +3,18 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
+            { name: 'plaid-vendor', test: /node_modules[\\/]react-plaid-link[\\/]/, priority: 10 }
+          ]
+        }
+      }
+    }
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,

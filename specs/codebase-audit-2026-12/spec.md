@@ -213,6 +213,13 @@ reach the client.
 - Fix: replace those sites with `next(error)` (or `asyncHandler`), one controller per PR, as part of the
   `codebase-quality-remediation` `asyncHandler` adoption. Add a lint rule (`no-restricted-syntax` on
   `status(500).json({ error: error.message })`) at `warn` with a ratchet.
+- **Done (PR 10), differently.** Moving every controller to `asyncHandler` would change dozens of signatures, so the 50
+  sites (49 plus one `UPDATE_FAILED` variant in `billingCycleController`) now call `sendServerError(req, res, error)`
+  (`middleware/errorHandler.js`): it logs the real error and answers with the message `errorHandler` would send. The lint rule
+  is at `error`, not `warn`, because the count is zero, so no ratchet is needed. Catches that deliberately map messages to
+  400/404 are unchanged. Three backup errors an operator needs to read (database file missing, backup directory not writable,
+  archive extraction failed) now use `fail(..., 500)` so they still reach the client. `asyncHandler` adoption stays tracked in
+  `codebase-quality-remediation`.
 
 ### Phase 2 — Backend performance and correctness
 
@@ -421,7 +428,7 @@ Dependencies:
 - [x] R5 SSE ticket endpoint; `useDataSync` uses it (PR 8)
 - [x] R6 Restore upload `limits` (413) and a pre-extraction cap on the unpacked size (PR 5)
 - [~] R7 Done in PR 4: cookie `Secure` behind HTTPS, JWT `algorithms` pinned. Still open: trimmed unauthenticated health output
-- [ ] R25 Route 500s through `errorHandler` (ratchet, per controller)
+- [x] R25 No raw `error.message` in 500 responses: `sendServerError` + lint rule at `error` (PR 10); `asyncHandler` adoption stays in `codebase-quality-remediation`
 
 **Phase 2 — Backend**
 - [x] R8 SQL aggregate for `compareToHistorical`; anomaly runs queue; in-flight dedupe in `analyticsCache` (PR 6). Baselines in SQL and a bounded `GET /api/expenses` dropped (see R8)
@@ -664,7 +671,18 @@ Dependencies:
   (514); the raw-fetch check is clean.
 - **Release note.** With a password set, open tabs from before the upgrade will not reconnect until reloaded.
 
-## Cross-check log
+### PR 10 — `feature/error-message-leak` (R25)
+
+- **Helper.** `sendServerError(req, res, error)` in `middleware/errorHandler.js`; `errorHandler` and the helper share one
+  `respond()`, so logging and the client message cannot drift apart.
+- **Migration.** 50 sites in 11 files (`backup`, `expense`, `fixedExpense`, `income`, `investment`, `investmentValue`,
+  `loan`, `loanBalance`, `loanPayment`, `reminder`, `billingCycle`). None of those catches logged the error before; they do now.
+- **Guard.** ESLint `no-restricted-syntax` (error) for `res.status(500).json({ error: <x>.message })` in `backend/`. The lint
+  count stays at the 514 cap.
+- **Tests.** Two for `sendServerError` (generic body plus log; an `expose` error still shows its message); four existing
+  controller tests that asserted the leaked text now assert `Internal server error`.
+- **Validation.** CI-equivalent backend unit run (203 suites) and the backup suites pass; the one failure on this branch is the
+  timezone test that PR 8 fixes.
 
 Second pass, 2026-12-01: every finding was re-read in source.
 

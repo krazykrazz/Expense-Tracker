@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import BankBalance from './BankBalance';
-import { bankBalanceOf, bankBalanceText, bankBalanceTitle, formatBankTime } from './bankBalanceUtils';
+import { bankBalanceOf, bankBalanceText, bankBalanceTitle, formatBankTime, sharedBankTime, sharedBankNote } from './bankBalanceUtils';
 
 const NOW = new Date('2026-11-08T18:00:00Z').getTime();
 const account = (extra = {}) => ({
@@ -78,6 +78,40 @@ describe('bankBalanceText', () => {
   it('says so when it may be out of date', () => {
     expect(bankBalanceText(balance({ stale: true, staleReason: 'plaid' }), NOW)).toMatch(/\(may be out of date\)$/);
     expect(bankBalanceText(balance({ asOf: null }), NOW)).toBe('Bank $700.52');
+  });
+
+  it('leaves out the time and the old-balance note when the block above says them once (shared)', () => {
+    expect(bankBalanceText(balance({ stale: true, staleReason: 'old' }), NOW, { shared: true })).toBe('Bank $700.52');
+    expect(bankBalanceText(balance({ available: 650 }), NOW, { shared: true })).toBe('Bank $700.52 · $650.00 available');
+  });
+});
+
+describe('sharedBankTime', () => {
+  const balance = (extra) => ({ total: 100, available: null, asOf: '2026-11-08T17:10:00Z', stale: false, staleReason: null, bankUpdatedAt: null, currency: 'CAD', ...extra });
+
+  it('is the time when two or more balances are from the same minute and are all current', () => {
+    const shared = sharedBankTime([balance(), balance({ total: 5, asOf: '2026-11-08T17:10:40Z' })], NOW);
+    expect(shared).toEqual({ when: formatBankTime('2026-11-08T17:10:00Z', NOW), stale: false });
+    expect(sharedBankNote(shared)).toMatch(/^Bank balances as of \d{1,2}:\d{2}/);
+  });
+
+  it('carries "may be out of date" when all of them are', () => {
+    const shared = sharedBankTime([balance({ stale: true }), balance({ stale: true })], NOW);
+    expect(shared.stale).toBe(true);
+    expect(sharedBankNote(shared)).toMatch(/\(may be out of date\)$/);
+  });
+
+  it('is null for one balance, different times, or a mix of current and old: each row keeps its own', () => {
+    expect(sharedBankTime([balance()], NOW)).toBeNull();
+    expect(sharedBankTime([balance(), null], NOW)).toBeNull();
+    expect(sharedBankTime([balance(), balance({ asOf: '2026-11-08T16:55:00Z' })], NOW)).toBeNull();
+    expect(sharedBankTime([balance(), balance({ stale: true })], NOW)).toBeNull();
+    expect(sharedBankTime([balance(), balance({ asOf: null })], NOW)).toBeNull();
+    expect(sharedBankTime([], NOW)).toBeNull();
+  });
+
+  it('ignores rows without a balance', () => {
+    expect(sharedBankTime([balance(), null, balance()], NOW)).not.toBeNull();
   });
 });
 

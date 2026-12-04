@@ -80,14 +80,33 @@ export function bankBalanceOf(accounts, now = Date.now()) {
 
 const hasDifferentAvailable = (balance) => balance.available != null && Math.abs(balance.available - balance.total) >= 0.005;
 
-/** The line shown in the row: "Bank $700.52 · as of 6:40 am", with the available amount when it differs. */
-export function bankBalanceText(balance, now = Date.now()) {
+/** The line shown in the row: "Bank $700.52 · as of 6:40 am", with the available amount when it differs.
+ *  `shared`: the block above says when (and that it may be out of date), so the row leaves both out. */
+export function bankBalanceText(balance, now = Date.now(), { shared = false } = {}) {
   const when = balance.asOf ? formatBankTime(balance.asOf, now) : null;
   const parts = [`Bank ${formatCAD(balance.total)}`];
   if (hasDifferentAvailable(balance)) parts.push(`${formatCAD(balance.available)} available`);
-  if (when) parts.push(`as of ${when}`);
-  return parts.join(' · ') + (balance.stale ? ' (may be out of date)' : '');
+  if (when && !shared) parts.push(`as of ${when}`);
+  return parts.join(' · ') + (balance.stale && !shared ? ' (may be out of date)' : '');
 }
+
+/**
+ * When two or more rows' balances are from the same minute and are all current (or all possibly old), that is said once
+ * for the block instead of on every row. Anything less uniform stays on its own rows.
+ * @param {Array<object|null>} balances results of bankBalanceOf; rows without a balance are ignored
+ * @returns {{when: string, stale: boolean}|null}
+ */
+export function sharedBankTime(balances, now = Date.now()) {
+  const list = (balances || []).filter(Boolean);
+  if (list.length < 2) return null;
+  const when = list[0].asOf ? formatBankTime(list[0].asOf, now) : null;
+  if (!when) return null;
+  const same = list.every(balance => balance.asOf && formatBankTime(balance.asOf, now) === when && balance.stale === list[0].stale);
+  return same ? { when, stale: list[0].stale } : null;
+}
+
+/** "Bank balances as of 5:06 PM (may be out of date)" for a block whose rows share a time (see sharedBankTime). */
+export const sharedBankNote = ({ when, stale }) => `Bank balances as of ${when}${stale ? ' (may be out of date)' : ''}`;
 
 const STALE_EXPLANATIONS = {
   login: 'The bank needs you to log in again (Bank Import → Connections), so this balance may be out of date.',

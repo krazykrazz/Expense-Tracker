@@ -1,5 +1,5 @@
 import React from 'react';
-import { formatShare } from '../../utils/financialOverview';
+import { formatShares } from '../../utils/financialOverview';
 import './FinancialBars.css';
 
 /**
@@ -9,7 +9,9 @@ import './FinancialBars.css';
  */
 export const CompositionBar = ({ segments, label, palette, legend = true }) => {
   if (!segments || segments.length === 0) return null;
-  const description = segments.map(s => `${s.label} ${formatShare(s.fraction)}`).join(', ');
+  // Shares that add up to 100% (rounding each on its own can show 99%)
+  const shares = formatShares(segments.map(s => s.fraction));
+  const description = segments.map((s, i) => `${s.label} ${shares[i]}`).join(', ');
   return (
     <div className={`fo-composition fo-palette-${palette}`} data-testid={`composition-${palette}`}>
       <div className="fo-composition-bar" role="img" aria-label={`${label}: ${description}`}>
@@ -21,7 +23,7 @@ export const CompositionBar = ({ segments, label, palette, legend = true }) => {
         <div className="fo-composition-legend" aria-hidden="true">
           {segments.map((s, i) => (
             <span key={s.key} className="fo-legend-item">
-              <i className={`fo-swatch fo-seg-${i}`} />{s.label} {formatShare(s.fraction)}
+              <i className={`fo-swatch fo-seg-${i}`} />{s.label} {shares[i]}
             </span>
           ))}
         </div>

@@ -21,6 +21,14 @@ export function describeDifference(difference) {
     : `Tracker is ${formatCurrency(difference)} lower than the bank`;
 }
 
+/** "Tracker $50.00 higher than the bank": the visible short form of the difference the pill colours (null when it matches). */
+export function describeDifferenceShort(difference) {
+  if (difference == null || Math.abs(difference) < 0.005) return null;
+  return difference < 0
+    ? `Tracker ${formatCurrency(-difference)} higher than bank`
+    : `Tracker ${formatCurrency(difference)} lower than bank`;
+}
+
 export function bankBalanceLabel(card) {
   if (!card.bank) return 'Bank balance not received yet';
   const when = formatTime(card.bank.asOf);

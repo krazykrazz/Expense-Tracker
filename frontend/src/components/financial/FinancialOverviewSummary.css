@@ -48,6 +48,15 @@
 
 .fo-summary-row-text .fo-meter {
   margin-top: 3px;
+  /* Fill the text column, so the bars line up whatever the row's text says (they were a fixed 120px) */
+  display: block;
+  width: 100%;
+}
+
+.fo-summary-block-note {
+  margin: 0;
+  font-size: var(--text-xs, 12px);
+  color: var(--text-secondary);
 }
 
 .fo-summary-grid {
@@ -171,7 +180,32 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--spacing-2, 8px);
+  gap: var(--spacing-1, 4px) var(--spacing-2, 8px);
+}
+
+/* A long name wraps inside its own box instead of pushing the marks around */
+.fo-summary-row-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The type tag and the bank badge stay together: when the name leaves no room they drop to the next line as a pair,
+   never one of them alone. Empty (an unlinked row with no tag) takes no space. */
+.fo-summary-row-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.fo-summary-row-marks:empty {
+  display: none;
+}
+
+/* The badge's own left margin (for other screens) would add to the gap here */
+.fo-summary-row-marks .bank-linked-badge {
+  margin-left: 0;
 }
 
 .fo-summary-row-detail {
@@ -197,8 +231,15 @@
   border-radius: 4px;
 }
 
+/* A balance that may be out of date: a solid, lower-emphasis colour. It was `opacity: 0.65`, which dropped the light
+   theme's text to about 3.2:1 contrast (under the 4.5:1 minimum); this colour keeps 6:1 or more in both themes. */
 .fo-summary-row-detail.stale {
-  opacity: 0.65;
+  color: var(--text-tertiary);
+}
+
+/* The bank check's difference under a card: the orange pill, said in words */
+.fo-summary-row-detail.warn {
+  color: var(--color-warning-text);
 }
 
 

@@ -252,15 +252,15 @@ describe('FinancialOverviewSummary', () => {
 
     const cards = screen.getByTestId('overview-cards');
     expect(within(cards).getByRole('heading')).toHaveTextContent('Cards & accounts');
-    // A card that matches the bank is plain: no colour, no pill, no line. The details stay in the hover text.
+    // The bank check, as everywhere else: green when the balance matches the bank, with the details on hover
     const cibc = within(cards).getByRole('button', { name: /CIBC MC/ });
-    expect(cibc.querySelector('[data-bank-state]')).toBeNull();
-    expect(cibc.querySelector('.bank-pill-confirmed')).toBeNull();
-    const amount = cibc.querySelector('.fo-summary-row-amount');
-    expect(amount).toHaveTextContent('$2,662.17 (matches the bank)');
-    expect(amount.getAttribute('title')).toMatch(/^Matches the bank/);
-    expect(within(cards).queryByTestId('card-balance-check')).not.toBeInTheDocument();
-    // With the connection fine, there is no bank icon on linked rows either
+    const pill = within(cibc).getByTestId('card-balance-check');
+    expect(pill).toHaveClass('bank-pill-confirmed');
+    expect(pill).toHaveAttribute('data-bank-state', 'confirmed');
+    expect(pill).toHaveTextContent('$2,662.17 (matches the bank)');
+    expect(pill.getAttribute('title')).toMatch(/^Matches the bank/);
+    expect(within(cards).getAllByTestId('card-balance-check')).toHaveLength(1);
+    // With the connection fine, there is no bank icon on linked rows
     expect(screen.queryAllByTestId('bank-linked-badge')).toHaveLength(0);
 
     const accounts = within(cards).getByTestId('overview-bank-accounts');
@@ -301,31 +301,41 @@ describe('FinancialOverviewSummary', () => {
       paymentMethodId: 1, status: 'differs', tracker: 2662.17, difference: -12.17,
       bank: { owed: 2650, includesPending: false, asOf: new Date().toISOString() }, causes: [], unexplained: 0, futureDated: { amount: 0, count: 0 }, ...extra
     });
-    const render1 = (check, links = new Map()) => {
-      useBankAccountLinks.mockReturnValue(links);
-      useCardBalanceChecks.mockReturnValue(new Map([[1, check]]));
+    const renderWith = (check) => {
+      useCardBalanceChecks.mockReturnValue(check ? new Map([[1, check]]) : new Map());
       render(<FinancialOverviewSummary paymentMethods={paymentMethods} loans={[]} investments={[]} {...handlers()} />);
       return within(screen.getByTestId('overview-cards')).getByRole('button', { name: /CIBC MC/ });
     };
 
-    it('colours the balance and says how far it is when part of the difference is unexplained', () => {
-      const row = render1(cardCheck({ unexplained: -12.17 }));
+    it('is orange when the balance differs from the bank, with the details on hover', () => {
+      const row = renderWith(cardCheck({ unexplained: -12.17 }));
 
-      expect(within(row).getByTestId('card-balance-check')).toHaveClass('bank-pill-differs');
-      expect(row).toHaveTextContent('Tracker $12.17 higher than bank');
-      // A card with no bank check gets no such line
-      expect(within(screen.getByTestId('overview-cards')).getByRole('button', { name: /WS VISA/ })).not.toHaveTextContent('than bank');
+      const pill = within(row).getByTestId('card-balance-check');
+      expect(pill).toHaveClass('bank-pill-differs');
+      expect(pill.getAttribute('title')).toContain('Tracker is $12.17 higher than the bank');
     });
 
-    it('stays plain when the gap is only an entry from today the bank has not posted (the production Amazon.ca case)', () => {
+    it('is orange for any difference, even one explained by an entry from today the bank has not posted yet', () => {
       const today = new Date();
       const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-      const row = render1(cardCheck({ causes: [{ type: 'tracker_only', kind: 'expense', name: 'Amazon.ca', amount: 12.17, date }] }));
+      const row = renderWith(cardCheck({ causes: [{ type: 'tracker_only', kind: 'expense', name: 'Amazon.ca', amount: 12.17, date }] }));
 
+      const pill = within(row).getByTestId('card-balance-check');
+      expect(pill).toHaveClass('bank-pill-differs');
+      expect(pill.getAttribute('title')).toContain('Amazon.ca');
+    });
+
+    it('has no colour for a card with no bank check', () => {
+      const row = renderWith(null);
+
+      expect(within(row).queryByTestId('card-balance-check')).not.toBeInTheDocument();
       expect(row.querySelector('[data-bank-state]')).toBeNull();
+    });
+
+    it('adds no line of text under the card: how far it is from the bank is on the hover', () => {
+      const row = renderWith(cardCheck());
+
       expect(row).not.toHaveTextContent('than bank');
-      // The hover text still lists it
-      expect(row.querySelector('.fo-summary-row-amount').getAttribute('title')).toContain('Amazon.ca');
     });
   });
 

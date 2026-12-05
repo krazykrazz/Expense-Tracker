@@ -67,7 +67,7 @@
 }
 
 .fo-summary-block {
-  /* Neutral: colour on this tab is kept for things that need attention (an unexplained gap, a bank that needs a login) */
+  /* Neutral: colour on this tab is kept for the bank checks (green matches, orange differs) and bank connection problems */
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg, 12px);
   background: var(--bg-card);
@@ -234,13 +234,6 @@
 .fo-summary-row-detail.stale {
   color: var(--text-tertiary);
 }
-
-/* The bank check's difference under a card: the orange pill, said in words */
-.fo-summary-row-detail.warn {
-  color: var(--color-warning-text);
-}
-
-
 
 .fo-summary-more {
   align-self: flex-start;

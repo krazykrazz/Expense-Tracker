@@ -911,8 +911,9 @@
   font-weight: 400;
 }
 
+/* 0.85, not lower: the orange pill's text drops under the 4.5:1 minimum contrast at 0.65 (3.1:1 light, 3.6:1 dark) */
 .cc-bank-line.bank-pill-stale {
-  opacity: 0.65;
+  opacity: 0.85;
 }
 
 /* Only when the balances differ */
@@ -1028,7 +1029,7 @@
 /* A card whose bank isn't syncing: its balance check may be out of date */
 .financial-cc-amount.bank-pill-stale,
 .fo-summary-row-amount.bank-pill-stale {
-  opacity: 0.65;
+  opacity: 0.85;
 }
 
 /* Amber: a bank Plaid hasn't had new data from for hours (nothing for the user to do; red means act) */

@@ -452,6 +452,16 @@ const SystemModal = () => {
           <div className="changelog">
             <div className="changelog-entry">
               <div className="changelog-version">
+                v1.37.1
+                {isCurrentVersion('v1.37.1') && <span className="current-version-badge">Current Version</span>}
+              </div>
+              <div className="changelog-date">December 5, 2026</div>
+              <ul className="changelog-items">
+                <li>Calmer Financial Overview: icons and colour only where something needs attention, kids&#39; savings collapsed, one bank-balance time per card, clearer card and account wording, fixes a wrapped bank icon and legend rounding</li>
+              </ul>
+            </div>
+            <div className="changelog-entry">
+              <div className="changelog-version">
                 v1.37.0
                 {isCurrentVersion('v1.37.0') && <span className="current-version-badge">Current Version</span>}
               </div>

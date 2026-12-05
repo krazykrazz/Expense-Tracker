@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.37.2] - 2026-12-05
+
+### Financial Overview: restores the original bank balance display (green = matches, orange = differs with a hover explanation, none = not linked); stale pills stay readable
+
 ## [1.37.1] - 2026-12-05
 
 ### Calmer Financial Overview: icons and colour only where something needs attention, kids' savings collapsed, one bank-balance time per card, clearer card and account wording, fixes a wrapped bank icon and legend rounding

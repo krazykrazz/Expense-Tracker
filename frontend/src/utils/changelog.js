@@ -11,6 +11,14 @@
 
 const changelogEntries = [
   {
+    version: '1.37.1',
+    date: "December 5, 2026",
+    added: [],
+    changed: ["Calmer Financial Overview: icons and colour only where something needs attention, kids' savings collapsed, one bank-balance time per card, clearer card and account wording, fixes a wrapped bank icon and legend rounding"],
+    fixed: [],
+    removed: [],
+  },
+  {
     version: '1.37.0',
     date: "December 3, 2026",
     added: [],

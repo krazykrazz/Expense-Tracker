@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.37.1] - 2026-12-05
+
+### Calmer Financial Overview: icons and colour only where something needs attention, kids' savings collapsed, one bank-balance time per card, clearer card and account wording, fixes a wrapped bank icon and legend rounding
+
 ## [1.37.0] - 2026-12-03
 
 ### Security and reliability hardening: login throttling and session revocation, single-use sync stream tickets, minimal public health output, no raw error text in 500 responses, atomic migrations, safer backup restore, faster analytics, smaller main bundle, CI security scanning

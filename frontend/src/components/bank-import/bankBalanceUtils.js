@@ -33,15 +33,26 @@ export function formatBankTime(iso, now = Date.now()) {
 }
 
 /**
- * Why a balance may be out of date, worst first: the bank needs a login, the last sync failed, Plaid has no new
- * data from the bank (the connection's own status), or our last stored balance is simply old.
- * @returns {'login'|'error'|'plaid'|'old'|null}
+ * Why a bank connection may be giving old figures, worst first: the bank needs a login, the last sync failed, or Plaid
+ * has no new data from the bank (the connection's own status). Null when the connection is fine.
+ * @returns {'login'|'error'|'plaid'|null}
  */
-function staleReason(accounts, asOf, now) {
-  const statuses = accounts.map(account => account.bankStatus || 'ok');
+export function connectionProblem(accounts) {
+  const statuses = (accounts || []).map(account => account.bankStatus || 'ok');
   if (statuses.some(status => status === 'needs_login' || status === 'gone')) return 'login';
   if (statuses.some(status => status === 'error')) return 'error';
   if (statuses.some(status => status === 'stale')) return 'plaid';
+  return null;
+}
+
+/**
+ * Why a balance may be out of date, worst first: the connection's problem (see connectionProblem), or our last stored
+ * balance is simply old.
+ * @returns {'login'|'error'|'plaid'|'old'|null}
+ */
+function staleReason(accounts, asOf, now) {
+  const problem = connectionProblem(accounts);
+  if (problem) return problem;
   if (!asOf || now - new Date(asOf).getTime() > STALE_HOURS * 3600 * 1000) return 'old';
   return null;
 }
@@ -108,7 +119,8 @@ export function sharedBankTime(balances, now = Date.now()) {
 /** "Bank balances as of 5:06 PM (may be out of date)" for a block whose rows share a time (see sharedBankTime). */
 export const sharedBankNote = ({ when, stale }) => `Bank balances as of ${when}${stale ? ' (may be out of date)' : ''}`;
 
-const STALE_EXPLANATIONS = {
+/** One sentence for each reason a balance (or a card's bank figures) may be old; shared by the hover texts. */
+export const STALE_EXPLANATIONS = {
   login: 'The bank needs you to log in again (Bank Import → Connections), so this balance may be out of date.',
   error: 'The last sync with the bank failed, so this balance may be out of date.',
   plaid: "Plaid hasn't had new data from the bank for over 12 hours, so this balance may be out of date.",

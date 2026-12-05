@@ -52,6 +52,34 @@ export function bankLagNote(card) {
 
 const PENDING_CAUSES = new Set(['settling', 'likely_pending']);
 
+/** Causes that are the normal state of a card, not something to act on: pending charges, a bank file, a fixed expense, credit. */
+const NORMAL_CAUSES = new Set(['settling', 'likely_pending', 'from_file', 'fixed_expense', 'credit_balance']);
+/** An entry in the tracker the bank hasn't posted is expected for this many days. */
+const POSTING_GRACE_DAYS = 3;
+
+/**
+ * Whether a card's difference from the bank is worth the user's attention, for a crowded list where colouring every card
+ * that differs says nothing (a card almost always differs by a pending charge or something entered today). True when part
+ * of the difference is unexplained, or when a cause is not the normal state: a charge at the bank that is not in the
+ * tracker (and not pending), a cancelled pending charge, or an entry in the tracker that the bank still hasn't posted
+ * after a few days.
+ * @param {object|undefined} check one card from GET /api/plaid/card-balances
+ * @param {string} [today] 'YYYY-MM-DD', for tests
+ */
+export function balanceNeedsAttention(check, today) {
+  if (!check || check.status !== 'differs') return false;
+  if (Math.abs(check.unexplained || 0) >= 0.005) return true;
+  const cutoff = today ? new Date(`${today}T00:00:00`) : new Date();
+  cutoff.setHours(0, 0, 0, 0);
+  cutoff.setDate(cutoff.getDate() - POSTING_GRACE_DAYS);
+  return (check.causes || []).some((cause) => {
+    if (NORMAL_CAUSES.has(cause.type)) return false;
+    if (cause.type === 'bank_only') return !cause.pending;
+    if (cause.type === 'tracker_only') return !cause.date || new Date(`${cause.date}T00:00:00`) < cutoff;
+    return true;
+  });
+}
+
 /** One line per likely cause of a difference; `card` adds the lag note to charges named as still pending. */
 export function describeCause(cause, card = null) {
   const text = describeCauseText(cause);

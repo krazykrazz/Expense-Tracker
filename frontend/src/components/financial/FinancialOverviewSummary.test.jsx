@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import FinancialOverviewSummary from './FinancialOverviewSummary';
 import { CompositionBar } from './FinancialBars';
-import { summarizeFinancialOverview, composition, formatShare, formatShares, cardUtilization, mortgageEquity } from '../../utils/financialOverview';
+import { summarizeFinancialOverview, composition, formatShare, formatShares, cardUtilization, mortgageEquity, investmentTag } from '../../utils/financialOverview';
 import { testEach } from '../../test-utils/parameterized';
 import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
 import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
@@ -96,6 +96,15 @@ describe('bar helpers', () => {
     expect(formatShare(fraction)).toBe(label);
   });
 
+  it('shows an investment\'s type only when its name doesn\'t already say it', () => {
+    expect(investmentTag({ name: 'Kevin Managed RRSP', type: 'RRSP' })).toBeNull();
+    expect(investmentTag({ name: 'melissa tfsa', type: 'TFSA' })).toBeNull();
+    expect(investmentTag({ name: 'Kevin iA', type: 'RRSP' })).toBe('RRSP');
+    expect(investmentTag({ name: 'Linden RESP WS', type: 'RESP' })).toBeNull();
+    expect(investmentTag({ name: 'Brokerage', type: undefined })).toBeNull();
+    expect(investmentTag(undefined)).toBeNull();
+  });
+
   it('rounds the shares of one total so they add up to 100% (94 + 3 + 2 showed 99)', () => {
     // Pine Mortgage, Green Homes, Pine HELOC from the production liabilities bar
     const fractions = [380566.43, 14070.24, 9225].map(value => value / 403861.67);
@@ -148,25 +157,44 @@ describe('FinancialOverviewSummary', () => {
 
     const cards = screen.getByTestId('overview-cards');
     expect(within(cards).getByText('$6,114.70 owed')).toBeInTheDocument();
-    expect(within(cards).getByText('22% of $12,000.00 limit')).toBeInTheDocument();
-    expect(within(cards).getByRole('img', { name: '22% of the limit used' })).toBeInTheDocument();
+    // One visible encoding of the limit: the bar, with the figure on hover and for screen readers, not repeated as text
+    expect(within(cards).queryByText(/of \$12,000\.00 limit/)).not.toBeInTheDocument();
+    const meter = within(cards).getByRole('img', { name: '22% of the $12,000.00 limit used' });
+    expect(meter).toHaveAttribute('title', '22% of the $12,000.00 limit used');
     expect(within(within(cards).getByRole('button', { name: /WS VISA/ })).queryByRole('img')).not.toBeInTheDocument();
     expect(within(cards).queryByText('Old AMEX')).not.toBeInTheDocument();
 
     const loanBlock = screen.getByTestId('overview-loans');
     expect(within(loanBlock).getByText('$390,778.25')).toBeInTheDocument();
     expect(within(loanBlock).getByText('Mortgage · 3.8%')).toBeInTheDocument();
-    expect(within(loanBlock).getByText('Equity $667,796.75 (64%)')).toBeInTheDocument();
+    expect(within(loanBlock).getByText('Equity $667,796.75')).toBeInTheDocument();
     expect(within(loanBlock).getByRole('img', { name: 'Equity 64% of the property value' })).toBeInTheDocument();
     expect(within(loanBlock).queryByText('Old Car')).not.toBeInTheDocument();
 
     const inv = screen.getByTestId('overview-investments');
     expect(within(inv).getByText('$329,069.99')).toBeInTheDocument();
-    expect(within(within(inv).getByRole('button', { name: /Melissa TFSA/ })).getByText('TFSA')).toBeInTheDocument();
     expect(within(inv).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
-    const kids = within(inv).getByTestId('overview-kids-savings');
-    expect(within(kids).getByText(/Not in net worth · \$8,117\.07/)).toBeInTheDocument();
+    // The type pill appears only when the name doesn't already say it: "Melissa TFSA" needs none, "Kevin iA" does
+    expect(within(within(inv).getByRole('button', { name: /Kevin iA/ })).getByText('RRSP')).toBeInTheDocument();
+    expect(within(within(inv).getByRole('button', { name: /Melissa TFSA/ })).queryByText('TFSA')).not.toBeInTheDocument();
+    expect(within(within(inv).getByRole('button', { name: /Kevin Managed RRSP/ })).queryByText('RRSP')).not.toBeInTheDocument();
+  });
+
+  it('keeps kids\' savings to one collapsed line until it is opened', () => {
+    render(<FinancialOverviewSummary paymentMethods={paymentMethods} loans={loans} investments={investments} {...handlers()} />);
+
+    const kids = within(screen.getByTestId('overview-investments')).getByTestId('overview-kids-savings');
+    const toggle = within(kids).getByRole('button', { name: /Kids' savings \(1 RESP\)/ });
+    expect(toggle).toHaveTextContent(/Not in net worth · \$8,117\.07/);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(kids).queryByText('Kids RESP')).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(within(kids).getByText('Kids RESP')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(within(kids).queryByText('Kids RESP')).not.toBeInTheDocument();
   });
 
   it('opens an item\'s detail from its row and a section from View all', () => {
@@ -177,6 +205,7 @@ describe('FinancialOverviewSummary', () => {
     expect(h.onOpenCard).toHaveBeenCalledWith(paymentMethods[0]);
     fireEvent.click(screen.getByRole('button', { name: /Pine Mortgage/ }));
     expect(h.onOpenLoan).toHaveBeenCalledWith(11);
+    fireEvent.click(screen.getByRole('button', { name: /Kids' savings/ }));
     fireEvent.click(screen.getByRole('button', { name: /Kids RESP/ }));
     expect(h.onOpenInvestment).toHaveBeenCalledWith(25);
 
@@ -223,10 +252,16 @@ describe('FinancialOverviewSummary', () => {
 
     const cards = screen.getByTestId('overview-cards');
     expect(within(cards).getByRole('heading')).toHaveTextContent('Cards & accounts');
-    const pill = within(cards).getByTestId('card-balance-check');
-    expect(pill).toHaveClass('bank-pill-confirmed');
-    expect(pill).toHaveTextContent('$2,662.17 (matches the bank)');
-    expect(within(cards).getAllByTestId('card-balance-check')).toHaveLength(1);
+    // A card that matches the bank is plain: no colour, no pill, no line. The details stay in the hover text.
+    const cibc = within(cards).getByRole('button', { name: /CIBC MC/ });
+    expect(cibc.querySelector('[data-bank-state]')).toBeNull();
+    expect(cibc.querySelector('.bank-pill-confirmed')).toBeNull();
+    const amount = cibc.querySelector('.fo-summary-row-amount');
+    expect(amount).toHaveTextContent('$2,662.17 (matches the bank)');
+    expect(amount.getAttribute('title')).toMatch(/^Matches the bank/);
+    expect(within(cards).queryByTestId('card-balance-check')).not.toBeInTheDocument();
+    // With the connection fine, there is no bank icon on linked rows either
+    expect(screen.queryAllByTestId('bank-linked-badge')).toHaveLength(0);
 
     const accounts = within(cards).getByTestId('overview-bank-accounts');
     expect(accounts).toHaveTextContent('In the bank · $700.52');
@@ -242,6 +277,7 @@ describe('FinancialOverviewSummary', () => {
     expect(screen.getByTestId('overview-investments-note')).toHaveTextContent(/^Bank balances as of \d/);
     expect(rrsp).toHaveTextContent('Bank $186,331.55');
     expect(rrsp).not.toHaveTextContent(/as of/);
+    fireEvent.click(screen.getByRole('button', { name: /Kids' savings/ }));
     expect(within(screen.getByTestId('overview-kids-savings')).getByRole('button', { name: /Kids RESP/ })).toHaveTextContent(/Bank \$8,120\.40/);
     expect(within(screen.getByTestId('overview-investments')).getAllByText(/^Bank \$/)).toHaveLength(2);
   });
@@ -260,19 +296,50 @@ describe('FinancialOverviewSummary', () => {
     expect(within(screen.getByTestId('overview-investments')).getByRole('button', { name: /Spousal RRSP/ })).toHaveTextContent(/Bank \$91,000\.00 · as of/);
   });
 
-  it('says in words how far a card is from the bank, next to the orange pill', () => {
+  describe('the card bank check on the Overview', () => {
+    const cardCheck = (extra) => ({
+      paymentMethodId: 1, status: 'differs', tracker: 2662.17, difference: -12.17,
+      bank: { owed: 2650, includesPending: false, asOf: new Date().toISOString() }, causes: [], unexplained: 0, futureDated: { amount: 0, count: 0 }, ...extra
+    });
+    const render1 = (check, links = new Map()) => {
+      useBankAccountLinks.mockReturnValue(links);
+      useCardBalanceChecks.mockReturnValue(new Map([[1, check]]));
+      render(<FinancialOverviewSummary paymentMethods={paymentMethods} loans={[]} investments={[]} {...handlers()} />);
+      return within(screen.getByTestId('overview-cards')).getByRole('button', { name: /CIBC MC/ });
+    };
+
+    it('colours the balance and says how far it is when part of the difference is unexplained', () => {
+      const row = render1(cardCheck({ unexplained: -12.17 }));
+
+      expect(within(row).getByTestId('card-balance-check')).toHaveClass('bank-pill-differs');
+      expect(row).toHaveTextContent('Tracker $12.17 higher than bank');
+      // A card with no bank check gets no such line
+      expect(within(screen.getByTestId('overview-cards')).getByRole('button', { name: /WS VISA/ })).not.toHaveTextContent('than bank');
+    });
+
+    it('stays plain when the gap is only an entry from today the bank has not posted (the production Amazon.ca case)', () => {
+      const today = new Date();
+      const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const row = render1(cardCheck({ causes: [{ type: 'tracker_only', kind: 'expense', name: 'Amazon.ca', amount: 12.17, date }] }));
+
+      expect(row.querySelector('[data-bank-state]')).toBeNull();
+      expect(row).not.toHaveTextContent('than bank');
+      // The hover text still lists it
+      expect(row.querySelector('.fo-summary-row-amount').getAttribute('title')).toContain('Amazon.ca');
+    });
+  });
+
+  it('shows the bank icon only on a row whose connection has a problem, as an amber icon that says which', () => {
     const now = new Date().toISOString();
-    useBankAccountLinks.mockReturnValue(new Map([[1, [{ institutionName: 'CIBC', accountName: 'MC', mask: '1', bankStatus: 'ok', accountType: 'credit', currentBalance: 2650, balanceCurrency: 'CAD', balanceAsOf: now }]]]));
-    useCardBalanceChecks.mockReturnValue(new Map([
-      [1, { paymentMethodId: 1, status: 'differs', tracker: 2662.17, difference: -12.17, bank: { owed: 2650, includesPending: false, asOf: now }, causes: [], unexplained: -12.17, futureDated: { amount: 0, count: 0 } }]
-    ]));
+    const link = (extra) => ({ institutionName: 'CIBC', accountName: 'MC', mask: '1', bankStatus: 'ok', accountType: 'credit', currentBalance: 100, balanceCurrency: 'CAD', balanceAsOf: now, ...extra });
+    useBankAccountLinks.mockReturnValue(new Map([[1, [link({ bankStatus: 'needs_login' })]], [2, [link({ institutionName: 'WS' })]]]));
     render(<FinancialOverviewSummary paymentMethods={paymentMethods} loans={[]} investments={[]} {...handlers()} />);
 
-    const row = within(screen.getByTestId('overview-cards')).getByRole('button', { name: /CIBC MC/ });
-    expect(within(row).getByTestId('card-balance-check')).toHaveClass('bank-pill-differs');
-    expect(row).toHaveTextContent('Tracker $12.17 higher than bank');
-    // A card that matches, or has no bank check, gets no such line
-    expect(within(screen.getByTestId('overview-cards')).getByRole('button', { name: /WS VISA/ })).not.toHaveTextContent('than bank');
+    const cards = screen.getByTestId('overview-cards');
+    const badge = within(within(cards).getByRole('button', { name: /CIBC MC/ })).getByTestId('bank-linked-badge');
+    expect(badge).toHaveClass('differs');
+    expect(badge.getAttribute('title')).toContain('log in again');
+    expect(within(within(cards).getByRole('button', { name: /WS VISA/ })).queryByTestId('bank-linked-badge')).not.toBeInTheDocument();
   });
 
   it('without a bank connection debit accounts are still listed, with no bank figures', () => {
@@ -299,7 +366,9 @@ describe('FinancialOverviewSummary', () => {
     const debit = within(screen.getByTestId('overview-bank-accounts')).getByRole('button', { name: /Debit - WS/ });
     expect(debit).toHaveTextContent('No balance yet');
     expect(debit).not.toHaveTextContent('Not linked');
-    expect(within(debit).getByTestId('bank-linked-badge')).toBeInTheDocument();
+    expect(debit.querySelector('.fo-summary-row-amount').getAttribute('title')).toMatch(/hasn't sent a balance/);
+    // Linked and healthy: no icon (it is shown only when the connection has a problem)
+    expect(within(debit).queryByTestId('bank-linked-badge')).not.toBeInTheDocument();
   });
 
   it('stays "Credit cards" when there are no debit or linked accounts', () => {

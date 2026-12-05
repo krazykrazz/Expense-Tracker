@@ -4,6 +4,16 @@ const LOAN_TYPE_LABELS = { line_of_credit: 'Line of credit', mortgage: 'Mortgage
 
 export const loanTypeLabel = (loanType) => LOAN_TYPE_LABELS[loanType] || 'Loan';
 
+/**
+ * The type tag worth showing on an investment row: its type, unless the name already says it ("Kevin Managed RRSP" needs
+ * no "RRSP" pill beside it). Null when the tag would add nothing.
+ */
+export const investmentTag = (investment) => {
+  const type = investment?.type;
+  if (!type) return null;
+  return String(investment.name || '').toLowerCase().includes(String(type).toLowerCase()) ? null : type;
+};
+
 const sum = (items, key) => items.reduce((total, item) => total + (Number(item[key]) || 0), 0);
 
 /** A share as the label shows it: whole percent, "<1%" for a small non-zero share. */

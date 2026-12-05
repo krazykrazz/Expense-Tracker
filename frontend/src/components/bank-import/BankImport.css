@@ -956,8 +956,9 @@
   cursor: default;
 }
 
+/* A solid lower-emphasis colour, not `opacity: 0.65` (which left the light theme's text near 3.2:1; this keeps 6:1+) */
 .bank-balance.stale {
-  opacity: 0.65;
+  color: var(--text-tertiary);
 }
 
 /* Last closed statements against the bank (Billing Cycles tab) */

@@ -4,6 +4,16 @@ const LOAN_TYPE_LABELS = { line_of_credit: 'Line of credit', mortgage: 'Mortgage
 
 export const loanTypeLabel = (loanType) => LOAN_TYPE_LABELS[loanType] || 'Loan';
 
+/**
+ * The type tag worth showing on an investment row: its type, unless the name already says it ("Kevin Managed RRSP" needs
+ * no "RRSP" pill beside it). Null when the tag would add nothing.
+ */
+export const investmentTag = (investment) => {
+  const type = investment?.type;
+  if (!type) return null;
+  return String(investment.name || '').toLowerCase().includes(String(type).toLowerCase()) ? null : type;
+};
+
 const sum = (items, key) => items.reduce((total, item) => total + (Number(item[key]) || 0), 0);
 
 /** A share as the label shows it: whole percent, "<1%" for a small non-zero share. */
@@ -12,6 +22,27 @@ export const formatShare = (fraction) => {
   const percent = fraction * 100;
   return percent < 1 ? '<1%' : `${Math.round(percent)}%`;
 };
+
+/**
+ * The labels for the parts of one whole, rounded so the whole percents add up to 100 (largest remainder): rounding each
+ * on its own can show 94% + 3% + 2% = 99%. A part under 1% still reads "<1%" and is left out of the sharing out.
+ * @param {number[]} fractions shares of one total, in 0..1
+ * @returns {string[]} one label per fraction, in order
+ */
+export function formatShares(fractions) {
+  const percents = fractions.map(fraction => (fraction > 0 ? fraction * 100 : 0));
+  const sharing = percents.map((percent, i) => (percent >= 1 ? i : -1)).filter(i => i >= 0);
+  const target = Math.round(sharing.reduce((total, i) => total + percents[i], 0));
+  const shown = new Map(sharing.map(i => [i, Math.floor(percents[i])]));
+  let left = target - [...shown.values()].reduce((total, whole) => total + whole, 0);
+  const byRemainder = [...sharing].sort((a, b) => (percents[b] - Math.floor(percents[b])) - (percents[a] - Math.floor(percents[a])));
+  for (const i of byRemainder) {
+    if (left <= 0) break;
+    shown.set(i, shown.get(i) + 1);
+    left -= 1;
+  }
+  return percents.map((percent, i) => (shown.has(i) ? `${shown.get(i)}%` : formatShare(fractions[i])));
+}
 
 /**
  * Segments of a total for a composition bar: each part's value and fraction, zero parts dropped. With `maxParts`,

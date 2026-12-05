@@ -452,6 +452,16 @@ const SystemModal = () => {
           <div className="changelog">
             <div className="changelog-entry">
               <div className="changelog-version">
+                v1.37.2
+                {isCurrentVersion('v1.37.2') && <span className="current-version-badge">Current Version</span>}
+              </div>
+              <div className="changelog-date">December 5, 2026</div>
+              <ul className="changelog-items">
+                <li>Financial Overview: restores the original bank balance display (green = matches, orange = differs with a hover explanation, none = not linked); stale pills stay readable</li>
+              </ul>
+            </div>
+            <div className="changelog-entry">
+              <div className="changelog-version">
                 v1.37.1
                 {isCurrentVersion('v1.37.1') && <span className="current-version-badge">Current Version</span>}
               </div>

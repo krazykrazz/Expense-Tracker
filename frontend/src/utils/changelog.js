@@ -11,6 +11,14 @@
 
 const changelogEntries = [
   {
+    version: '1.37.2',
+    date: "December 5, 2026",
+    added: [],
+    changed: ["Financial Overview: restores the original bank balance display (green = matches, orange = differs with a hover explanation, none = not linked); stale pills stay readable"],
+    fixed: [],
+    removed: [],
+  },
+  {
     version: '1.37.1',
     date: "December 5, 2026",
     added: [],

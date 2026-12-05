@@ -1215,6 +1215,13 @@ const BackupSettings = () => {
             <h3>Recent Updates</h3>
             <div className="changelog">
               <div className="changelog-entry">
+                <div className="changelog-version">v1.37.2</div>
+                <div className="changelog-date">December 5, 2026</div>
+                <ul className="changelog-items">
+                  <li>Financial Overview: restores the original bank balance display (green = matches, orange = differs with a hover explanation, none = not linked); stale pills stay readable</li>
+                </ul>
+              </div>
+              <div className="changelog-entry">
                 <div className="changelog-version">v1.37.1</div>
                 <div className="changelog-date">December 5, 2026</div>
                 <ul className="changelog-items">

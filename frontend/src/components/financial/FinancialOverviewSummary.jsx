@@ -1,21 +1,22 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { formatCurrency, formatCAD } from '../../utils/formatters';
-import { loanTypeLabel, summarizeFinancialOverview, cardUtilization, mortgageEquity, formatShare } from '../../utils/financialOverview';
+import { loanTypeLabel, summarizeFinancialOverview, cardUtilization, mortgageEquity, formatShare, investmentTag } from '../../utils/financialOverview';
 import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
 import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
-import { cardBalanceProps } from '../bank-import/cardBalanceCheck';
-import { bankBalanceOf, bankBalanceText, bankBalanceTitle, formatBankTime } from '../bank-import/bankBalanceUtils';
+import { cardBalanceProps, describeDifferenceShort, balanceNeedsAttention } from '../bank-import/cardBalanceCheck';
+import { bankBalanceOf, bankBalanceText, bankBalanceTitle, formatBankTime, sharedBankTime, sharedBankNote } from '../bank-import/bankBalanceUtils';
 import BankLinkedBadge from '../bank-import/BankLinkedBadge';
 import { MeterBar, utilizationTone } from './FinancialBars';
 import './FinancialOverviewSummary.css';
 
-const Block = ({ title, icon, accent, total, testId, children, footer }) => (
-  <section className={`fo-summary-block fo-accent-${accent}`} data-testid={testId} aria-label={title}>
+const Block = ({ title, icon, total, testId, note, children, footer }) => (
+  <section className="fo-summary-block" data-testid={testId} aria-label={title}>
     <div className="fo-summary-block-header">
       <h3 className="fo-summary-block-title"><span className="fo-summary-block-icon" aria-hidden="true">{icon}</span>{title}</h3>
       {total != null && <span className="fo-summary-block-total">{total}</span>}
     </div>
+    {note && <p className="fo-summary-block-note" data-testid={`${testId}-note`}>{note}</p>}
     <div className="fo-summary-rows">{children}</div>
     {footer && <div className="fo-summary-footer">{footer}</div>}
   </section>
@@ -23,16 +24,21 @@ const Block = ({ title, icon, accent, total, testId, children, footer }) => (
 
 /**
  * @param {{badge?: React.ReactNode, amountProps?: {className?: string, attrs?: object, srText?: string|null},
- *   detailTitle?: string, detailStale?: boolean}} props amountProps: the bank check pill (cardBalanceProps)
+ *   detailTitle?: string, detailStale?: boolean, extra?: string, extraWarn?: boolean}} props amountProps: the bank check
+ *   pill (cardBalanceProps); extra: a last line under the meter (the bank check's difference, a mortgage's equity)
  */
-const Row = ({ name, tag, badge, detail, detailTitle, detailStale = false, meter, amount, amountProps, onClick, muted = false }) => (
-  <button type="button" className={`fo-summary-row${detail || meter ? '' : ' compact'}`} onClick={onClick} title={`Open ${name}`}>
+const Row = ({ name, tag, badge, detail, detailTitle, detailStale = false, meter, extra, extraWarn = false, amount, amountProps, onClick, muted = false }) => (
+  <button type="button" className={`fo-summary-row${detail || meter || extra ? '' : ' compact'}`} onClick={onClick} title={`Open ${name}`}>
     <span className="fo-summary-row-text">
-      <span className="fo-summary-row-name">{name}{tag && <span className="fo-summary-tag">{tag}</span>}{badge}</span>
+      <span className="fo-summary-row-name">
+        <span className="fo-summary-row-title">{name}</span>
+        <span className="fo-summary-row-marks">{tag && <span className="fo-summary-tag">{tag}</span>}{badge}</span>
+      </span>
       {detail && (
         <span className={`fo-summary-row-detail${detailStale ? ' stale' : ''}`} title={detailTitle}>{detail}</span>
       )}
       {meter}
+      {extra && <span className={`fo-summary-row-detail${extraWarn ? ' warn' : ''}`}>{extra}</span>}
     </span>
     <span className={`fo-summary-row-amount${muted ? ' muted' : ''}${amountProps?.className || ''}`} {...(amountProps?.attrs || {})}>
       {amount}
@@ -85,6 +91,8 @@ const FinancialOverviewSummary = ({
   const bankLinks = useBankAccountLinks();
   const investmentLinks = useInvestmentBankLinks();
   const balanceChecks = useCardBalanceChecks(paymentMethods);
+  // Kids' savings (RESPs) are collapsed to one line: they are not in net worth and five rows of them crowded the card
+  const [kidsOpen, setKidsOpen] = useState(false);
 
   // Debit accounts are always listed (with the bank balance when linked); cash and cheque aren't managed, so they stay
   // a count. Any other method with a bank balance is listed too.
@@ -100,6 +108,13 @@ const FinancialOverviewSummary = ({
     balance.stale ? 'may be out of date' : null
   ].filter(Boolean).join(' · ') || null;
 
+  // When several balances are from the same minute, say so once instead of on every row (see sharedBankTime)
+  const sharedAccountsTime = sharedBankTime(linkedAccounts.map(a => a.balance));
+  const investmentBalance = (investment) => bankBalanceOf(investmentLinks.get(investment.id));
+  const sharedInvestmentTime = sharedBankTime([...s.topInvestments, ...s.kidsSavings].map(investmentBalance));
+  // `undefined` for "now": bankBalanceText defaults it
+  const investmentLine = (balance) => bankBalanceText(balance, undefined, { shared: !!sharedInvestmentTime });
+
   const toUpdate = [
     ...(loans || []).filter(l => !l.is_paid_off && highlightLoanIds.includes(l.id))
       .map(l => ({ kind: 'loan', id: l.id, name: l.name, what: 'balance', onOpen: () => onOpenLoan(l.id) })),
@@ -114,7 +129,6 @@ const FinancialOverviewSummary = ({
         <Block
           title={bankAccounts.length > 0 ? 'Cards & accounts' : 'Credit cards'}
           icon="💳"
-          accent="cards"
           testId="overview-cards"
           total={s.cards.length > 0 ? `${formatCurrency(s.cardsOwed)} owed` : null}
           footer={(
@@ -127,17 +141,28 @@ const FinancialOverviewSummary = ({
             <p className="fo-summary-empty">No credit cards</p>
           ) : s.cards.map(card => {
             const used = cardUtilization(card.current_balance, card.credit_limit);
+            const check = balanceChecks.get(card.id);
+            // A card almost always differs from the bank by a pending charge or something entered today, so the orange
+            // pill and the line saying how far appear only when there is something to look into (see balanceNeedsAttention).
+            // The hover text lists the details either way.
+            const attention = balanceNeedsAttention(check);
+            const checkProps = cardBalanceProps(check);
+            const amountProps = attention
+              ? checkProps
+              : { className: '', attrs: checkProps.attrs.title ? { title: checkProps.attrs.title } : {}, srText: checkProps.srText };
             return (
               <Row
                 key={card.id}
                 name={card.display_name}
-                badge={<BankLinkedBadge accounts={bankLinks.get(card.id)} name={card.display_name} />}
-                detail={used !== null ? `${formatShare(used)} of ${formatCurrency(card.credit_limit)} limit` : null}
+                badge={<BankLinkedBadge accounts={bankLinks.get(card.id)} name={card.display_name} attentionOnly />}
+                // The bar is the one visible encoding of how much of the limit is used; the figure is on hover
                 meter={used !== null ? (
-                  <MeterBar fraction={used} tone={utilizationTone(used)} label={`${formatShare(used)} of the limit used`} />
+                  <MeterBar fraction={used} tone={utilizationTone(used)} label={`${formatShare(used)} of the ${formatCurrency(card.credit_limit)} limit used`} />
                 ) : null}
+                extra={attention ? describeDifferenceShort(check.difference) : null}
+                extraWarn
                 amount={formatCurrency(card.current_balance)}
-                amountProps={cardBalanceProps(balanceChecks.get(card.id))}
+                amountProps={amountProps}
                 onClick={() => onOpenCard(card)}
               />
             );
@@ -146,28 +171,48 @@ const FinancialOverviewSummary = ({
             <div className="fo-summary-subgroup" data-testid="overview-bank-accounts">
               <div className="fo-summary-subgroup-header">
                 <span>Bank accounts</span>
-                {linkedAccounts.length > 0 && <span className="fo-summary-note">In the bank · {formatCAD(bankTotal)}</span>}
+                {linkedAccounts.length > 0 && (
+                  <span className="fo-summary-note">
+                    In the bank · {formatCAD(bankTotal)}{sharedAccountsTime ? ` · as of ${sharedAccountsTime.when}${sharedAccountsTime.stale ? ' (may be out of date)' : ''}` : ''}
+                  </span>
+                )}
               </div>
-              {bankAccounts.map(({ method, balance }) => balance ? (
-                <Row
-                  key={method.id}
-                  name={method.display_name}
-                  badge={<BankLinkedBadge accounts={bankLinks.get(method.id)} name={method.display_name} />}
-                  detail={bankWhen(balance)}
-                  detailTitle={bankBalanceTitle(balance)}
-                  detailStale={balance.stale}
-                  amount={formatCAD(balance.total)}
-                  onClick={() => onOpenTab('payment-methods')}
-                />
-              ) : (
-                <Row
-                  key={method.id}
-                  name={method.display_name}
-                  amount="No bank balance"
-                  muted
-                  onClick={() => onOpenTab('payment-methods')}
-                />
-              ))}
+              {bankAccounts.map(({ method, balance }) => {
+                if (balance) {
+                  return (
+                    <Row
+                      key={method.id}
+                      name={method.display_name}
+                      badge={<BankLinkedBadge accounts={bankLinks.get(method.id)} name={method.display_name} attentionOnly />}
+                      detail={sharedAccountsTime ? null : bankWhen(balance)}
+                      detailTitle={bankBalanceTitle(balance)}
+                      detailStale={balance.stale}
+                      amount={formatCAD(balance.total)}
+                      onClick={() => onOpenTab('payment-methods')}
+                    />
+                  );
+                }
+                // Two different reasons for no figure, which "No bank balance" ran together
+                const linked = (bankLinks.get(method.id) || []).length > 0;
+                return (
+                  <Row
+                    key={method.id}
+                    name={method.display_name}
+                    badge={<BankLinkedBadge accounts={bankLinks.get(method.id)} name={method.display_name} attentionOnly />}
+                    amount={linked ? 'No balance yet' : 'Not linked'}
+                    amountProps={{
+                      className: '',
+                      attrs: {
+                        title: linked
+                          ? "Linked to a bank account, but the bank hasn't sent a balance for it (or its accounts can't be added together)"
+                          : 'Not linked to a bank account (Bank Import → Connections)'
+                      }
+                    }}
+                    muted
+                    onClick={() => onOpenTab('payment-methods')}
+                  />
+                );
+              })}
             </div>
           )}
         </Block>
@@ -175,7 +220,6 @@ const FinancialOverviewSummary = ({
         <Block
           title="Loans"
           icon="🏦"
-          accent="loans"
           testId="overview-loans"
           total={s.activeLoans.length > 0 ? formatCurrency(s.loansTotal) : null}
           footer={(
@@ -188,10 +232,10 @@ const FinancialOverviewSummary = ({
             <p className="fo-summary-empty">No active loans</p>
           ) : s.activeLoans.map(loan => {
             const equity = loan.loan_type === 'mortgage' ? mortgageEquity(loan.currentBalance, loan.estimated_property_value) : null;
+            // Type and rate on one line, the equity under its bar, instead of one long line that wrapped mid-phrase
             const detail = [
               loanTypeLabel(loan.loan_type),
-              loan.currentRate > 0 ? `${loan.currentRate}%` : null,
-              equity ? `equity ${formatCurrency(equity.amount)} (${formatShare(equity.fraction)})` : null
+              loan.currentRate > 0 ? `${loan.currentRate}%` : null
             ].filter(Boolean).join(' · ');
             return (
               <Row
@@ -199,6 +243,7 @@ const FinancialOverviewSummary = ({
                 name={loan.name}
                 detail={detail}
                 meter={equity ? <MeterBar fraction={equity.fraction} tone="good" label={`Equity ${formatShare(equity.fraction)} of the property value`} /> : null}
+                extra={equity ? `Equity ${formatCurrency(equity.amount)}` : null}
                 amount={formatCurrency(loan.currentBalance)}
                 onClick={() => onOpenLoan(loan.id)}
               />
@@ -209,23 +254,23 @@ const FinancialOverviewSummary = ({
         <Block
           title="Investments"
           icon="📈"
-          accent="investments"
           testId="overview-investments"
           total={s.topInvestments.length > 0 ? formatCurrency(s.investmentsTotal) : null}
+          note={sharedInvestmentTime ? sharedBankNote(sharedInvestmentTime) : null}
           footer={<LinkButton onClick={() => onOpenTab('investments')}>View all →</LinkButton>}
         >
           {s.investmentCount === 0 ? (
             <p className="fo-summary-empty">No investments yet</p>
           ) : s.topInvestments.map(investment => {
             const accounts = investmentLinks.get(investment.id);
-            const balance = bankBalanceOf(accounts);
+            const balance = investmentBalance(investment);
             return (
               <Row
                 key={investment.id}
                 name={investment.name}
-                tag={investment.type}
-                badge={<BankLinkedBadge accounts={accounts} name={investment.name} balanceOnly />}
-                detail={balance ? bankBalanceText(balance) : null}
+                tag={investmentTag(investment)}
+                badge={<BankLinkedBadge accounts={accounts} name={investment.name} balanceOnly attentionOnly />}
+                detail={balance ? investmentLine(balance) : null}
                 detailTitle={balance ? bankBalanceTitle(balance) : undefined}
                 detailStale={balance?.stale}
                 amount={formatCurrency(investment.currentValue)}
@@ -240,19 +285,25 @@ const FinancialOverviewSummary = ({
           )}
           {s.kidsSavings.length > 0 && (
             <div className="fo-summary-subgroup" data-testid="overview-kids-savings">
-              <div className="fo-summary-subgroup-header">
-                <span>Kids&apos; savings (RESP)</span>
+              <button
+                type="button"
+                className="fo-summary-subgroup-toggle"
+                aria-expanded={kidsOpen}
+                onClick={() => setKidsOpen(open => !open)}
+              >
+                <span className="fo-summary-chevron" aria-hidden="true">{kidsOpen ? '▾' : '▸'}</span>
+                <span>Kids&apos; savings ({s.kidsSavings.length} RESP{s.kidsSavings.length === 1 ? '' : 's'})</span>
                 <span className="fo-summary-note">Not in net worth · {formatCurrency(s.kidsSavingsTotal)}</span>
-              </div>
-              {s.kidsSavings.map(investment => {
+              </button>
+              {kidsOpen && s.kidsSavings.map(investment => {
                 const accounts = investmentLinks.get(investment.id);
-                const balance = bankBalanceOf(accounts);
+                const balance = investmentBalance(investment);
                 return (
                   <Row
                     key={investment.id}
                     name={investment.name}
-                    badge={<BankLinkedBadge accounts={accounts} name={investment.name} balanceOnly />}
-                    detail={balance ? bankBalanceText(balance) : null}
+                    badge={<BankLinkedBadge accounts={accounts} name={investment.name} balanceOnly attentionOnly />}
+                    detail={balance ? investmentLine(balance) : null}
                     detailTitle={balance ? bankBalanceTitle(balance) : undefined}
                     detailStale={balance?.stale}
                     amount={formatCurrency(investment.currentValue)}

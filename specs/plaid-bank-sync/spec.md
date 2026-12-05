@@ -883,7 +883,7 @@ Closes the loop on medical insurance claims (see [`MEDICAL_INSURANCE_TRACKING.md
 
 #### 4.1c RESP accounts
 
-> **Status: built (this PR).** The smallest slice that settles Q13: RESP becomes an investment type, and everything built for RRSP and TFSA (4.1a display, 4.1b monthly values, reminders, allocations) applies unchanged.
+> **Status: built (#572, shipped in 1.37.0).** The smallest slice that settles Q13: RESP becomes an investment type, and everything built for RRSP and TFSA (4.1a display, 4.1b monthly values, reminders, allocations) applies unchanged.
 
 **Why:** Wealthsimple sends three RESP accounts with a balance on every sync, and the app could neither hold one (the `investments.type` CHECK allowed TFSA and RRSP) nor link one ("Can't be linked yet").
 
@@ -953,7 +953,7 @@ Closes the loop on medical insurance claims (see [`MEDICAL_INSURANCE_TRACKING.md
 
 ### Phase 4 exit criteria
 - [x] 4.1a An RRSP linked to its Wealthsimple account shows the bank balance on the Financial page and in the investment view, flagged when stale; nothing changes with Plaid not configured. *(Verified 2026-11-21: ••3B49, ••3K48 and ••X140 were linked on Nov 20 to Kevin Managed RRSP, Kevin Self Directed RRSP and Spousal RRSP (WealthSimple); the balances show on the Financial page. The right alignment was adjusted in 1.30.1.)*
-- [ ] 4.1b Production RRSP and LOC values update from bank balances without overwriting a hand-entered month.
+- [x] 4.1b Production RRSP and LOC values update from bank balances without overwriting a hand-entered month. *(Investments verified on production 2026-12-05: the linked RESPs (Amara, Joliet, Linden) had no December value and the bank wrote and keeps updating it (`source = 'bank'`); the linked RRSPs (Kevin Managed, Kevin Self Directed, Spousal WS) had December entered by hand on Dec 1 and kept it while the bank balance moved. LOC part deferred with the loans (no loan account to link, see 4.1b status). Month-end rollover of a bank month is first observable on Jan 1.)*
 - [x] Card balance check matches the Phase 0 manual result. *(Both cards matched to the cent in 1.19.0; differences since then are fully explained by causes.)*
 - [x] 4.3 the WS Shared bank balance shows on the Financial page; nothing changes with Plaid not configured. *(Checked in the browser on a copy of production data: Debit - WS shows Bank $700.52; with Plaid off the hook makes no bank calls and `BankBalance` renders nothing.)*
 - [ ] Docs per the matrix.

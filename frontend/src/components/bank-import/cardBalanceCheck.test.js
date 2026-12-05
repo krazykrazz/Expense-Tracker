@@ -1,57 +1,31 @@
 import { describe, it, expect } from 'vitest';
-import { bankLagNote, describeCause, inboxViewFor, balanceNeedsAttention, describeDifferenceShort } from './cardBalanceCheck';
+import { bankLagNote, describeCause, inboxViewFor, cardBalanceProps } from './cardBalanceCheck';
 
-describe('balanceNeedsAttention', () => {
-  const TODAY = '2026-12-04';
-  const check = (extra) => ({ status: 'differs', difference: -140.03, unexplained: 0, causes: [], ...extra });
+describe('cardBalanceProps (the bank check colour on a card\'s balance)', () => {
+  const check = (extra) => ({ status: 'match', difference: 0, tracker: 100, bank: { owed: 100, asOf: '2026-12-04T17:00:00Z' }, causes: [], unexplained: 0, futureDated: { count: 0, amount: 0 }, ...extra });
 
-  it('is false when the card matches the bank, or there is no check', () => {
-    expect(balanceNeedsAttention(undefined, TODAY)).toBe(false);
-    expect(balanceNeedsAttention(check({ status: 'match', difference: 0 }), TODAY)).toBe(false);
-    expect(balanceNeedsAttention(check({ status: 'unknown' }), TODAY)).toBe(false);
+  it('is green when the balance matches the bank', () => {
+    const props = cardBalanceProps(check());
+    expect(props.className).toBe(' bank-pill-confirmed');
+    expect(props.attrs['data-bank-state']).toBe('confirmed');
+    expect(props.attrs.title).toMatch(/^Matches the bank/);
   });
 
-  it('is false for a gap fully explained by what is normal: pending, a bank file, a fixed expense, or credit', () => {
-    for (const type of ['settling', 'likely_pending', 'from_file', 'fixed_expense', 'credit_balance']) {
-      expect(balanceNeedsAttention(check({ causes: [{ type, date: '2026-11-01', amount: 20 }] }), TODAY)).toBe(false);
-    }
+  it('is orange when it differs, however small or well explained the difference is, with the details on hover', () => {
+    const props = cardBalanceProps(check({
+      status: 'differs', difference: -140.03,
+      causes: [{ type: 'tracker_only', kind: 'expense', name: 'Amazon.ca', amount: 140.03, date: '2026-12-04' }]
+    }));
+    expect(props.className).toBe(' bank-pill-differs');
+    expect(props.attrs['data-bank-state']).toBe('differs');
+    expect(props.attrs.title).toContain('Tracker is $140.03 higher than the bank');
+    expect(props.attrs.title).toContain('Amazon.ca');
+    expect(props.srText).toContain('higher than the bank');
   });
 
-  it('is false for an entry in the tracker the bank has not posted yet, within 3 days (the production Amazon.ca case)', () => {
-    expect(balanceNeedsAttention(check({ causes: [{ type: 'tracker_only', kind: 'expense', date: '2026-12-04', amount: 140.03 }] }), TODAY)).toBe(false);
-    expect(balanceNeedsAttention(check({ causes: [{ type: 'tracker_only', kind: 'expense', date: '2026-12-01', amount: 20 }] }), TODAY)).toBe(false);
-  });
-
-  it('is true for an entry still missing at the bank after 3 days', () => {
-    expect(balanceNeedsAttention(check({ causes: [{ type: 'tracker_only', kind: 'expense', date: '2026-11-30', amount: 20 }] }), TODAY)).toBe(true);
-    expect(balanceNeedsAttention(check({ causes: [{ type: 'tracker_only', kind: 'expense', amount: 20 }] }), TODAY)).toBe(true);
-  });
-
-  it('is true when part of the difference is unexplained (the production WS VISA case), even with normal causes', () => {
-    expect(balanceNeedsAttention(check({ difference: -416.05, unexplained: -416.05 }), TODAY)).toBe(true);
-    expect(balanceNeedsAttention(check({ unexplained: -5, causes: [{ type: 'settling', amount: 20 }] }), TODAY)).toBe(true);
-  });
-
-  it('is true for a charge at the bank that is not in the tracker, unless it is still pending, and for a cancelled one', () => {
-    expect(balanceNeedsAttention(check({ causes: [{ type: 'bank_only', amount: 30, date: '2026-12-02', pending: false }] }), TODAY)).toBe(true);
-    expect(balanceNeedsAttention(check({ causes: [{ type: 'bank_only', amount: 30, date: '2026-12-04', pending: true }] }), TODAY)).toBe(false);
-    expect(balanceNeedsAttention(check({ causes: [{ type: 'cancelled', amount: 30, date: '2026-12-02' }] }), TODAY)).toBe(true);
-  });
-
-  it('is true when any one cause needs attention among normal ones', () => {
-    expect(balanceNeedsAttention(check({ causes: [
-      { type: 'settling', amount: 10 },
-      { type: 'bank_only', amount: 30, pending: false }
-    ] }), TODAY)).toBe(true);
-  });
-});
-
-describe('describeDifferenceShort', () => {
-  it('says which way and by how much, and nothing when it matches', () => {
-    expect(describeDifferenceShort(-12.17)).toBe('Tracker $12.17 higher than bank');
-    expect(describeDifferenceShort(50)).toBe('Tracker $50.00 lower than bank');
-    expect(describeDifferenceShort(0)).toBeNull();
-    expect(describeDifferenceShort(null)).toBeNull();
+  it('has no colour for a card with no bank check, or before the bank has sent a balance', () => {
+    expect(cardBalanceProps(undefined)).toEqual({ className: '', attrs: {}, srText: null });
+    expect(cardBalanceProps(check({ status: 'unknown' }))).toEqual({ className: '', attrs: {}, srText: null });
   });
 });
 

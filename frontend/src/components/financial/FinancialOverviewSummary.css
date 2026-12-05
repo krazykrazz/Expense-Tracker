@@ -235,13 +235,6 @@
   color: var(--text-tertiary);
 }
 
-/* The bank check's difference under a card: the orange pill, said in words */
-.fo-summary-row-detail.warn {
-  color: var(--color-warning-text);
-}
-
-
-
 .fo-summary-more {
   align-self: flex-start;
   background: none;

@@ -4,7 +4,7 @@ import { loanTypeLabel, summarizeFinancialOverview, cardUtilization, mortgageEqu
 import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
 import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
-import { cardBalanceProps, describeDifferenceShort, balanceNeedsAttention } from '../bank-import/cardBalanceCheck';
+import { cardBalanceProps } from '../bank-import/cardBalanceCheck';
 import { bankBalanceOf, bankBalanceText, bankBalanceTitle, formatBankTime, sharedBankTime, sharedBankNote } from '../bank-import/bankBalanceUtils';
 import BankLinkedBadge from '../bank-import/BankLinkedBadge';
 import { MeterBar, utilizationTone } from './FinancialBars';
@@ -24,10 +24,10 @@ const Block = ({ title, icon, total, testId, note, children, footer }) => (
 
 /**
  * @param {{badge?: React.ReactNode, amountProps?: {className?: string, attrs?: object, srText?: string|null},
- *   detailTitle?: string, detailStale?: boolean, extra?: string, extraWarn?: boolean}} props amountProps: the bank check
- *   pill (cardBalanceProps); extra: a last line under the meter (the bank check's difference, a mortgage's equity)
+ *   detailTitle?: string, detailStale?: boolean, extra?: string}} props amountProps: the bank check
+ *   pill (cardBalanceProps); extra: a last line under the meter (a mortgage's equity)
  */
-const Row = ({ name, tag, badge, detail, detailTitle, detailStale = false, meter, extra, extraWarn = false, amount, amountProps, onClick, muted = false }) => (
+const Row = ({ name, tag, badge, detail, detailTitle, detailStale = false, meter, extra, amount, amountProps, onClick, muted = false }) => (
   <button type="button" className={`fo-summary-row${detail || meter || extra ? '' : ' compact'}`} onClick={onClick} title={`Open ${name}`}>
     <span className="fo-summary-row-text">
       <span className="fo-summary-row-name">
@@ -38,7 +38,7 @@ const Row = ({ name, tag, badge, detail, detailTitle, detailStale = false, meter
         <span className={`fo-summary-row-detail${detailStale ? ' stale' : ''}`} title={detailTitle}>{detail}</span>
       )}
       {meter}
-      {extra && <span className={`fo-summary-row-detail${extraWarn ? ' warn' : ''}`}>{extra}</span>}
+      {extra && <span className="fo-summary-row-detail">{extra}</span>}
     </span>
     <span className={`fo-summary-row-amount${muted ? ' muted' : ''}${amountProps?.className || ''}`} {...(amountProps?.attrs || {})}>
       {amount}
@@ -141,15 +141,6 @@ const FinancialOverviewSummary = ({
             <p className="fo-summary-empty">No credit cards</p>
           ) : s.cards.map(card => {
             const used = cardUtilization(card.current_balance, card.credit_limit);
-            const check = balanceChecks.get(card.id);
-            // A card almost always differs from the bank by a pending charge or something entered today, so the orange
-            // pill and the line saying how far appear only when there is something to look into (see balanceNeedsAttention).
-            // The hover text lists the details either way.
-            const attention = balanceNeedsAttention(check);
-            const checkProps = cardBalanceProps(check);
-            const amountProps = attention
-              ? checkProps
-              : { className: '', attrs: checkProps.attrs.title ? { title: checkProps.attrs.title } : {}, srText: checkProps.srText };
             return (
               <Row
                 key={card.id}
@@ -159,10 +150,10 @@ const FinancialOverviewSummary = ({
                 meter={used !== null ? (
                   <MeterBar fraction={used} tone={utilizationTone(used)} label={`${formatShare(used)} of the ${formatCurrency(card.credit_limit)} limit used`} />
                 ) : null}
-                extra={attention ? describeDifferenceShort(check.difference) : null}
-                extraWarn
                 amount={formatCurrency(card.current_balance)}
-                amountProps={amountProps}
+                // The bank check, as everywhere else: green when the balance matches the bank, orange when it differs
+                // (the hover text says by how much and why), nothing for a card that isn't linked to a bank
+                amountProps={cardBalanceProps(balanceChecks.get(card.id))}
                 onClick={() => onOpenCard(card)}
               />
             );

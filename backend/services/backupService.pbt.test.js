@@ -12,7 +12,7 @@
 process.env.SKIP_TEST_DB = 'true';
 
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const fs = require('fs');
 const path = require('path');
 const backupService = require('./backupService');
@@ -140,7 +140,7 @@ describe('BackupService - Property-Based Tests', () => {
       }),
       dbPbtOptions()
     );
-  }, 120000); // Increase timeout for property-based test
+  }, pbtTestTimeout(120000)); // Increase timeout for property-based test
 
   /**
    * Feature: budget-tracking-alerts, Property 15: Backup round-trip
@@ -273,7 +273,7 @@ describe('BackupService - Property-Based Tests', () => {
       }),
       dbPbtOptions()
     );
-  }, 120000); // Increase timeout for I/O-heavy property-based test
+  }, pbtTestTimeout(120000)); // Increase timeout for I/O-heavy property-based test
 
   /**
    * Feature: invoice-backup-enhancement, Property 1: Archive Contains All Data
@@ -370,7 +370,7 @@ describe('BackupService - Property-Based Tests', () => {
       }),
       dbPbtOptions()
     );
-  }, 60000);
+  }, pbtTestTimeout(60000));
 
   /**
    * Feature: invoice-backup-enhancement, Property 2: Filename Format Compliance
@@ -436,7 +436,7 @@ describe('BackupService - Property-Based Tests', () => {
       }),
       dbPbtOptions()
     );
-  }, 60000);
+  }, pbtTestTimeout(60000));
 
   /**
    * Feature: invoice-backup-enhancement, Property 3: Backup/Restore Round-Trip
@@ -612,7 +612,7 @@ describe('BackupService - Property-Based Tests', () => {
       }),
       dbPbtOptions({ numRuns: process.env.FAST_PBT === 'true' ? 1 : undefined, timeout: 90000 })
     );
-  }, 120000); // Longer timeout for comprehensive round-trip test
+  }, pbtTestTimeout(120000)); // Longer timeout for comprehensive round-trip test
 
   /**
    * Feature: invoice-backup-enhancement, Property 6: Restore File Count Accuracy
@@ -724,7 +724,7 @@ describe('BackupService - Property-Based Tests', () => {
       }),
       dbPbtOptions({ numRuns: process.env.FAST_PBT === 'true' ? 1 : undefined, timeout: 90000 })
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 
   /**
    * Feature: invoice-backup-enhancement, Property 4: Backup Listing Accuracy
@@ -834,7 +834,7 @@ describe('BackupService - Property-Based Tests', () => {
       // Clean up test directory
       await fs.promises.rm(testListingPath, { recursive: true, force: true }).catch(() => {});
     }
-  }, 300000); // Longer timeout due to delays between backups
+  }, pbtTestTimeout(300000)); // Longer timeout due to delays between backups
 
   /**
    * Feature: invoice-backup-enhancement, Property 5: Retention Policy Enforcement
@@ -931,7 +931,7 @@ describe('BackupService - Property-Based Tests', () => {
       // Clean up test directory
       await fs.promises.rm(testRetentionPath, { recursive: true, force: true }).catch(() => {});
     }
-  }, 300000); // Longer timeout due to delays between backups
+  }, pbtTestTimeout(300000)); // Longer timeout due to delays between backups
 
   /**
    * Feature: invoice-backup-enhancement, Property 7: Storage Statistics Accuracy
@@ -1081,7 +1081,7 @@ describe('BackupService - Property-Based Tests', () => {
       // Clean up test directory
       await fs.promises.rm(testStatsPath, { recursive: true, force: true }).catch(() => {});
     }
-  }, 300000); // Longer timeout due to delays between backups
+  }, pbtTestTimeout(300000)); // Longer timeout due to delays between backups
 });
 
 
@@ -1317,7 +1317,7 @@ describe('Medical Insurance Tracking - Backup/Restore', () => {
       }),
       dbPbtOptions()
     );
-  }, 300000); // Longer timeout for comprehensive round-trip test with 100 iterations
+  }, pbtTestTimeout(300000)); // Longer timeout for comprehensive round-trip test with 100 iterations
 
   test('Property 12 (Edge Case): Non-eligible expenses preserve null insurance fields after backup/restore', async () => {
     // Test specifically for non-insurance-eligible medical expenses
@@ -1408,7 +1408,7 @@ describe('Medical Insurance Tracking - Backup/Restore', () => {
       }),
       dbPbtOptions()
     );
-  }, 180000);
+  }, pbtTestTimeout(180000));
 
   test('Property 12 (Edge Case): All claim statuses are preserved after backup/restore', async () => {
     // Test each claim status value explicitly
@@ -1470,7 +1470,7 @@ describe('Medical Insurance Tracking - Backup/Restore', () => {
         throw error;
       }
     }
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 
@@ -1666,7 +1666,7 @@ describe('BackupService - Payment Methods Property-Based Tests', () => {
       }),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 
   /**
    * Feature: configurable-payment-methods, Property 23 (continued): Credit Card Statements Backup
@@ -1777,5 +1777,5 @@ describe('BackupService - Payment Methods Property-Based Tests', () => {
         }
       }
     }
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });

@@ -35,6 +35,7 @@ Don't write PBT over mocked return values, booleans/tiny enums, or random props 
 - PBT files ≤ 48% of all test files.
 - Unit tests must not import `database/db` directly unless they `jest.mock` it.
 - Use the options helpers: backend `dbPbtOptions()` / `pbtOptions()` / `asyncPbtOptions()` (`backend/test/pbtArbitraries.js`); frontend `pbtOptions()` / `asyncPbtOptions()` / `uiPbtOptions()` (`frontend/src/test/pbtArbitraries.js`). `numRuns` precedence: explicit option > `FAST_CHECK_NUM_RUNS` > default.
+- An explicit jest timeout on a backend property test goes through `pbtTestTimeout(ms)` (same file): it grows to 2 s per case when the nightly runs 200, and a bare number would also override the scaled global timeout. `validate-pbt-guardrails.js` fails on `}, 15000);`.
 - Generate inputs with fast-check, not `Math.random()`.
 - Backend `safeAmount` yields full-precision floats; oracles must round money exactly like the code under test. A property failing on some seeds is a real edge case, not a flake.
 

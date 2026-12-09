@@ -3,7 +3,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const categorySuggestionService = require('./categorySuggestionService');
 const { getDatabase } = require('../database/db');
 const { CATEGORIES } = require('../utils/categories');
@@ -130,7 +130,7 @@ describe('CategorySuggestionService - Property-Based Tests', () => {
       ),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 
   // **Feature: smart-expense-entry, Property 3: New Place Defaults to Null**
   // **Validates: Requirements 2.2, 4.4**
@@ -153,7 +153,7 @@ describe('CategorySuggestionService - Property-Based Tests', () => {
       ),
       dbPbtOptions()
     );
-  }, 60000);
+  }, pbtTestTimeout(60000));
 
   // Additional test: Empty/null place handling
   test('Property 3 (edge cases): Empty, null, and whitespace places return null', async () => {

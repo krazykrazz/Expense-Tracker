@@ -1,5 +1,3 @@
-version: '3.8'
-
 # Feature Branch Preview Environment
 # Use this compose file to test feature branches in containers before merging to main
 #

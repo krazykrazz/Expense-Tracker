@@ -7,8 +7,6 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "build": "cd client && npm install && npm run build",
-    "db:check": "node scripts/checkDatabaseSchema.js",
-    "db:migrate": "node scripts/addFixedExpensesTable.js",
     "test": "cross-env NODE_ENV=test jest --runInBand",
     "test:parallel": "cross-env NODE_ENV=test jest --maxWorkers=75%",
     "test:fast": "cross-env NODE_ENV=test FAST_CHECK_NUM_RUNS=10 jest --runInBand",

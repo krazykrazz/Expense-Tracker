@@ -17,7 +17,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const expenseService = require('./expenseService');
 const expenseRepository = require('../repositories/expenseRepository');
 const paymentMethodRepository = require('../repositories/paymentMethodRepository');
@@ -127,7 +127,7 @@ describe('ExpenseService - Filtering Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000); // 2 minute timeout
+    }, pbtTestTimeout(120000)); // 2 minute timeout
   });
 
   // ============================================================================
@@ -235,7 +235,7 @@ describe('ExpenseService - Filtering Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000); // 2 minute timeout
+    }, pbtTestTimeout(120000)); // 2 minute timeout
 
     test('Property 14b: Expense filtering by method display_name - filtering by display name returns only matching expenses', async () => {
       // Skip if no payment methods available
@@ -312,7 +312,7 @@ describe('ExpenseService - Filtering Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000); // 2 minute timeout
+    }, pbtTestTimeout(120000)); // 2 minute timeout
   });
 
   // ============================================================================

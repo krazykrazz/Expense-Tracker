@@ -17,7 +17,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const expenseService = require('./expenseService');
 const { getDatabase } = require('../database/db');
 const { CATEGORIES } = require('../utils/categories');
@@ -112,7 +112,7 @@ describe('ExpenseService - Data Integrity PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
   });
 
   // ============================================================================
@@ -169,7 +169,7 @@ describe('ExpenseService - Data Integrity PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
 
     test('editing a future expense should not affect source expense or other future expenses', async () => {
       await fc.assert(
@@ -217,7 +217,7 @@ describe('ExpenseService - Data Integrity PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
   });
 
   // ============================================================================
@@ -284,6 +284,6 @@ describe('ExpenseService - Data Integrity PBT', () => {
           }
         }
       }
-    }, 60000);
-  }, 120000);
+    }, pbtTestTimeout(60000));
+  });
 });

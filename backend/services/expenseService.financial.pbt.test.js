@@ -14,7 +14,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const expenseService = require('./expenseService');
 const { getDatabase } = require('../database/db');
 const { CATEGORIES } = require('../utils/categories');
@@ -99,7 +99,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
 
     test('should return simple expense object when futureMonths=0 (backward compatibility)', async () => {
       await fc.assert(
@@ -122,7 +122,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 60000);
+    }, pbtTestTimeout(60000));
   });
 
   // **Feature: recurring-expenses-v2, Property 2: Field Consistency**
@@ -163,7 +163,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
 
     test('should have unique dates for each future expense', async () => {
       await fc.assert(
@@ -187,7 +187,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
 
     test('should preserve field values in returned objects', async () => {
       await fc.assert(
@@ -215,7 +215,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
   });
 
   // **Feature: recurring-expenses-v2, Property 4: Edit Creates New Future Expenses**
@@ -260,7 +260,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
 
     test('should return simple expense object when editing with futureMonths=0 (backward compatibility)', async () => {
       await fc.assert(
@@ -293,7 +293,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 60000);
+    }, pbtTestTimeout(60000));
 
     test('should create future expenses with updated values (not original values)', async () => {
       await fc.assert(
@@ -325,7 +325,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
 
     test('should not modify any other existing expenses when editing with futureMonths', async () => {
       await fc.assert(
@@ -352,7 +352,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
   });
 
   // ============================================================================
@@ -405,7 +405,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 30000);
+    }, pbtTestTimeout(30000));
 
     test('should use last day of target month when source day exceeds days in target month', async () => {
       await fc.assert(
@@ -450,7 +450,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 30000);
+    }, pbtTestTimeout(30000));
 
     test('should handle leap year edge cases (Feb 29)', async () => {
       // Test specific leap year cases
@@ -523,7 +523,7 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 30000);
+    }, pbtTestTimeout(30000));
 
     test('should always return a valid date string in YYYY-MM-DD format', async () => {
       await fc.assert(
@@ -560,8 +560,8 @@ describe('ExpenseService - Financial Operations PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 30000);
-  }, 120000);
+    }, pbtTestTimeout(30000));
+  });
 });
 
 
@@ -976,5 +976,5 @@ describe('Credit Card Balance Tracking', () => {
       ),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });

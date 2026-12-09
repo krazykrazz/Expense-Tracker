@@ -1,5 +1,5 @@
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const merchantAnalyticsService = require('./merchantAnalyticsService');
 const { getDatabase } = require('../database/db');
 
@@ -376,7 +376,7 @@ describe('MerchantAnalyticsService - Statistics Calculation Property Tests', () 
         ),
         dbPbtOptions({ timeout: 25000 })
       );
-    }, 30000);
+    }, pbtTestTimeout(30000));
   });
 
   describe('Property 4: First and last visit dates are correctly identified', () => {

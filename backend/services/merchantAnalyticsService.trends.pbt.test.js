@@ -1,5 +1,5 @@
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const merchantAnalyticsService = require('./merchantAnalyticsService');
 const { getDatabase } = require('../database/db');
 
@@ -129,7 +129,7 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
         ),
         dbPbtOptions({ timeout: 10000 })
       );
-    }, 15000); // Test timeout
+    }, pbtTestTimeout(15000)); // Test timeout
   });
 
   describe('Property 9: Month-over-month change percentage is correctly calculated', () => {
@@ -226,7 +226,7 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
         ),
         dbPbtOptions({ timeout: 10000 })
       );
-    }, 15000); // Test timeout
+    }, pbtTestTimeout(15000)); // Test timeout
 
     test('Edge cases for month-over-month change calculation', async () => {
       const merchantName = 'TestMerchant';

@@ -15,7 +15,7 @@
 
 const fc = require('fast-check');
 const sqlite3 = require('sqlite3').verbose();
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const { runMigrations } = require('./migrations');
 const { ALL_STATEMENTS, FRESH_SCHEMA_STATEMENTS } = require('./schema');
 
@@ -296,7 +296,7 @@ describe('Feature: migration-consolidation, Property 4: Constraint enforcement',
       ),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 
@@ -336,7 +336,7 @@ describe('Feature: migration-consolidation, Property 3: Test-production schema p
       await closeDb(prodDb);
       await closeDb(testDb);
     }
-  }, 120000);
+  }, pbtTestTimeout(120000));
 
   test('fresh and migrated databases have identical indexes', async () => {
     const prodDb = await openDb();
@@ -362,7 +362,7 @@ describe('Feature: migration-consolidation, Property 3: Test-production schema p
       await closeDb(prodDb);
       await closeDb(testDb);
     }
-  }, 120000);
+  }, pbtTestTimeout(120000));
 
   test('fresh and migrated databases have identical triggers', async () => {
     const prodDb = await openDb();
@@ -388,5 +388,5 @@ describe('Feature: migration-consolidation, Property 3: Test-production schema p
       await closeDb(prodDb);
       await closeDb(testDb);
     }
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });

@@ -18,7 +18,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const {
   getTestDatabase,
   resetTestDatabase,
@@ -108,7 +108,7 @@ describe('PaymentMethodService - Balance COALESCE Property-Based Tests', () => {
       ),
       dbPbtOptions({ numRuns: 50 })
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 
   test('Property 2: Balance uses posted_date when provided (not transaction date)', async () => {
     await fc.assert(
@@ -180,7 +180,7 @@ describe('PaymentMethodService - Balance COALESCE Property-Based Tests', () => {
       ),
       dbPbtOptions({ numRuns: 30 })
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 describe('PaymentMethodService - Balance Ordering Property-Based Tests', () => {
@@ -278,7 +278,7 @@ describe('PaymentMethodService - Balance Ordering Property-Based Tests', () => {
       ),
       dbPbtOptions({ numRuns: 50 })
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 describe('PaymentMethodService - Non-Negative Balance Property-Based Tests', () => {
@@ -423,7 +423,7 @@ describe('PaymentMethodService - Non-Negative Balance Property-Based Tests', () 
       ),
       dbPbtOptions({ numRuns: 30 })
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 describe('PaymentMethodService - Expense Count and Balance Consistency Property-Based Tests', () => {

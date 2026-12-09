@@ -35,7 +35,7 @@ Added a new "Total Debt Trend" view to the Manage Loans page that shows the chan
 1. **API Service** (`frontend/src/services/loanBalanceApi.js`)
    - Added `getTotalDebtOverTime()` function to fetch total debt history
 
-2. **New Component** (`frontend/src/components/TotalDebtView.jsx`)
+2. **New Component** (`frontend/src/components/loans/TotalDebtView.jsx`)
    - Full-screen modal view for total debt visualization
    - Features:
      - Summary statistics (current debt, starting debt, total reduction, active loans)
@@ -43,17 +43,17 @@ Added a new "Total Debt Trend" view to the Manage Loans page that shows the chan
      - Monthly history table with change indicators
      - Responsive design
 
-3. **Styling** (`frontend/src/components/TotalDebtView.css`)
+3. **Styling** (`frontend/src/components/loans/TotalDebtView.css`)
    - Complete styling for the total debt view
    - Chart visualization styles
    - Responsive breakpoints for mobile
 
-4. **LoansModal Integration** (`frontend/src/components/LoansModal.jsx`)
+4. **Loans tab integration** (`frontend/src/components/financial/FinancialOverviewModal.jsx`; originally `LoansModal`)
    - Added "📊 View Total Debt Trend" button
    - Integrated TotalDebtView component
    - Updated button layout to accommodate new button
 
-5. **LoansModal Styling** (`frontend/src/components/LoansModal.css`)
+5. **Styling** (`frontend/src/components/financial/FinancialOverviewModal.css`)
    - Updated button section to use flexbox layout
    - Added styling for total debt button
    - Responsive button wrapping

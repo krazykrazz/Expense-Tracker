@@ -2,7 +2,7 @@
 
 **Version**: 5.4.0  
 **Status**: Implemented  
-**Spec**: `specs/credit-card-billing-cycle-history/`, `specs/unified-billing-cycles/`, `specs/billing-cycle-automation/`, `specs/credit-card-billing-fixes/`, `specs/billing-cycle-payment-deduction/`
+**Spec**: the specs (credit-card-billing-cycle-history, unified-billing-cycles, billing-cycle-automation, credit-card-billing-fixes, billing-cycle-payment-deduction) were removed when completed; see the git history. [specs/archive/billing-cycle-payment-due-date](../../specs/archive/billing-cycle-payment-due-date/requirements.md) is the latest
 
 ## Overview
 

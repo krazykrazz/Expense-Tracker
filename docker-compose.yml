@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   expense-tracker:
     image: ghcr.io/krazykrazz/expense-tracker:latest

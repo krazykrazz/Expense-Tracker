@@ -7,7 +7,7 @@
 
 const fc = require('fast-check');
 const { createIsolatedTestDb, cleanupIsolatedTestDb } = require('../test/dbIsolation');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 
 jest.mock('../database/db');
 jest.mock('./activityLogService');
@@ -50,5 +50,5 @@ describe('budgetPlanService plan identity (PBT)', () => {
       }),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });

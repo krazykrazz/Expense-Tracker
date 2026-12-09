@@ -6,9 +6,7 @@ Added an optional `estimated_months_left` field to loans of type "loan" (not app
 ## Changes Made
 
 ### Database
-- **Migration Script**: `backend/scripts/addEstimatedMonthsLeftColumn.js`
-  - Added `estimated_months_left INTEGER` column to `loans` table
-  - Column is nullable (optional field)
+- `estimated_months_left INTEGER` column on `loans` (nullable, optional field), defined in `backend/database/schema.js`
 
 ### Backend
 
@@ -26,7 +24,7 @@ Added an optional `estimated_months_left` field to loans of type "loan" (not app
 
 ### Frontend
 
-#### LoansModal Component (`frontend/src/components/LoansModal.jsx`)
+#### Loans tab of the Financial Overview (`frontend/src/components/financial/FinancialOverviewModal.jsx`, which replaced `LoansModal`)
 - Added `estimated_months_left` to form state
 - Added conditional input field (only shown when `loan_type === 'loan'`)
 - Field includes helpful hint text
@@ -34,13 +32,13 @@ Added an optional `estimated_months_left` field to loans of type "loan" (not app
 - Added display of estimated months in loan list items
 - Added "LOC" badge for lines of credit to differentiate loan types
 
-#### LoanDetailView Component (`frontend/src/components/LoanDetailView.jsx`)
+#### LoanDetailView Component (`frontend/src/components/loans/LoanDetailView.jsx`)
 - Added display of `estimated_months_left` in loan summary section
 - Only shown for loans of type "loan" (not lines of credit)
 - Styled with green color to indicate positive progress
 
 #### Styling
-- **LoansModal.css**: Added styles for:
+- **FinancialOverviewModal.css** (originally `LoansModal.css`): styles for:
   - `.loan-type-badge` - Badge for line of credit indicator
   - `.loan-item-months-left` - Display in loan list
   - `.loans-field-hint` - Helper text for form fields
@@ -50,8 +48,8 @@ Added an optional `estimated_months_left` field to loans of type "loan" (not app
 
 ## Testing
 
-### Test Script
-Created `backend/scripts/testEstimatedMonthsLeft.js` which verifies:
+### Original verification (the script was removed; loan tests now cover the field)
+A test script verified:
 1. ✅ Creating a loan with `estimated_months_left`
 2. ✅ Retrieving loan and verifying field persists
 3. ✅ Updating `estimated_months_left` value

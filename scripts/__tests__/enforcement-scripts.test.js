@@ -123,6 +123,17 @@ describe('validate-pbt-guardrails', () => {
       expect(result.percentageExceeded).toBe(true);
       expect(result.pbtPercentage).toBeCloseTo(75, 0);
     });
+
+    test('flags a backend PBT test with a bare numeric timeout, not one through pbtTestTimeout or a reduce seed', () => {
+      tmpDir = createTempTestDir({
+        'backend/a.pbt.test.js': "// @invariant x\ntest('a', async () => {\n  const t = xs.reduce((s, x) => {\n    return s + x;\n  }, 0);\n}, 15000);\n",
+        'backend/b.pbt.test.js': "// @invariant y\ntest('b', async () => {\n}, pbtTestTimeout(15000));\n",
+        'frontend/src/c.pbt.test.js': "// @invariant z\nit('c', async () => {\n}, 15000);\n",
+        'backend/d.test.js': '', 'backend/e.test.js': '', 'backend/f.test.js': '', 'backend/g.test.js': '', 'backend/h.test.js': ''
+      });
+      const result = validatePbtGuardrails(tmpDir);
+      expect(result.bareTimeouts).toEqual([`${path.join('backend', 'a.pbt.test.js')}:6`]);
+    });
   });
 
   describe('hasDirectDbImport', () => {

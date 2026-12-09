@@ -52,7 +52,7 @@ When a user enters a place name, the system analyzes historical expenses to sugg
 
 ### Frontend
 
-**ExpenseForm Component** (`frontend/src/components/ExpenseForm.jsx`):
+**ExpenseForm Component** (`frontend/src/components/expenses/ExpenseForm.jsx`):
 - Field order: Date, Place, Type, Amount, Payment Method, Notes
 - Place field gets initial focus via `useRef`
 - `fetchAndApplyCategorySuggestion()`: Fetches and applies category suggestion

@@ -11,6 +11,14 @@
 
 const changelogEntries = [
   {
+    version: '1.38.0',
+    date: "December 9, 2026",
+    added: [],
+    changed: ["RESP contributions: record contributions on an investment by hand or from bank transfers in the Import Inbox (two identical RESP transfers suggest one RESP each); fuller activity log entries; nightly property-test timeouts scale with the case count; project cleanup of dead code and stale docs"],
+    fixed: [],
+    removed: [],
+  },
+  {
     version: '1.37.2',
     date: "December 5, 2026",
     added: [],

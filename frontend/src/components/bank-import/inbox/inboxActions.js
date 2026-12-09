@@ -1,6 +1,6 @@
 import {
   addInboxTransaction, matchInboxTransaction, matchInboxTransactionToFixed, matchInboxTransactionToIncome,
-  addInboxTransactionAsIncome, cardPaymentInboxTransaction, ignoreInboxTransaction, unignoreInboxTransaction,
+  addInboxTransactionAsIncome, cardPaymentInboxTransaction, contributionInboxTransaction, ignoreInboxTransaction, unignoreInboxTransaction,
   applyInsuranceToInboxTransaction, applyReimbursementToInboxTransaction, setInboxTransactionBucket, splitBankTransaction
 } from '../../../services/plaidApi';
 
@@ -31,6 +31,8 @@ export const INBOX_ACTIONS = {
   'match-income': { run: (id, payload) => matchInboxTransactionToIncome(id, payload), changesData: true },
   'add-income': { run: (id, fields) => addInboxTransactionAsIncome(id, fields), changesData: true },
   'card-payment': { run: (id, body) => cardPaymentInboxTransaction(id, body), changesData: true },
+  // A transfer recorded as a contribution to an investment (spec 3.3); the payload is the investment id
+  contribution: { run: (id, investmentId) => contributionInboxTransaction(id, investmentId), changesData: true },
   insurance: { run: (id, claims) => applyInsuranceToInboxTransaction(id, claims), changesData: true },
   reimbursement: { run: (id, expenses) => applyReimbursementToInboxTransaction(id, expenses), changesData: true },
   // Match the charge to several expenses already entered (spec 3.9); the payload is their ids

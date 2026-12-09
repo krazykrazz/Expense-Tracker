@@ -10,6 +10,7 @@ import InsuranceClaimsPicker from './InsuranceClaimsPicker';
 import ReimbursementPicker from './ReimbursementPicker';
 import MatchPicker from './MatchPicker';
 import SplitPicker from '../SplitPicker';
+import ContributionPicker from './ContributionPicker';
 import { EXPECTED_CURRENCY, formatSigned, isCloseFixed, isCloseIncome } from './inboxFormat';
 
 const CARD_PAYMENT_MODES = ['card-payment', 'link-payment', 'record-to-card'];
@@ -21,9 +22,9 @@ const KIND_LABELS = { card_payment: 'Card payment', transfer: 'Transfer', loan_p
  * action that is open (`expanded`). Decisions go to `onAction(action, payload)` (see inboxActions).
  * Rows in Not expenses (`txn.bucket`) keep every action and can be moved back to To review, and the other way.
  * @param {{txn: object, filter: 'new'|'ignored', expanded: (string|null), onExpand: Function, onAction: Function,
- *   busy: boolean, error?: string, creditCards?: Array}} props
+ *   busy: boolean, error?: string, creditCards?: Array, investments?: Array}} props
  */
-const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, creditCards = [] }) => {
+const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, creditCards = [], investments = [] }) => {
   const [showMore, setShowMore] = useState(false);
   const incomeCandidates = txn.incomeCandidates || [];
   const hasCandidates = txn.matchCandidates.length > 0 || txn.fixedCandidates.length > 0 || incomeCandidates.length > 0 || Boolean(txn.split);
@@ -54,6 +55,9 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
   };
   const toggle = (mode) => onExpand(isOpen(mode) ? null : mode);
   const notExpense = txn.bucket === 'not_expense';
+  // A transfer out that could be money put into an investment (spec 3.3); primary when the server knows which one
+  const canContribute = Boolean(txn.contribution) && investments.length > 0;
+  const suggestedInvestment = canContribute ? investments.find(i => i.id === txn.contribution.suggestedInvestmentId) : null;
   // CardPaymentBadge already names a card payment it knows about
   const kindLabel = notExpense && !(txn.kind === 'card_payment' && txn.cardPayment?.kind) ? KIND_LABELS[txn.kind] : null;
 
@@ -105,6 +109,11 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
           {filter === 'new' && txn.split?.suggested && (
             <span className="inbox-badge match" title="Expenses you entered add up to this charge: match them all to it">Adds up: several expenses</span>
           )}
+          {filter === 'new' && suggestedInvestment && (
+            <span className="inbox-badge match" title={`Recorded as a contribution to ${suggestedInvestment.name} before: record it to the same investment`}>
+              Contribution: {suggestedInvestment.name}
+            </span>
+          )}
           {filter === 'new' && closeFixed.length > 0 && (
             <span className="inbox-badge match" title="Matches a planned fixed expense: confirm it instead of adding, to avoid counting it twice">
               Fixed: {closeFixed[0].name}
@@ -145,6 +154,17 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
                 </button>
               )}
               <CardPaymentButtons txn={txn} creditCards={creditCards} expanded={expanded} onExpand={onExpand} busy={busy} />
+              {canContribute && (
+                <button
+                  className={suggestedInvestment ? 'bank-import-primary' : 'bank-import-secondary'}
+                  onClick={() => toggle('contribution')}
+                  disabled={busy}
+                  aria-expanded={isOpen('contribution')}
+                  title="Money put into an RESP, RRSP or TFSA: record it on the investment (it isn't spending)"
+                >
+                  Record contribution
+                </button>
+              )}
               {notExpense ? (
                 <>
                   <button
@@ -227,6 +247,9 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
       )}
       {isOpen('split') && (
         <SplitPicker transactionId={txn.id} busy={busy} onCancel={() => onExpand(null)} onApply={(expenseIds) => onAction('split', expenseIds)} />
+      )}
+      {isOpen('contribution') && canContribute && (
+        <ContributionPicker txn={txn} investments={investments} busy={busy} onCancel={() => onExpand(null)} onSubmit={(investmentId) => onAction('contribution', investmentId)} />
       )}
     </li>
   );

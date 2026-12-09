@@ -9,6 +9,7 @@ vi.mock('../../../services/plaidApi', () => ({
   matchInboxTransactionToIncome: vi.fn(),
   addInboxTransactionAsIncome: vi.fn(),
   cardPaymentInboxTransaction: vi.fn(),
+  contributionInboxTransaction: vi.fn(),
   applyInsuranceToInboxTransaction: vi.fn(),
   applyReimbursementToInboxTransaction: vi.fn(),
   splitBankTransaction: vi.fn(),
@@ -27,6 +28,7 @@ describe('INBOX_ACTIONS', () => {
     ['match-income', 'matchInboxTransactionToIncome', { incomeSourceId: 3, updateAmount: true }],
     ['add-income', 'addInboxTransactionAsIncome', { name: 'Gift', category: 'Gifts' }],
     ['card-payment', 'cardPaymentInboxTransaction', { alsoLinkId: 11 }],
+    ['contribution', 'contributionInboxTransaction', 3],
     ['insurance', 'applyInsuranceToInboxTransaction', [{ expenseId: 5, amount: 105.3 }]],
     ['reimbursement', 'applyReimbursementToInboxTransaction', [{ expenseId: 5, amount: 13.74, alreadyEntered: true }]],
     ['split', 'splitBankTransaction', [8, 9]]
@@ -65,7 +67,7 @@ describe('INBOX_ACTIONS', () => {
 
   it('has exactly the actions the Inbox row offers', () => {
     expect(Object.keys(INBOX_ACTIONS).sort()).toEqual(
-      ['add', 'add-income', 'bucket', 'card-payment', 'ignore', 'insurance', 'match', 'match-fixed', 'match-income', 'reimbursement', 'split', 'unignore']
+      ['add', 'add-income', 'bucket', 'card-payment', 'contribution', 'ignore', 'insurance', 'match', 'match-fixed', 'match-income', 'reimbursement', 'split', 'unignore']
     );
   });
 });

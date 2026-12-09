@@ -4,6 +4,7 @@ const plaidInboxService = require('../services/plaidInboxService');
 const plaidReviewService = require('../services/plaidReviewService');
 const plaidSettlementService = require('../services/plaidSettlementService');
 const plaidCardPaymentService = require('../services/plaidCardPaymentService');
+const plaidContributionService = require('../services/plaidContributionService');
 const plaidInsuranceService = require('../services/plaidInsuranceService');
 const plaidReimbursementService = require('../services/plaidReimbursementService');
 const plaidSplitService = require('../services/plaidSplitService');
@@ -257,6 +258,14 @@ const cardPayment = asyncHandler(async (req, res) => {
 });
 
 /**
+ * POST /api/plaid/inbox/:id/contribution
+ * Body: { investmentId } — record a transfer out of a bank account as a contribution to that investment (spec 3.3)
+ */
+const recordContribution = asyncHandler(async (req, res) => {
+  res.status(201).json(await plaidContributionService.record(idParam(req), req.body || {}));
+});
+
+/**
  * POST /api/plaid/inbox/:id/cancelled
  * Body: { action: 'keep'|'delete_expense'|'link', postedId? } — review a pending charge the bank dropped
  */
@@ -386,6 +395,7 @@ module.exports = {
   matchToIncome,
   addAsIncome,
   cardPayment,
+  recordContribution,
   getInsuranceCandidates,
   applyInsurance,
   unlinkInsurance,

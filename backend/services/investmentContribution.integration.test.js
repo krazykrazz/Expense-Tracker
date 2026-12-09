@@ -20,6 +20,7 @@ const plaidInboxService = require('./plaidInboxService');
 const plaidReviewService = require('./plaidReviewService');
 const plaidContributionService = require('./plaidContributionService');
 const investmentContributionService = require('./investmentContributionService');
+const investmentService = require('./investmentService');
 
 const DEBIT = 2;
 const WS_VISA = 4;
@@ -136,6 +137,18 @@ describe('contributions from the Import Inbox', () => {
     expect((await offerFor(second)).suggestedInvestmentId).toBe(joliet);
   });
 
+  test('the two transfers get one investment each even when they sit in different Inbox tabs', async () => {
+    await plaidContributionService.record(await stageTransfer('oct-1', { date: '2026-10-27' }), { investmentId: joliet });
+    await plaidContributionService.record(await stageTransfer('oct-2', { date: '2026-10-27' }), { investmentId: amara });
+    const inNotExpenses = await stageTransfer('nov-1');
+    const inToReview = await stageTransfer('nov-2');
+    await run("UPDATE plaid_transactions SET review_bucket = 'spending', bucket_overridden = 1 WHERE id = ?", [inToReview]);
+
+    const fromNotExpenses = (await offerFor(inNotExpenses)).suggestedInvestmentId;
+    const fromToReview = (await plaidInboxService.listInbox('new', 'spending')).transactions.find(t => t.id === inToReview).contribution.suggestedInvestmentId;
+    expect([fromNotExpenses, fromToReview].sort()).toEqual([joliet, amara].sort());
+  });
+
   test('a learned description is offered even when Plaid gives it no transfer category', async () => {
     const before = await stageTransfer('before', { date: '2026-10-15', name: 'WS RRSP top-up' });
     await plaidContributionService.record(before, { investmentId: rrsp });
@@ -180,18 +193,24 @@ describe('contributions from the Import Inbox', () => {
     expect(await all('SELECT id FROM plaid_contribution_links')).toHaveLength(0);
   });
 
-  test('deleting the contribution, or its investment, returns the transfer to the Inbox; Unlink points there', async () => {
+  test('deleting the contribution, or its investment, returns the transfer to the Inbox and tells other tabs; Unlink points there', async () => {
     const id = await stageTransfer('t1');
     const { contribution } = await plaidContributionService.record(id, { investmentId: joliet });
     await rejectsWith(plaidReviewService.unlinkFromBank(id), 409, /contribution/);
+    const returned = () => activityLogService.logEvent.mock.calls.filter(([type, entity, entityId, , meta]) =>
+      type === 'plaid_transaction_updated' && entity === 'plaid_transaction' && entityId === id && meta.action === 'contribution_undone');
 
+    activityLogService.logEvent.mockClear();
     const deleted = await investmentContributionService.delete(contribution.id);
     expect(deleted.bank).toMatchObject({ transactionId: id });
     expect((await get('SELECT status FROM plaid_transactions WHERE id = ?', [id])).status).toBe('new');
     expect(await all('SELECT id FROM plaid_contribution_links')).toHaveLength(0);
+    expect(returned()).toHaveLength(1);
 
     await plaidContributionService.record(id, { investmentId: amara });
-    await run('DELETE FROM investments WHERE id = ?', [amara]);
+    activityLogService.logEvent.mockClear();
+    await investmentService.deleteInvestment(amara);
     expect((await get('SELECT status FROM plaid_transactions WHERE id = ?', [id])).status).toBe('new');
+    expect(returned()).toHaveLength(1);
   });
 });

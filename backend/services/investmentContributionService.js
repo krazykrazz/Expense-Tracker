@@ -90,7 +90,26 @@ class InvestmentContributionService {
       `Deleted the $${contribution.amount.toFixed(2)} contribution to ${investment ? investment.name : 'an investment'} on ${contribution.date}${contribution.bank ? ' (the bank transfer is back in the Import Inbox)' : ''}`,
       { investmentId: contribution.investmentId, amount: contribution.amount, date: contribution.date, plaidTransactionId: contribution.bank ? contribution.bank.transactionId : null }
     );
+    if (contribution.bank) this.logReturnedToInbox([contribution.bank.transactionId], 'its contribution was deleted');
     return contribution;
+  }
+
+  /**
+   * Transfers a delete sent back to the Import Inbox (trigger plaid_transactions_unlink_on_contribution_delete): a
+   * plaid event, so other tabs' Inbox and its header count refresh too (the contribution event only reaches
+   * investment screens).
+   * @param {number[]} transactionIds
+   */
+  logReturnedToInbox(transactionIds, why) {
+    for (const transactionId of transactionIds) {
+      activityLogService.logEvent(
+        'plaid_transaction_updated',
+        'plaid_transaction',
+        transactionId,
+        `Bank transaction is back in the Import Inbox: ${why}`,
+        { action: 'contribution_undone' }
+      );
+    }
   }
 
   /** Activity log entry (and cross-tab sync) for a new contribution; also used for one recorded from the bank. */

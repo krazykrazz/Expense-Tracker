@@ -1,5 +1,7 @@
 const investmentRepository = require('../repositories/investmentRepository');
+const investmentContributionRepository = require('../repositories/investmentContributionRepository');
 const activityLogService = require('./activityLogService');
+const investmentContributionService = require('./investmentContributionService');
 
 // Valid investment types
 const VALID_INVESTMENT_TYPES = ['TFSA', 'RRSP', 'RESP'];
@@ -181,6 +183,8 @@ class InvestmentService {
 
     // Get investment details before deletion for logging
     const investment = await investmentRepository.findById(id);
+    // Transfers its contributions were recorded from go back to the Import Inbox with it (spec 3.3)
+    const returnedTransfers = investment ? await investmentContributionRepository.findBankTransactionIds(id) : [];
     
     // Delete investment from repository
     const deleted = await investmentRepository.delete(id);
@@ -199,6 +203,7 @@ class InvestmentService {
           tabId
         }
       );
+      investmentContributionService.logReturnedToInbox(returnedTransfers, `its investment ${investment.name} was deleted`);
     }
     
     return deleted;

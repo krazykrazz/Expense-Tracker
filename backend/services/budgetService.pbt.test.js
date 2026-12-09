@@ -6,7 +6,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const budgetService = require('./budgetService');
 const { getDatabase } = require('../database/db');
 const { BUDGETABLE_CATEGORIES } = require('../utils/categories');
@@ -103,7 +103,7 @@ describe('BudgetService - Property-Based Tests', () => {
       ),
       dbPbtOptions()
     );
-  }, 120000); // 2 minute timeout for database operations
+  }, pbtTestTimeout(120000)); // 2 minute timeout for database operations
 
   /**
    * Feature: expanded-expense-categories, Property 6: Budget status indication
@@ -174,5 +174,5 @@ describe('BudgetService - Property-Based Tests', () => {
       ),
       dbPbtOptions()
     );
-  }, 120000); // 2 minute timeout for database operations
+  }, pbtTestTimeout(120000)); // 2 minute timeout for database operations
 });

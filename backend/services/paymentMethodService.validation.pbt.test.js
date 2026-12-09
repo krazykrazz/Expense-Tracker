@@ -17,7 +17,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions, safeString } = require('../test/pbtArbitraries');
+const { dbPbtOptions, safeString, pbtTestTimeout } = require('../test/pbtArbitraries');
 const paymentMethodService = require('./paymentMethodService');
 const {
   getTestDatabase,
@@ -181,7 +181,7 @@ describe('PaymentMethodService - Required Fields Validation Property Tests', () 
       ),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 describe('PaymentMethodService - Range Validation Property Tests', () => {
@@ -308,7 +308,7 @@ describe('PaymentMethodService - Range Validation Property Tests', () => {
       ),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 describe('PaymentMethodService - Display Name Uniqueness Property Tests', () => {
@@ -473,5 +473,5 @@ describe('PaymentMethodService - Display Name Uniqueness Property Tests', () => 
       ),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });

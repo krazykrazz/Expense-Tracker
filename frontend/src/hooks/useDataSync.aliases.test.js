@@ -69,6 +69,7 @@ describe('backend entity type aliases', () => {
     ['loan_balance', 'loan'],
     ['mortgage_payment', 'loan'],
     ['investment_value', 'investment'],
+    ['investment_contribution', 'investment'],
     ['credit_card_payment', 'credit_card'],
     ['credit_card_statement', 'credit_card'],
     ['billing_cycle', 'credit_card'],

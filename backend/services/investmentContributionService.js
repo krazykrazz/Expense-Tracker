@@ -83,31 +83,38 @@ class InvestmentContributionService {
     await investmentContributionRepository.delete(id);
     const contribution = shape(existing);
     const investment = await investmentRepository.findById(contribution.investmentId);
+    const investmentName = investment ? investment.name : null;
     activityLogService.logEvent(
       'investment_contribution_deleted',
       'investment_contribution',
       id,
-      `Deleted the $${contribution.amount.toFixed(2)} contribution to ${investment ? investment.name : 'an investment'} on ${contribution.date}${contribution.bank ? ' (the bank transfer is back in the Import Inbox)' : ''}`,
-      { investmentId: contribution.investmentId, amount: contribution.amount, date: contribution.date, plaidTransactionId: contribution.bank ? contribution.bank.transactionId : null }
+      `Deleted the $${contribution.amount.toFixed(2)} contribution to ${investmentName || 'an investment'} on ${contribution.date}${contribution.bank ? ' (the bank transfer is back in the Import Inbox)' : ''}`,
+      { ...this._metadata(contribution), investmentName }
     );
-    if (contribution.bank) this.logReturnedToInbox([contribution.bank.transactionId], 'its contribution was deleted');
+    if (contribution.bank) {
+      this.logReturnedToInbox(
+        [{ id: contribution.bank.transactionId, name: contribution.bank.name, amount: contribution.amount, date: contribution.bank.date }],
+        `its contribution to ${investmentName || 'an investment'} was deleted`
+      );
+    }
     return contribution;
   }
 
   /**
    * Transfers a delete sent back to the Import Inbox (trigger plaid_transactions_unlink_on_contribution_delete): a
-   * plaid event, so other tabs' Inbox and its header count refresh too (the contribution event only reaches
-   * investment screens).
-   * @param {number[]} transactionIds
+   * plaid event naming each, so other tabs' Inbox and its header count refresh too (the contribution event only
+   * reaches investment screens). Same metadata shape as the Inbox's own decisions (action, place, amount, date).
+   * @param {Array<{id: number, name: string, amount: number, date: string}>} transfers
    */
-  logReturnedToInbox(transactionIds, why) {
-    for (const transactionId of transactionIds) {
+  logReturnedToInbox(transfers, why) {
+    for (const transfer of transfers) {
+      const place = (transfer.name || 'bank transaction').trim();
       activityLogService.logEvent(
         'plaid_transaction_updated',
         'plaid_transaction',
-        transactionId,
-        `Bank transaction is back in the Import Inbox: ${why}`,
-        { action: 'contribution_undone' }
+        transfer.id,
+        `Bank transaction "${place}" ($${Math.abs(transfer.amount).toFixed(2)}, ${transfer.date}) is back in the Import Inbox: ${why}`,
+        { action: 'contribution_undone', place, amount: transfer.amount, date: transfer.date }
       );
     }
   }
@@ -119,8 +126,19 @@ class InvestmentContributionService {
       'investment_contribution',
       contribution.id,
       `Added a $${contribution.amount.toFixed(2)} contribution to ${investmentName} on ${contribution.date}${contribution.bank ? ' from the bank' : ''}`,
-      { investmentId: contribution.investmentId, amount: contribution.amount, date: contribution.date, plaidTransactionId: contribution.bank ? contribution.bank.transactionId : null }
+      { ...this._metadata(contribution), investmentName }
     );
+  }
+
+  _metadata(contribution) {
+    return {
+      investmentId: contribution.investmentId,
+      amount: contribution.amount,
+      date: contribution.date,
+      notes: contribution.notes,
+      source: contribution.bank ? 'bank' : 'manual',
+      plaidTransactionId: contribution.bank ? contribution.bank.transactionId : null
+    };
   }
 
   async findById(id) {

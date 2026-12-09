@@ -39,7 +39,7 @@ The backend broadcasts the `entity_type` of each activity-log event. `useDataSyn
 | `invoice` | `invoice` | `refreshExpenses()` (receipt badges) |
 | `loan`, `loan_payment`, `loan_balance`, `mortgage_payment` | `loan` | window `syncEvent` |
 | `income_source` | `income` | window `syncEvent` |
-| `investment`, `investment_value` | `investment` | window `syncEvent` |
+| `investment`, `investment_value`, `investment_contribution` | `investment` | window `syncEvent` |
 | `fixed_expense` | `fixed_expense` | window `syncEvent` |
 | `credit_card_payment`, `credit_card_statement`, `billing_cycle` | `credit_card` | window `syncEvent` |
 | `plaid_transaction` (sync results, inbox decisions), `plaid_account` (mapping changes), `plaid_item` (connect, disconnect, sync failure) | `plaid` | window `syncEvent` |

@@ -197,6 +197,7 @@ Click the bank icon → **Inbox**. It has three filters:
 - **Match several expenses…** (in **Match**, also on a pending charge): for one purchase you entered as several expenses (different categories, say $244.02 + $82.47 for a $326.49 charge). Tick the expenses, check they add up to the charge, and match: all of them are linked to it, their amounts and categories don't change, and their pill turns green when together they equal the bank's amount. If you entered the parts and one was already matched, open it (Edit) and use **Add another expense to this charge**; **Remove from this charge** undoes one.
 - **Record payment** (on a card payment, whichever side you see first): on the card's credit it records the payment on that card; on the debit that paid it, choose the card (usually pre-selected). The other side is linked in the same step if it's already here, or links itself when it arrives. A payment you enter by hand in the card's **Payments** tab links its bank rows the same way. If you already logged that payment by hand, **Match** it instead.
 - **Link to card payment**: shown when it isn't certain which recorded payment a row belongs to (two of the same amount, say); pick one. It creates nothing, so the money isn't counted twice.
+- **Record contribution** (on a transfer out of a bank account, usually under **Not expenses**): money put into an RESP, RRSP or TFSA. Pick the investment (pre-selected once you've recorded that transfer before; two identical transfers in a month go to two different investments, as last time). It is listed under the investment's **Contributions** and isn't spending.
 - **Ignore**: hides it (the **Done & ignored** filter has **Undo ignore**).
 
 Matched the wrong thing? **Unlink from bank** in the expense's edit form (or on a confirmed fixed expense or income) sends the bank transaction back to the Inbox and leaves the expense as it is. When a fixed expense's amount differs from the bank's, **Update to $X** is pre-ticked only when the two are close (within 5%).
@@ -325,6 +326,10 @@ Click **"Financial"** in the month selector and open the **Investments** tab.
 2. Add monthly value entries to track performance over time
 3. View line graphs showing investment value changes
 4. See chronological list of all value entries with change indicators and percentages
+
+### Contributions
+
+An investment's **View** has a **Contributions** section: money you put in (an RESP or RRSP contribution), with this year's and all-time totals. Add one with **+ Add Contribution**, or, with [Bank Import](#bank-import-optional), use **Record contribution** on the transfer in the Inbox (it then shows a bank icon). Contributions aren't spending and don't change the investment's value. Deleting one that came from the bank puts the transfer back in the Inbox.
 
 ### Bank Balance (optional)
 

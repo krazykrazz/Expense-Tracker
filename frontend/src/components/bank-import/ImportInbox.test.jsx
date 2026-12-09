@@ -11,6 +11,7 @@ vi.mock('../../services/plaidApi', () => ({
   matchInboxTransactionToIncome: vi.fn(),
   addInboxTransactionAsIncome: vi.fn(),
   cardPaymentInboxTransaction: vi.fn(),
+  contributionInboxTransaction: vi.fn(),
   getInsuranceCandidates: vi.fn(),
   applyInsuranceToInboxTransaction: vi.fn(),
   getReimbursementCandidates: vi.fn(),
@@ -935,6 +936,53 @@ describe('ImportInbox', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('already reviewed');
       expect(screen.getByText('Credit Card Payment - From: Cash')).toBeInTheDocument();
+    });
+  });
+
+  describe('contributions (spec 3.3)', () => {
+    const investments = [{ id: 30, name: 'Joliet RESP WS', type: 'RESP' }, { id: 31, name: 'Amara RESP WS', type: 'RESP' }];
+    const transfer = (overrides = {}) => txn({
+      id: 40, transactionId: 'resp-1', place: 'Transfer out', rawName: 'Transfer out', amount: 75, date: '2026-11-27',
+      postedDate: '2026-11-27', bucket: 'not_expense', kind: 'transfer', suggestedCategory: null,
+      contribution: { suggestedInvestmentId: 31 }, ...overrides
+    });
+    const respond = (transactions, extra = {}) => plaidApi.getInbox
+      .mockResolvedValueOnce({ transactions, hiddenUnmapped: 0, creditCards: [], investments, ...extra })
+      .mockResolvedValue({ transactions: [], hiddenUnmapped: 0, creditCards: [], investments });
+
+    it('records a transfer to the suggested investment, which the row names', async () => {
+      respond([transfer()]);
+      plaidApi.contributionInboxTransaction.mockResolvedValue({ contribution: { id: 1 }, transaction: { id: 40 } });
+
+      renderInbox({ initialView: 'not_expense' });
+      expect(await screen.findByText('Contribution: Amara RESP WS')).toBeInTheDocument();
+      const button = screen.getByRole('button', { name: 'Record contribution' });
+      expect(button).toHaveClass('bank-import-primary');
+      fireEvent.click(button);
+      const panel = await screen.findByTestId('contribution-panel');
+      expect(within(panel).getByLabelText('Investment')).toHaveValue('31');
+      expect(panel).toHaveTextContent('Records a $75.00 contribution to Amara RESP WS');
+      fireEvent.click(within(panel).getByRole('button', { name: 'Record contribution' }));
+
+      await waitFor(() => expect(plaidApi.contributionInboxTransaction).toHaveBeenCalledWith(40, 31));
+      await waitFor(() => expect(screen.queryByText('Transfer out')).not.toBeInTheDocument());
+    });
+
+    it('asks which investment when none is suggested, and offers nothing without a contribution offer', async () => {
+      respond([transfer({ contribution: { suggestedInvestmentId: null } }), transfer({ id: 41, transactionId: 'hydro', place: 'Hydro', rawName: 'Hydro', contribution: null })]);
+
+      renderInbox({ initialView: 'not_expense' });
+      const buttons = await screen.findAllByRole('button', { name: 'Record contribution' });
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0]).toHaveClass('bank-import-secondary');
+      fireEvent.click(buttons[0]);
+      const panel = await screen.findByTestId('contribution-panel');
+      const submit = within(panel).getByRole('button', { name: 'Record contribution' });
+      expect(submit).toBeDisabled();
+      fireEvent.change(within(panel).getByLabelText('Investment'), { target: { value: '30' } });
+      fireEvent.click(submit);
+
+      await waitFor(() => expect(plaidApi.contributionInboxTransaction).toHaveBeenCalledWith(40, 30));
     });
   });
 });

@@ -22,6 +22,7 @@ router.post('/inbox/:id/match-fixed', plaidController.matchToFixedExpense);
 router.post('/inbox/:id/match-income', plaidController.matchToIncome);
 router.post('/inbox/:id/add-income', plaidController.addAsIncome);
 router.post('/inbox/:id/card-payment', plaidController.cardPayment);
+router.post('/inbox/:id/contribution', plaidController.recordContribution);
 router.get('/inbox/:id/insurance-candidates', plaidController.getInsuranceCandidates);
 router.post('/inbox/:id/insurance', plaidController.applyInsurance);
 router.delete('/inbox/:id/insurance', plaidController.unlinkInsurance);

@@ -4,11 +4,14 @@
 
 ## Status
 
+**Complete; shipped in 1.37.0.** Archived 2026-12-05.
+
 | Slice | PR | What |
 |-------|----|------|
-| 1 | (this PR) | Wider modal, section tabs with an Overview tab, working deep links (`initialTab`), removal of the unused `CreditCardSummary` |
-| 2 | (this PR) | Quieter rows: the row opens its detail view, Edit / Delete move into a ⋯ menu |
-| 3 | (this PR) | Visual summaries: composition bars in the header, card utilization and mortgage equity bars, one "needs update" strip |
+| 1 | #578 | Wider modal, section tabs with an Overview tab, working deep links (`initialTab`), removal of the unused `CreditCardSummary` |
+| 2 | #578 | Quieter rows: the row opens its detail view, Edit / Delete move into a ⋯ menu |
+| 3 | #578 | Visual summaries: composition bars in the header, card utilization and mortgage equity bars, one "needs update" strip |
+| Follow-up | #580, #581 | Owner review on staging and the audit fixes (see Follow-up below) |
 
 **Order change (2026-11-30):** the proposal put quieter rows in slice 1. They moved to slice 2 because five test suites (`FinancialOverviewModal.buttonLabels`, `.buttonStyling`, `.buttonStylingProperties`, `.preservation`, `.faultCondition`) enforce identical View / Edit / Delete buttons across sections; changing the rows means rewriting those suites, which is best reviewed on its own. Slice 1 alone fixes the main complaint (length and width).
 
@@ -82,7 +85,7 @@ The owner (2026-11-30): "It's a long list still (categorized at least), a bit na
 - [x] Update `FinancialOverviewModal*.test.jsx` for tabs (replace the "Unified view replaces tabs" test with tab and deep-link tests)
 - [x] Browser check on a copy of staging data (1440×900 light and dark, 390×844)
 - [x] Docs: `docs/guides/USER_GUIDE.md`, `docs/features/INVESTMENT_TRACKING.md`, `docs/features/CONFIGURABLE_PAYMENT_METHODS.md`, `docs/features/REAL_TIME_SYNC.md` (`MONTHLY_DATA_REMINDERS.md` already described the deep links, which now work)
-- [ ] Full suite with `.\scripts\run-test-summary.ps1` before release
+- [x] Full suite before release (CI passed on `release/v1.37.0`)
 
 **As built (slice 1):**
 - Measured on a copy of staging at 1440×900: the Overview is 674px tall with nothing to scroll (was 2,065px for the single list); Loans and Payment Methods fit too; Investments (7) is 1,136px.

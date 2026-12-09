@@ -23,7 +23,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions, safeAmount, safePlaceName } = require('../test/pbtArbitraries');
+const { dbPbtOptions, safeAmount, safePlaceName, pbtTestTimeout } = require('../test/pbtArbitraries');
 const expenseService = require('./expenseService');
 const expensePeopleService = require('./expensePeopleService');
 const peopleService = require('./peopleService');
@@ -642,6 +642,6 @@ describe('ExpenseService - People Allocation and Tracking PBT', () => {
         ),
         dbPbtOptions()
       );
-    }, 120000);
+    }, pbtTestTimeout(120000));
   });
 });

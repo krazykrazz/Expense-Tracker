@@ -16,7 +16,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions, safePlaceName, safeAmount } = require('../test/pbtArbitraries');
+const { dbPbtOptions, safePlaceName, safeAmount, pbtTestTimeout } = require('../test/pbtArbitraries');
 const expenseService = require('./expenseService');
 const expenseValidationService = require('./expenseValidationService');
 const { getDatabase } = require('../database/db');
@@ -230,7 +230,7 @@ describe('ExpenseService - Validation Logic PBT', () => {
         ),
         dbPbtOptions({ numRuns: 50 })
       );
-    }, 60000);
+    }, pbtTestTimeout(60000));
 
     test('Property 9: API rejects posted_date before transaction date on update', async () => {
       await fc.assert(
@@ -279,7 +279,7 @@ describe('ExpenseService - Validation Logic PBT', () => {
         ),
         dbPbtOptions({ numRuns: 30 })
       );
-    }, 90000);
+    }, pbtTestTimeout(90000));
 
     test('Property 9 Complement: API accepts posted_date >= transaction date', async () => {
       await fc.assert(
@@ -311,7 +311,7 @@ describe('ExpenseService - Validation Logic PBT', () => {
         ),
         dbPbtOptions({ numRuns: 30 })
       );
-    }, 60000);
+    }, pbtTestTimeout(60000));
   });
 
   // ============================================================================
@@ -392,6 +392,6 @@ describe('ExpenseService - Validation Logic PBT', () => {
         expect(capture(() => expenseValidationService.validateReimbursement(r, o)))
           .toEqual(capture(() => expenseService.validateReimbursement(r, o)));
       }), dbPbtOptions({ numRuns: 200 }));
-    }, 120000);
+    }, pbtTestTimeout(120000));
   });
 });

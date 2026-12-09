@@ -2207,7 +2207,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Links
 
 - [Documentation](./docs/README.md)
-- [Deployment Guides](./docs/deployments/)
+- [Deployment Workflow](./docs/deployment/DEPLOYMENT_WORKFLOW.md)
 - [Feature Documentation](./docs/features/)
 - [User Guides](./docs/guides/)
 

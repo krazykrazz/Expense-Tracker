@@ -8,6 +8,8 @@
  *      within the first 30 lines
  *   2. PBT files do not exceed the configured 48% test-file threshold
  *   3. Unit test files (non-integration, non-PBT) do not import database/db directly
+ *   4. Backend PBT files give a test an explicit timeout only through pbtTestTimeout(ms): a bare number doesn't grow
+ *      with FAST_CHECK_NUM_RUNS, so the nightly deep run (200 cases) times out (and it overrides the scaled global one)
  *
  * Exits with code 1 and descriptive messages if violations are found.
  *
@@ -92,6 +94,18 @@ function hasDirectDbImport(filePath) {
 }
 
 /**
+ * Lines of a backend PBT file that end a test with a bare numeric timeout (`}, 15000);`), 1-based. Three digits or
+ * more, so a `reduce(..., 0)` closing on its own line isn't one.
+ * Use pbtTestTimeout(ms) from backend/test/pbtArbitraries instead.
+ */
+const BARE_TIMEOUT_PATTERN = /^\s*\}\s*,\s*\d{3,}\s*\)/;
+function findBareTimeouts(filePath) {
+  return fs.readFileSync(filePath, 'utf-8').split('\n')
+    .map((line, index) => (BARE_TIMEOUT_PATTERN.test(line) ? index + 1 : null))
+    .filter(line => line !== null);
+}
+
+/**
  * Determine if a test file is a unit test (not integration, not PBT).
  * These are plain *.test.* files that should not import database/db directly.
  */
@@ -143,6 +157,14 @@ function validatePbtGuardrails(rootDir) {
     }
   }
 
+  // Backend PBT runs at FAST_CHECK_NUM_RUNS=200 nightly: explicit test timeouts must scale with it
+  const bareTimeouts = [];
+  for (const pbtFile of pbtFiles) {
+    if (!pbtFile.replace(/\\/g, '/').startsWith('backend/')) continue;
+    const lines = findBareTimeouts(path.join(rootDir, pbtFile));
+    if (lines.length > 0) bareTimeouts.push(`${pbtFile}:${lines.join(',')}`);
+  }
+
   return {
     totalTests,
     pbtCount,
@@ -151,6 +173,7 @@ function validatePbtGuardrails(rootDir) {
     missingInvariant,
     pbtFiles,
     unitDbViolations,
+    bareTimeouts,
   };
 }
 
@@ -206,6 +229,21 @@ function main() {
     console.log(`✅ No unit test files import database/db directly.`);
   }
 
+  console.log();
+
+  if (result.bareTimeouts.length > 0) {
+    console.error(`❌ ${result.bareTimeouts.length} backend PBT file(s) give a test a bare numeric timeout:`);
+    for (const f of result.bareTimeouts) {
+      console.error(`  - ${f}`);
+    }
+    console.error();
+    console.error('Write `}, pbtTestTimeout(15000));` (backend/test/pbtArbitraries): a fixed timeout does not grow with');
+    console.error('FAST_CHECK_NUM_RUNS, so the nightly deep run (200 cases) times out.');
+    failed = true;
+  } else {
+    console.log(`✅ Backend PBT test timeouts scale with FAST_CHECK_NUM_RUNS.`);
+  }
+
   process.exit(failed ? 1 : 0);
 }
 
@@ -213,4 +251,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { findFiles, hasInvariantComment, hasDirectDbImport, isUnitTestFile, validatePbtGuardrails, loadThreshold, PBT_PERCENTAGE_THRESHOLD, INVARIANT_SCAN_LINES };
+module.exports = { findFiles, hasInvariantComment, hasDirectDbImport, isUnitTestFile, findBareTimeouts, validatePbtGuardrails, loadThreshold, PBT_PERCENTAGE_THRESHOLD, INVARIANT_SCAN_LINES };

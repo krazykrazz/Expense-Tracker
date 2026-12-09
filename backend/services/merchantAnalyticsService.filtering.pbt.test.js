@@ -1,5 +1,5 @@
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const merchantAnalyticsService = require('./merchantAnalyticsService');
 const { getDatabase } = require('../database/db');
 
@@ -213,7 +213,7 @@ describe('MerchantAnalyticsService - Filtering Property Tests', () => {
         ),
         dbPbtOptions({ timeout: 5000 })
       );
-    }, 10000);
+    }, pbtTestTimeout(10000));
   });
 
   describe('Property 10: Merchant expense filter returns only matching expenses', () => {
@@ -340,7 +340,7 @@ describe('MerchantAnalyticsService - Filtering Property Tests', () => {
         ),
         dbPbtOptions({ timeout: 10000 })
       );
-    }, 15000); // Test timeout
+    }, pbtTestTimeout(15000)); // Test timeout
 
     test('Edge cases for merchant expense filtering', async () => {
 
@@ -586,6 +586,6 @@ describe('MerchantAnalyticsService - Filtering Property Tests', () => {
         ),
         dbPbtOptions({ timeout: 10000 })
       );
-    }, 15000);
+    }, pbtTestTimeout(15000));
   });
 });

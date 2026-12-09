@@ -108,16 +108,13 @@ The migration handles existing data gracefully:
 - Unit tests for service layer (business logic)
 - Property-based tests for data integrity
 - Integration tests for end-to-end workflows
-- Migration test script
 
 **Test Files**:
-- `backend/repositories/fixedExpenseRepository.test.js`
-- `backend/repositories/fixedExpenseRepository.pbt.test.js`
+- `backend/repositories/fixedExpenseRepository.integration.test.js`
 - `backend/services/fixedExpenseService.test.js`
 - `backend/services/fixedExpenseService.pbt.test.js`
 - `backend/services/fixedExpenseService.integration.test.js`
-- `backend/services/expenseService.fixedaggregation.pbt.test.js`
-- `backend/scripts/testFixedExpensesMigration.js`
+- `backend/services/fixedExpensePaymentMethodLink.integration.test.js`
 
 ### Backward Compatibility
 
@@ -141,11 +138,7 @@ The migration handles existing data gracefully:
 
 ## Related Specifications
 
-- Requirements: `specs/enhanced-fixed-expenses/requirements.md`
-- Design: `specs/enhanced-fixed-expenses/design.md`
-- Tasks: `specs/enhanced-fixed-expenses/tasks.md`
-- Spec Updates: `specs/enhanced-fixed-expenses/SPEC_UPDATES_COMPLETE.md`
-- Impact Analysis: `specs/enhanced-fixed-expenses/SPEC_IMPACT_ANALYSIS.md`
+The enhanced-fixed-expenses spec was removed when it was completed; see the git history.
 
 ## Future Enhancements
 
@@ -168,8 +161,8 @@ Potential improvements for future versions:
 - Migration: `backend/database/migrations.js`
 
 **Frontend**:
-- Component: `frontend/src/components/FixedExpensesModal.jsx`
-- Styles: `frontend/src/components/FixedExpensesModal.css`
+- Component: `frontend/src/components/financial/FixedExpensesModal.jsx`
+- Styles: `frontend/src/components/financial/FixedExpensesModal.css`
 - API Service: `frontend/src/services/fixedExpenseApi.js`
 - Validation: `frontend/src/utils/validation.js`
 
@@ -195,8 +188,7 @@ This feature was deployed as part of version 4.2.0 (MINOR version bump).
 ## Support
 
 For issues or questions about this feature, refer to:
-- Spec documents in `specs/enhanced-fixed-expenses/`
 - Test files for usage examples
-- Migration script for database changes
+- `backend/database/migrations.js` for database changes
 
 

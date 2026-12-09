@@ -19,7 +19,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions, safeAmount, safePlaceName } = require('../test/pbtArbitraries');
+const { dbPbtOptions, safeAmount, safePlaceName, pbtTestTimeout } = require('../test/pbtArbitraries');
 const expenseService = require('./expenseService');
 const expenseInsuranceService = require('./expenseInsuranceService');
 const { getDatabase } = require('../database/db');
@@ -365,7 +365,7 @@ describe('ExpenseService - Insurance Claims and Reimbursement PBT', () => {
         ),
         dbPbtOptions({ numRuns: 50 })
       );
-    }, 60000);
+    }, pbtTestTimeout(60000));
 
     test('Property 7: API response includes posted_date on retrieval', async () => {
       await fc.assert(
@@ -402,6 +402,6 @@ describe('ExpenseService - Insurance Claims and Reimbursement PBT', () => {
         ),
         dbPbtOptions({ numRuns: 50 })
       );
-    }, 60000);
+    }, pbtTestTimeout(60000));
   });
 });

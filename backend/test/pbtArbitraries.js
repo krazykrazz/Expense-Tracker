@@ -260,6 +260,19 @@ const dbPbtOptions = (options = {}) => {
   });
 };
 
+/**
+ * A jest timeout for one property test: `ms`, raised to 2 s per case when FAST_CHECK_NUM_RUNS asks for many (the
+ * nightly deep run uses 200). A property runs every case inside one jest test, so a fixed per-test timeout written for
+ * PR CI (15 cases) times out at 200; an explicit timeout also overrides the scaled global one in jest.setup.js. Use it
+ * for every explicit timeout in a property test: `test('...', async () => { ... }, pbtTestTimeout(15000))`.
+ * @param {number} ms the timeout for the default case count
+ * @returns {number}
+ */
+const pbtTestTimeout = (ms) => {
+  const runs = parseInt(process.env.FAST_CHECK_NUM_RUNS, 10) || 0;
+  return Math.max(ms, runs * 2000);
+};
+
 // --- Anomaly Detection PBT Generators ---
 
 const {
@@ -556,6 +569,7 @@ module.exports = {
   pbtOptions,
   asyncPbtOptions,
   dbPbtOptions,
+  pbtTestTimeout,
   
   // Billing cycle helpers
   /**

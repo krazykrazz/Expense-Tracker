@@ -54,14 +54,23 @@ class InvestmentContributionRepository {
     );
   }
 
-  /** @returns {Promise<number[]>} bank rows the investment's contributions were recorded from */
-  async findBankTransactionIds(investmentId) {
-    const rows = await dbHelper.queryAll(
-      `SELECT l.plaid_transaction_id AS id FROM plaid_contribution_links l
-       JOIN investment_contributions c ON c.id = l.investment_contribution_id WHERE c.investment_id = ?`,
-      [investmentId]
-    );
-    return rows.map(row => row.id);
+  /**
+   * What deleting the investment takes with it, for its activity log entry: how many contributions, and the bank
+   * transfers they were recorded from (which return to the Import Inbox).
+   * @returns {Promise<{count: number, transfers: Array<{id: number, name: string, amount: number, date: string}>}>}
+   */
+  async findForInvestmentDelete(investmentId) {
+    const [counted, transfers] = await Promise.all([
+      dbHelper.queryOne('SELECT COUNT(*) AS count FROM investment_contributions WHERE investment_id = ?', [investmentId]),
+      dbHelper.queryAll(
+        `SELECT pt.id, pt.name, pt.amount, pt.date FROM plaid_contribution_links l
+         JOIN investment_contributions c ON c.id = l.investment_contribution_id
+         JOIN plaid_transactions pt ON pt.id = l.plaid_transaction_id
+         WHERE c.investment_id = ?`,
+        [investmentId]
+      )
+    ]);
+    return { count: counted ? counted.count : 0, transfers };
   }
 
   /** @returns {Promise<Array<{investmentId: number, date: string}>>} contributions dated from `fromDate` to `toDate` */

@@ -76,7 +76,11 @@ describe('contributions entered by hand', () => {
     await investmentContributionService.create({ investment_id: joliet, date: `${year - 1}-12-27`, amount: 75 });
     const added = await investmentContributionService.create({ investment_id: joliet, date: `${year}-01-27`, amount: '75.10', notes: ' January ' });
     expect(added).toMatchObject({ investmentId: joliet, amount: 75.1, notes: 'January', bank: null });
-    expect(activityLogService.logEvent).toHaveBeenCalledWith('investment_contribution_added', 'investment_contribution', added.id, expect.any(String), expect.objectContaining({ investmentId: joliet, amount: 75.1 }));
+    expect(activityLogService.logEvent).toHaveBeenCalledWith(
+      'investment_contribution_added', 'investment_contribution', added.id,
+      `Added a $75.10 contribution to Joliet RESP WS on ${year}-01-27`,
+      { investmentId: joliet, investmentName: 'Joliet RESP WS', amount: 75.1, date: `${year}-01-27`, notes: 'January', source: 'manual', plaidTransactionId: null }
+    );
 
     const listed = await investmentContributionService.list(joliet);
     expect(listed.contributions.map(c => c.date)).toEqual([`${year}-01-27`, `${year - 1}-12-27`]);
@@ -84,7 +88,13 @@ describe('contributions entered by hand', () => {
 
     await investmentContributionService.delete(added.id);
     expect((await investmentContributionService.list(joliet)).contributions).toHaveLength(1);
-    expect(activityLogService.logEvent).toHaveBeenCalledWith('investment_contribution_deleted', 'investment_contribution', added.id, expect.any(String), expect.any(Object));
+    expect(activityLogService.logEvent).toHaveBeenCalledWith(
+      'investment_contribution_deleted', 'investment_contribution', added.id,
+      `Deleted the $75.10 contribution to Joliet RESP WS on ${year}-01-27`,
+      expect.objectContaining({ investmentName: 'Joliet RESP WS', amount: 75.1, source: 'manual' })
+    );
+    // A contribution entered by hand returns nothing to the Inbox
+    expect(activityLogService.logEvent).not.toHaveBeenCalledWith('plaid_transaction_updated', expect.anything(), expect.anything(), expect.anything(), expect.anything());
   });
 
   test.each([
@@ -206,11 +216,19 @@ describe('contributions from the Import Inbox', () => {
     expect((await get('SELECT status FROM plaid_transactions WHERE id = ?', [id])).status).toBe('new');
     expect(await all('SELECT id FROM plaid_contribution_links')).toHaveLength(0);
     expect(returned()).toHaveLength(1);
+    expect(returned()[0][3]).toBe('Bank transaction "Transfer out" ($75.00, 2026-11-27) is back in the Import Inbox: its contribution to Joliet RESP WS was deleted');
+    expect(returned()[0][4]).toEqual({ action: 'contribution_undone', place: 'Transfer out', amount: 75, date: '2026-11-27' });
 
     await plaidContributionService.record(id, { investmentId: amara });
+    await investmentContributionService.create({ investment_id: amara, date: '2026-11-01', amount: 20 });
     activityLogService.logEvent.mockClear();
     await investmentService.deleteInvestment(amara);
     expect((await get('SELECT status FROM plaid_transactions WHERE id = ?', [id])).status).toBe('new');
     expect(returned()).toHaveLength(1);
+    expect(activityLogService.logEvent).toHaveBeenCalledWith(
+      'investment_deleted', 'investment', amara,
+      'Deleted investment: Amara RESP WS and its 2 contributions (1 bank transfer back in the Import Inbox)',
+      expect.objectContaining({ contributionsDeleted: 2, transfersReturned: 1 })
+    );
   });
 });

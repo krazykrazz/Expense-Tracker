@@ -16,7 +16,7 @@
  */
 
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const paymentMethodService = require('./paymentMethodService');
 const {
   getTestDatabase,
@@ -165,7 +165,7 @@ describe('PaymentMethodService - Billing Cycle Transaction Count Property-Based 
       ),
       dbPbtOptions({ numRuns: 30 })
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 describe('PaymentMethodService - Billing Cycle Total Accuracy Property-Based Tests', () => {
@@ -331,7 +331,7 @@ describe('PaymentMethodService - Billing Cycle Total Accuracy Property-Based Tes
       ),
       dbPbtOptions({ numRuns: 20 })
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 describe('PaymentMethodService - Payment Reduction Property-Based Tests', () => {
@@ -449,7 +449,7 @@ describe('PaymentMethodService - Payment Reduction Property-Based Tests', () => 
       ),
       dbPbtOptions({ numRuns: 30 })
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 describe('PaymentMethodService - Projected Equals Current Property-Based Tests', () => {
@@ -582,7 +582,7 @@ describe('PaymentMethodService - Projected Equals Current Property-Based Tests',
       ),
       dbPbtOptions({ numRuns: 50 })
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });
 
 
@@ -693,5 +693,5 @@ describe('PaymentMethodService - Credit Utilization Property Tests', () => {
       ),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 });

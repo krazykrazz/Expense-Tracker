@@ -9,7 +9,7 @@
 
 const { describe, test, expect, beforeAll, beforeEach, afterEach, afterAll } = require('@jest/globals');
 const fc = require('fast-check');
-const { dbPbtOptions } = require('../test/pbtArbitraries');
+const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const expenseRepository = require('./expenseRepository');
 const { getDatabase } = require('../database/db');
 const { CATEGORIES } = require('../utils/categories');
@@ -123,7 +123,7 @@ describe('ExpenseRepository - Property-Based Tests for Category Frequency', () =
       ),
       dbPbtOptions()
     );
-  }, 120000);
+  }, pbtTestTimeout(120000));
 
   // **Feature: smart-expense-entry, Property 1 (case-insensitivity): Case-insensitive place matching**
   // **Validates: Requirements 1.4, 4.1**
@@ -163,7 +163,7 @@ describe('ExpenseRepository - Property-Based Tests for Category Frequency', () =
       ),
       dbPbtOptions()
     );
-  }, 60000);
+  }, pbtTestTimeout(60000));
 
   test('Empty or null place returns empty array', async () => {
     const emptyResult = await expenseRepository.getCategoryFrequencyByPlace('');
@@ -206,7 +206,7 @@ describe('ExpenseRepository - Property-Based Tests for Category Frequency', () =
       ),
       dbPbtOptions()
     );
-  }, 60000);
+  }, pbtTestTimeout(60000));
 });
 
 // ============================================================================

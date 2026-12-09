@@ -491,6 +491,6 @@ ORDER BY count DESC;
 
 **Documentation Version:** 1.0  
 **Feature Status:** Production Ready  
-**Spec Location:** `specs/archive/place-name-standardization/`
+**Spec:** the spec was removed when it was completed; see the git history
 
 

@@ -46,12 +46,12 @@ anchors, current behavior, target behavior, and acceptance criteria.
 | Element | File anchor | Notes |
 |---------|-------------|-------|
 | Core fields (Date, Place, Type, Amount, Payment Method, Notes) | always visible | Payment Method is a `<select>` with `<optgroup>` by type |
-| People Assignment section | [ExpenseForm.jsx#L1046](frontend/src/components/expenses/ExpenseForm.jsx#L1046) | Medical-only; native `multiple` `<select size>` at [L1059](frontend/src/components/expenses/ExpenseForm.jsx#L1059) |
-| Insurance Tracking section | [ExpenseForm.jsx#L1117](frontend/src/components/expenses/ExpenseForm.jsx#L1117) | Medical-only; eligibility checkbox + 4 dependent fields |
+| People Assignment section | [ExpenseForm.jsx#L1046](../../frontend/src/components/expenses/ExpenseForm.jsx#L1046) | Medical-only; native `multiple` `<select size>` at [L1059](../../frontend/src/components/expenses/ExpenseForm.jsx#L1059) |
+| Insurance Tracking section | [ExpenseForm.jsx#L1117](../../frontend/src/components/expenses/ExpenseForm.jsx#L1117) | Medical-only; eligibility checkbox + 4 dependent fields |
 | Invoice Attachments section | ~L1385 | Tax-deductible-only |
 | Advanced Options section | ~L1465 | Holds Posted Date (CC-only) + Future Months |
-| Posted Date field | [ExpenseForm.jsx#L1465](frontend/src/components/expenses/ExpenseForm.jsx#L1465) | Empty default; clear-button; hint "Leave empty to use transaction date" |
-| Future Months control | [ExpenseForm.jsx#L1494](frontend/src/components/expenses/ExpenseForm.jsx#L1494) | Checkbox that reveals a count `<select>` |
+| Posted Date field | [ExpenseForm.jsx#L1465](../../frontend/src/components/expenses/ExpenseForm.jsx#L1465) | Empty default; clear-button; hint "Leave empty to use transaction date" |
+| Future Months control | [ExpenseForm.jsx#L1494](../../frontend/src/components/expenses/ExpenseForm.jsx#L1494) | Checkbox that reveals a count `<select>` |
 
 ### Credit-card modal nesting (deepest path)
 
@@ -98,9 +98,9 @@ where I select the card, so I don't have to expand Advanced Options to set it.
 
 #### Design / Implementation Notes
 
-- Extract the existing Posted Date JSX block ([~L1465–1490](frontend/src/components/expenses/ExpenseForm.jsx#L1465))
+- Extract the existing Posted Date JSX block ([~L1465–1490](../../frontend/src/components/expenses/ExpenseForm.jsx#L1465))
   into a small render and place it conditionally after the Payment Method `<select>`
-  (after [L1062](frontend/src/components/expenses/ExpenseForm.jsx#L1062)).
+  (after [L1062](../../frontend/src/components/expenses/ExpenseForm.jsx#L1062)).
 - Reuse the existing `postedDate`, `setPostedDate`, `postedDateError`, `setPostedDateError`
   state — no new state.
 - The CC-detection predicate already exists in the payment-method handling; reuse the
@@ -127,7 +127,7 @@ multi-select and risk wiping my selection.
 
 1. THE People Assignment section SHALL present each available person as an
    individually toggleable control (checkbox or chip), replacing the native
-   `multiple` `<select>` at [ExpenseForm.jsx#L1059](frontend/src/components/expenses/ExpenseForm.jsx#L1059).
+   `multiple` `<select>` at [ExpenseForm.jsx#L1059](../../frontend/src/components/expenses/ExpenseForm.jsx#L1059).
 2. Selecting/deselecting a person SHALL NOT clear other selections.
 3. WHEN two or more people are selected, THE section SHALL allow per-person amount entry
    inline (no modal) for the common case.
@@ -146,7 +146,7 @@ multi-select and risk wiping my selection.
 - This can **eliminate `PersonAllocationModal`** for the common 2–3 person case, removing
   one modal layer. Keep the modal only if a complex/edge allocation UI is still desired;
   otherwise port its validation logic (`PersonAllocationModal.jsx` ~L70–95) into the
-  inline rows and delete the modal + its trigger button ([~L1230](frontend/src/components/expenses/ExpenseForm.jsx#L1230)).
+  inline rows and delete the modal + its trigger button ([~L1230](../../frontend/src/components/expenses/ExpenseForm.jsx#L1230)).
 - State already exists: `selectedPeople`, `setSelectedPeople`. The chip toggles mutate
   this array; amount edits update `p.amount` (and `p.originalAmount` when insurance
   eligible).
@@ -245,7 +245,7 @@ repeat count, instead of a checkbox that then reveals a dropdown.
 
 1. THE Future Months control SHALL be a single control (stepper or `<select>` defaulting
    to "Off") that sets `futureMonths` directly, replacing the checkbox-then-dropdown
-   pattern at [ExpenseForm.jsx#L1494](frontend/src/components/expenses/ExpenseForm.jsx#L1494).
+   pattern at [ExpenseForm.jsx#L1494](../../frontend/src/components/expenses/ExpenseForm.jsx#L1494).
 2. Selecting "Off" (or 0) SHALL set `futureMonths = 0`; selecting N SHALL set
    `futureMonths = N`.
 3. THE submit behavior (creating N additional future expenses) SHALL be unchanged.

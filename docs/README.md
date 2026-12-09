@@ -23,6 +23,9 @@ Welcome to the Expense Tracker documentation. This index helps you find the righ
 - [Database Schema](DATABASE_SCHEMA.md) - Tables, constraints, indexes, relationships
 - [Database Migrations](DATABASE_MIGRATIONS.md) - How schema changes are applied
 - [Validation Utilities](development/VALIDATION_UTILITIES_GUIDE.md) - Backend validators and middleware
+- [File Storage Infrastructure](development/FILE_STORAGE_INFRASTRUCTURE.md) - Invoice file layout, permissions and cleanup utilities
+- [Upload Security](development/UPLOAD_SECURITY_IMPLEMENTATION.md) - Upload validation and hardening for invoice PDFs
+- [Backend Scripts](../backend/scripts/README.md) - Maintenance and development scripts (seed, clean, invoice storage, Discord message preview)
 - [Tech Debt](TECH-DEBT.md) - Engineering backlog
 
 ### Testing and CI

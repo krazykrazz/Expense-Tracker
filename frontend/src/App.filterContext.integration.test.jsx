@@ -214,14 +214,14 @@ describe('App.jsx FilterContext Integration', () => {
       expect(screen.getByRole('heading', { name: /expense tracker/i })).toBeInTheDocument();
     });
 
-    // Simulate insurance notification click-through event
-    const event = new CustomEvent('filterByInsuranceStatus', {
-      detail: { insuranceFilter: 'Not Claimed' }
-    });
-    window.dispatchEvent(event);
-
-    // Should trigger global view (insurance filter is a global filter)
+    // Simulate insurance notification click-through event. The header can render before AppContent's effects have
+    // attached their window listeners (AppContent mounts once the auth check resolves, outside act), so an event sent
+    // once can be lost on a slow runner: send it again on every retry (setting the same filter twice is harmless)
     await waitFor(() => {
+      window.dispatchEvent(new CustomEvent('filterByInsuranceStatus', {
+        detail: { insuranceFilter: 'Not Claimed' }
+      }));
+      // Should trigger global view (insurance filter is a global filter)
       expect(screen.getByText(/global view/i)).toBeInTheDocument();
       expect(screen.getByText('Insurance Status')).toBeInTheDocument();
     });

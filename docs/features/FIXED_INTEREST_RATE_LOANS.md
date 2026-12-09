@@ -2,7 +2,7 @@
 
 **Version**: 5.1.0  
 **Completed**: February 2026  
-**Spec**: `specs/archive/fixed-interest-rate-loans/`
+**Spec**: the spec was removed when it was completed; see the git history
 
 ## Overview
 
@@ -75,7 +75,7 @@ For variable-rate loans:
 
 | Component | Changes |
 |-----------|---------|
-| `LoansModal.jsx` | Fixed rate input field |
+| `financial/FinancialOverviewModal.jsx` (Loans tab; was `LoansModal.jsx`) | Fixed rate input field |
 | `LoanDetailView.jsx` | Conditional rate input, fixed rate indicator |
 
 ## Testing

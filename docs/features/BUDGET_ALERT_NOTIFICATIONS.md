@@ -39,16 +39,16 @@ Budget Alert Notifications is a proactive notification system that displays prom
 
 ### Frontend Components
 
-#### BudgetAlertBanner
-Individual alert banner component for displaying a single alert.
-- **Location**: `frontend/src/components/BudgetAlertBanner.jsx`
-- **Styling**: `frontend/src/components/BudgetAlertBanner.css`
+#### BudgetReminderBanner
+Banner showing the budget alerts in the Notifications section (it replaced the separate `BudgetAlertBanner` when notifications were unified).
+- **Location**: `frontend/src/components/financial/BudgetReminderBanner.jsx`
+- **Styling**: `frontend/src/components/financial/BudgetReminderBanner.css`
 - **Props**: alert data, dismiss callback, action callbacks
 - **Features**: Severity-based styling, currency formatting, accessibility support
 
 #### BudgetAlertManager  
 Container component that manages all budget alerts and their state.
-- **Location**: `frontend/src/components/BudgetAlertManager.jsx`
+- **Location**: `frontend/src/components/financial/BudgetAlertManager.jsx`
 - **State Management**: alerts, dismissedAlerts, loading, error states
 - **Integration**: Uses existing budgetService.getBudgets() API
 - **Performance**: React.memo optimization, debounced updates (300ms)
@@ -82,7 +82,6 @@ Core logic for analyzing budget data and generating alerts.
 - No additional API calls required
 
 #### Rendering Optimization
-- React.memo for BudgetAlertBanner prevents unnecessary re-renders
 - Alert display limit (maximum 5 alerts) for performance
 - Lazy loading of alert icons and styles
 - Efficient state management with minimal re-renders
@@ -158,7 +157,7 @@ Complete end-to-end workflows:
 
 ### Unit Testing
 Component and utility testing:
-- BudgetAlertBanner rendering with different severities
+- BudgetReminderBanner rendering with different severities
 - BudgetAlertManager state management
 - Alert calculation utilities
 - Error boundary behavior

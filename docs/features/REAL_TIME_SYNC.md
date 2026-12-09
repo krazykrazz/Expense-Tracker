@@ -165,9 +165,9 @@ Every (re)connect asks for a fresh ticket. If the ticket request fails (for exam
 | `frontend/src/hooks/useSyncEvent.js` | Subscribe a component to window `syncEvent`s for given entity types |
 | `backend/utils/requestContext.js` | Request-scoped `X-Tab-ID` for activity-log broadcasts |
 | `frontend/src/utils/tabId.js` | Stable per-tab ID, `fetchWithTabId` wrapper |
-| `frontend/src/components/SyncToast.jsx` | Toast notification component |
-| `frontend/src/components/SyncToast.css` | Toast styles with reduced-motion support |
+| `frontend/src/components/shared/SyncToast.jsx` | Toast notification component |
+| `frontend/src/components/shared/SyncToast.css` | Toast styles with reduced-motion support |
 | `frontend/src/hooks/useContainerUpdateCheck.js` | Hook that uses `onReconnect` to detect container restarts |
-| `frontend/src/components/UpdateBanner.jsx` | Banner shown when container update is detected |
+| `frontend/src/components/system/UpdateBanner.jsx` | Banner shown when container update is detected |
 
 

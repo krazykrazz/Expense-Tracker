@@ -8,6 +8,7 @@ import { createLogger } from '../../utils/logger';
 import BankLinkedBadge from '../bank-import/BankLinkedBadge';
 import BankBalance from '../bank-import/BankBalance';
 import Icon from '../shared/Icon';
+import InvestmentContributions from './InvestmentContributions';
 
 const BANK_VALUE_TITLE = 'From the bank: kept up to date after each sync until the month ends.\nEditing it keeps your value instead; deleting it lets the bank fill it again.';
 
@@ -895,6 +896,8 @@ const InvestmentDetailView = ({ investment, isOpen, onClose, onUpdate, bankAccou
               </div>
             )}
           </div>
+
+          <InvestmentContributions investmentId={investmentData?.id ?? investment.id} />
         </div>
       </div>
     </div>

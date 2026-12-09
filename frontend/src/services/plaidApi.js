@@ -243,6 +243,13 @@ export const cardPaymentInboxTransaction = (id, body = {}) =>
   call('recording card payment', () => apiPost(API_ENDPOINTS.PLAID_INBOX_ACTION(id, 'card-payment'), body, 'record card payment'));
 
 /**
+ * Record a transfer out of a bank account as a contribution to an investment (spec 3.3).
+ * @returns {Promise<{contribution: object, transaction: object}>}
+ */
+export const contributionInboxTransaction = (id, investmentId) =>
+  call('recording contribution', () => apiPost(API_ENDPOINTS.PLAID_INBOX_ACTION(id, 'contribution'), { investmentId }, 'record contribution'));
+
+/**
  * Insurance claims a deposit could reimburse, ranked, with the suggested split (null when none fits exactly).
  * @param {{includePaid?: boolean, signal?: AbortSignal}} [options] includePaid: also Paid claims (a second plan)
  * @returns {Promise<{deposit: object, candidates: Array, suggestion: (Array<{expenseId: number, amount: number}>|null),

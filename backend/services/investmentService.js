@@ -1,5 +1,7 @@
 const investmentRepository = require('../repositories/investmentRepository');
+const investmentContributionRepository = require('../repositories/investmentContributionRepository');
 const activityLogService = require('./activityLogService');
+const investmentContributionService = require('./investmentContributionService');
 
 // Valid investment types
 const VALID_INVESTMENT_TYPES = ['TFSA', 'RRSP', 'RESP'];
@@ -181,24 +183,34 @@ class InvestmentService {
 
     // Get investment details before deletion for logging
     const investment = await investmentRepository.findById(id);
+    // Its contributions are deleted with it (cascade) and the transfers they came from return to the Import Inbox (spec 3.3)
+    const contributions = investment
+      ? await investmentContributionRepository.findForInvestmentDelete(id)
+      : { count: 0, transfers: [] };
     
     // Delete investment from repository
     const deleted = await investmentRepository.delete(id);
     
     if (deleted && investment) {
+      const alsoDeleted = contributions.count > 0
+        ? ` and its ${contributions.count} contribution${contributions.count === 1 ? '' : 's'}${contributions.transfers.length > 0 ? ` (${contributions.transfers.length} bank transfer${contributions.transfers.length === 1 ? '' : 's'} back in the Import Inbox)` : ''}`
+        : '';
       // Log activity event
       await activityLogService.logEvent(
         'investment_deleted',
         'investment',
         id,
-        `Deleted investment: ${investment.name}`,
+        `Deleted investment: ${investment.name}${alsoDeleted}`,
         {
           name: investment.name,
           account_type: investment.type,
           initial_value: investment.initial_value,
+          contributionsDeleted: contributions.count,
+          transfersReturned: contributions.transfers.length,
           tabId
         }
       );
+      investmentContributionService.logReturnedToInbox(contributions.transfers, `its investment ${investment.name} was deleted`);
     }
     
     return deleted;

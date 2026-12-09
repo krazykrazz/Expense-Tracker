@@ -234,6 +234,23 @@
   margin-bottom: var(--spacing-5);
 }
 
+/* Contributions (spec 3.3): sits under Value History */
+.investment-value-history-section + .investment-value-history-section {
+  margin-top: var(--spacing-5);
+}
+
+.investment-contribution-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-5);
+  margin-bottom: var(--spacing-4);
+  color: var(--text-secondary);
+}
+
+.investment-contribution-totals strong {
+  color: var(--text-primary);
+}
+
 .investment-value-history-header h3 {
   margin: 0;
   font-size: var(--heading-2);

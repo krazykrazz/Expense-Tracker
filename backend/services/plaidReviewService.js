@@ -410,6 +410,7 @@ class PlaidReviewService {
       if (kinds.split) throw fail('This bank charge is split across several expenses: use Remove from this charge on each expense', 409);
       if (kinds.cardPayment) throw fail('This is a card payment: delete the payment in the card\'s Payments tab to return it to the Inbox', 409);
       if (kinds.insurance || kinds.reimbursement) throw fail('Undo it from the expense\'s reimbursements in its edit form', 409);
+      if (kinds.contribution) throw fail('This is a contribution: delete it in the investment\'s Contributions to return it to the Inbox', 409);
       if (!(await plaidLinkRepository.unlinkReviewed(id))) {
         throw fail('This bank transaction changed meanwhile. Refresh and try again.', 409);
       }

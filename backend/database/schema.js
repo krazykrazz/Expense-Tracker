@@ -160,6 +160,18 @@ const TABLE_STATEMENTS = [
     UNIQUE(investment_id, year, month)
   )`,
 
+  // investment_contributions — money put into an investment (spec 3.3: an RESP or RRSP contribution), entered by hand
+  // or recorded from a bank transfer (plaid_contribution_links). Never spending.
+  `CREATE TABLE IF NOT EXISTS investment_contributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    investment_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    amount REAL NOT NULL CHECK(amount > 0),
+    notes TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (investment_id) REFERENCES investments(id) ON DELETE CASCADE
+  )`,
+
   // budget_allocations — planned monthly savings/investment amounts (not expenses)
   `CREATE TABLE IF NOT EXISTS budget_allocations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -519,6 +531,16 @@ const TABLE_STATEMENTS = [
     FOREIGN KEY (expense_id) REFERENCES expenses(id) ON DELETE CASCADE
   )`,
 
+  // plaid_contribution_links — the bank transfer a contribution was recorded from (spec 3.3), one each way
+  `CREATE TABLE IF NOT EXISTS plaid_contribution_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plaid_transaction_id INTEGER NOT NULL UNIQUE,
+    investment_contribution_id INTEGER NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (plaid_transaction_id) REFERENCES plaid_transactions(id) ON DELETE CASCADE,
+    FOREIGN KEY (investment_contribution_id) REFERENCES investment_contributions(id) ON DELETE CASCADE
+  )`,
+
   // users — authentication user accounts
   `CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -644,6 +666,15 @@ const TRIGGER_STATEMENTS = [
      WHERE id IN (SELECT plaid_transaction_id FROM plaid_card_payment_links WHERE credit_card_payment_id = OLD.id);
    END`,
 
+  // And for contributions (spec 3.3): the transfer returns to the Import Inbox. Also fires when deleting an
+  // investment cascades its contributions.
+  `CREATE TRIGGER IF NOT EXISTS plaid_transactions_unlink_on_contribution_delete
+   BEFORE DELETE ON investment_contributions
+   BEGIN
+     UPDATE plaid_transactions SET status = 'new'
+     WHERE id IN (SELECT plaid_transaction_id FROM plaid_contribution_links WHERE investment_contribution_id = OLD.id);
+   END`,
+
   // And for insurance claims: an insurer deposit returns to the Import Inbox once it reimburses no other claim
   // (the claim's link rows are removed by ON DELETE CASCADE)
   `CREATE TRIGGER IF NOT EXISTS plaid_transactions_unlink_on_insurance_claim_delete
@@ -748,6 +779,9 @@ const INDEX_STATEMENTS = [
   // investment_values indexes
   'CREATE INDEX IF NOT EXISTS idx_investment_values_investment_id ON investment_values(investment_id)',
   'CREATE INDEX IF NOT EXISTS idx_investment_values_year_month ON investment_values(year, month)',
+
+  // investment_contributions indexes
+  'CREATE INDEX IF NOT EXISTS idx_investment_contributions_investment_date ON investment_contributions(investment_id, date)',
 
   // expense_people indexes
   'CREATE INDEX IF NOT EXISTS idx_expense_people_expense ON expense_people(expense_id)',

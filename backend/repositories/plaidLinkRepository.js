@@ -8,7 +8,8 @@ const { descriptionKey } = require('../utils/plaidMatching');
 const LINKS = {
   fixedExpense: { table: 'plaid_fixed_expense_links', columns: ['fixed_expense_id', 'landed_date', 'planned_amount'] },
   incomeSource: { table: 'plaid_income_links', columns: ['income_source_id', 'landed_date', 'planned_amount'] },
-  cardPayment: { table: 'plaid_card_payment_links', columns: ['credit_card_payment_id', 'side'] }
+  cardPayment: { table: 'plaid_card_payment_links', columns: ['credit_card_payment_id', 'side'] },
+  contribution: { table: 'plaid_contribution_links', columns: ['investment_contribution_id'] }
 };
 
 /**
@@ -114,7 +115,8 @@ class PlaidLinkRepository {
          EXISTS (SELECT 1 FROM plaid_card_payment_links WHERE plaid_transaction_id = ?1) AS cardPayment,
          EXISTS (SELECT 1 FROM plaid_insurance_links WHERE plaid_transaction_id = ?1) AS insurance,
          EXISTS (SELECT 1 FROM plaid_reimbursement_links WHERE plaid_transaction_id = ?1) AS reimbursement,
-         EXISTS (SELECT 1 FROM plaid_split_links WHERE plaid_transaction_id = ?1) AS split`,
+         EXISTS (SELECT 1 FROM plaid_split_links WHERE plaid_transaction_id = ?1) AS split,
+         EXISTS (SELECT 1 FROM plaid_contribution_links WHERE plaid_transaction_id = ?1) AS contribution`,
       [transactionId]
     );
     return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Boolean(value)]));

@@ -54,6 +54,16 @@ class InvestmentContributionRepository {
     );
   }
 
+  /** @returns {Promise<number[]>} bank rows the investment's contributions were recorded from */
+  async findBankTransactionIds(investmentId) {
+    const rows = await dbHelper.queryAll(
+      `SELECT l.plaid_transaction_id AS id FROM plaid_contribution_links l
+       JOIN investment_contributions c ON c.id = l.investment_contribution_id WHERE c.investment_id = ?`,
+      [investmentId]
+    );
+    return rows.map(row => row.id);
+  }
+
   /** @returns {Promise<Array<{investmentId: number, date: string}>>} contributions dated from `fromDate` to `toDate` */
   async findInRange(fromDate, toDate) {
     return dbHelper.queryAll(

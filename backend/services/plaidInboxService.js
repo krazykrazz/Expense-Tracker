@@ -63,7 +63,9 @@ class PlaidInboxService {
       isNew ? plaidInsuranceService.describeDeposits(rows) : new Map(),
       isNew ? plaidReimbursementService.describeRows(rows) : new Map(),
       isNew ? plaidSplitService.describeRows(rows) : new Map(),
-      isNew ? plaidContributionService.describeRows(rows) : { byRow: new Map(), investments: [] }
+      // Both tabs, like card payments: two identical transfers in one month can sit in different tabs, and each must
+      // get its own investment
+      isNew ? plaidContributionService.describeRows(allRows) : { byRow: new Map(), investments: [] }
     ]);
 
     const transactions = rows.map(row => {

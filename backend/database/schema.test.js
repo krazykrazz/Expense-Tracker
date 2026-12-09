@@ -50,23 +50,24 @@ describe('Consolidated Schema – Unit Tests', () => {
   const EXPECTED_TABLES = [
     'schema_migrations', 'expenses', 'monthly_gross', 'income_sources',
     'fixed_expenses', 'loans', 'loan_balances',
-    'loan_payments', 'budgets', 'budget_allocations', 'investments', 'investment_values',
+    'loan_payments', 'budgets', 'budget_allocations', 'investments', 'investment_values', 'investment_contributions',
     'people', 'expense_people', 'expense_invoices', 'place_names',
     'reminders', 'dismissed_anomalies', 'anomaly_suppression_rules',
     'payment_methods', 'credit_card_payments', 'credit_card_statements',
     'credit_card_billing_cycles', 'activity_logs', 'settings', 'users',
     'plaid_items', 'plaid_accounts', 'plaid_transactions', 'plaid_fixed_expense_links', 'plaid_income_links',
-    'plaid_card_payment_links', 'plaid_insurance_links', 'plaid_reimbursement_links', 'plaid_split_links'
+    'plaid_card_payment_links', 'plaid_insurance_links', 'plaid_reimbursement_links', 'plaid_split_links',
+    'plaid_contribution_links'
   ];
 
-  test('creates exactly 35 tables', async () => {
+  test('creates exactly 37 tables', async () => {
     const rows = await dbAll(
       db,
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
     );
     const tableNames = rows.map(r => r.name).sort();
     expect(tableNames).toEqual([...EXPECTED_TABLES].sort());
-    expect(tableNames).toHaveLength(35);
+    expect(tableNames).toHaveLength(37);
   });
 
   test('plaid_transactions allows one bank transaction per expense', async () => {

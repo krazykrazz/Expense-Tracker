@@ -78,6 +78,13 @@ Open the Financial Overview modal with the "Financial" button in the month selec
 - Validation (month 1-12, value >= 0)
 - Upsert behavior (updates existing entry if month exists)
 
+**Contributions** (`InvestmentContributions.jsx`, spec 3.3): money put into the investment (an RESP or RRSP contribution), separate from its value:
+- This year's and all-time totals
+- List (newest first): date, amount (a bank icon when recorded from a transfer in the Import Inbox), notes, delete
+- **+ Add Contribution** (date, amount, notes) for one made without Bank Import
+- Deleting one recorded from the bank returns its transfer to the Import Inbox (the confirmation says so)
+- Never spending, and it doesn't change the investment's value
+
 ## Technical Implementation
 
 ### Database Schema
@@ -131,6 +138,12 @@ CREATE TABLE IF NOT EXISTS investment_values (
 - `POST /api/investment-values` - Create or update value (upsert)
 - `PUT /api/investment-values/:id` - Update value entry
 - `DELETE /api/investment-values/:id` - Delete value entry
+
+**Contributions** (spec 3.3):
+- `GET /api/investment-contributions/:investmentId` - Contributions and totals (this year, all time)
+- `POST /api/investment-contributions` - Add one by hand
+- `DELETE /api/investment-contributions/:id` - Delete one (a bank transfer it came from returns to the Import Inbox)
+- `POST /api/plaid/inbox/:id/contribution` - Record a bank transfer as a contribution
 
 **Summary Integration**:
 - `GET /api/expenses/summary?year=X&month=Y` - Includes `investments` and `totalInvestmentValue`

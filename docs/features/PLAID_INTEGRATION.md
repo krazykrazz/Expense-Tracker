@@ -179,6 +179,7 @@ Above the list, a strip names any bank whose new transactions may be missing: on
 | **Ignore** | Hides the transaction. The **Done & ignored** filter lists it with **Undo ignore**. |
 | **Not an expense** / **Done** / **Move to To review** | Finishes a row as not an expense, or moves a Not expenses row back to To review (see above). |
 | **Record payment**, **Link to card payment**, **Record payment to…** | Credit card payments; see [Credit card payments](#credit-card-payments). |
+| **Record contribution** | Money put into an investment (an RESP, RRSP or TFSA contribution); see [Contributions](#contributions-money-put-into-an-investment). |
 
 - Refunds and credits on a credit card (zero or negative amounts) are labelled *Refund / credit*, unless they look like a card payment (*Card payment*). They can be applied to the purchase they refund (see [Refunds and repayments](#refunds-and-repayments-lower-what-the-expense-cost)), recorded as a payment or ignored, never added as an expense. Money coming into a bank account is labelled *Deposit* (see [Income](#income-confirm-a-deposit)).
 - **Amounts read as money in or out**: money in (a deposit, a refund, a card payment received) shows in green as **+$13.54**, money out as **$13.54** (Plaid itself sends money in as a negative number).
@@ -287,6 +288,16 @@ A card payment shows up twice in the inbox: as a **debit** on the account that p
 - **Balance check:** a payment with its credit linked no longer shows as a cause on the card's balance check.
 - **Not supported:** one debit paying two cards, one card paid by two debits, and amounts that differ by even a cent between the two sides. Record the card side and ignore (or link) the rest.
 - Categories help when Plaid sends one (`LOAN_PAYMENTS_CREDIT_CARD_PAYMENT`, stored since 1.22.0 for new rows); rows staged earlier, and rows from a bank file, are recognised by their wording.
+
+### Contributions: money put into an investment
+
+A transfer out of a bank account that funds an investment (Wealthsimple sends an RESP contribution as "Transfer out", in Not expenses) can be recorded on that investment (spec 3.3):
+
+- **Record contribution** is offered on a settled debit from a bank account (not a card) that Plaid files as a transfer (not an Interac e-Transfer to a person), and on any debit whose description was recorded as a contribution before. Pick the investment; it records a contribution with the bank's amount and posted date (notes "Bank: <description>") and links the row, which leaves the Inbox.
+- **The investment is suggested** from earlier contributions recorded from the bank: the same description first with the same amount, and the first of those investments that has no contribution of that amount in the row's month yet. So two identical "Transfer out $75.00" rows on the same day that went to two RESPs last month suggest one RESP each (shown as a *Contribution: <investment>* badge, with the button highlighted). With no history, a description naming exactly one investment ("RRSP contribution" with one RRSP) is suggested. Always a suggestion: you choose.
+- A contribution is never spending and doesn't change the investment's value (the value comes from the balance, 4.1b). The investment's **View** lists it under **Contributions** with a bank icon.
+- **Undo:** delete the contribution in the investment's Contributions; the transfer returns to the Inbox. Deleting the investment does the same for each of its contributions. **Unlink from bank** points there.
+- Rows already marked **Done** in Not expenses: **Undo not an expense** in Done & ignored brings them back to record them.
 
 ### Bank-confirmed payment method in the expense list
 

@@ -89,6 +89,7 @@ const EXPECTED_TABLES = {
   budget_allocations: ['id', 'year', 'month', 'name', 'amount', 'investment_id', 'created_at', 'updated_at'],
   investments: ['id', 'name', 'type', 'initial_value', 'created_at', 'updated_at'],
   investment_values: ['id', 'investment_id', 'year', 'month', 'value', 'source', 'created_at', 'updated_at'],
+  investment_contributions: ['id', 'investment_id', 'date', 'amount', 'notes', 'created_at'],
   people: ['id', 'name', 'date_of_birth', 'created_at', 'updated_at'],
   expense_people: ['id', 'expense_id', 'person_id', 'amount', 'original_amount', 'created_at'],
   expense_invoices: ['id', 'expense_id', 'person_id', 'filename', 'original_filename', 'file_path', 'file_size', 'mime_type', 'upload_date'],
@@ -111,7 +112,8 @@ const EXPECTED_TABLES = {
   plaid_card_payment_links: ['id', 'plaid_transaction_id', 'credit_card_payment_id', 'side', 'created_at'],
   plaid_insurance_links: ['id', 'plaid_transaction_id', 'expense_id', 'amount', 'previous_amount', 'previous_status', 'previous_people', 'outside_bank', 'created_at'],
   plaid_reimbursement_links: ['id', 'plaid_transaction_id', 'expense_id', 'kind', 'amount', 'applied_amount', 'previous_original_cost', 'previous_amount', 'credit_card_payment_id', 'created_at'],
-  plaid_split_links: ['id', 'plaid_transaction_id', 'expense_id', 'created_at']
+  plaid_split_links: ['id', 'plaid_transaction_id', 'expense_id', 'created_at'],
+  plaid_contribution_links: ['id', 'plaid_transaction_id', 'investment_contribution_id', 'created_at']
 };
 
 const TABLE_NAMES = Object.keys(EXPECTED_TABLES);
@@ -137,12 +139,12 @@ describe('Feature: migration-consolidation, Property 1: Schema completeness', ()
     120000
   );
 
-  test('Schema creates exactly 35 tables', async () => {
+  test('Schema creates exactly 37 tables', async () => {
     const db = await openDb();
     try {
       await applySchema(db);
       const tables = await all(db, "SELECT name FROM sqlite_master WHERE type='table' AND name != 'sqlite_sequence' ORDER BY name");
-      expect(tables.length).toBe(35);
+      expect(tables.length).toBe(37);
       const names = tables.map(t => t.name).sort();
       expect(names).toEqual(TABLE_NAMES.sort());
     } finally {

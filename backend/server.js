@@ -21,6 +21,7 @@ const placeNameRoutes = require('./routes/placeNameRoutes');
 const categoryRoutes = require('./routes/categoryRoutes');
 const investmentRoutes = require('./routes/investmentRoutes');
 const investmentValueRoutes = require('./routes/investmentValueRoutes');
+const investmentContributionRoutes = require('./routes/investmentContributionRoutes');
 const reminderRoutes = require('./routes/reminderRoutes');
 const peopleRoutes = require('./routes/peopleRoutes');
 const merchantAnalyticsRoutes = require('./routes/merchantAnalyticsRoutes');
@@ -234,6 +235,9 @@ app.use('/api/investments', investmentRoutes);
 
 // Investment value API routes
 app.use('/api/investment-values', investmentValueRoutes);
+
+// Investment contribution API routes (spec 3.3)
+app.use('/api/investment-contributions', investmentContributionRoutes);
 
 // Reminder API routes
 app.use('/api/reminders', reminderRoutes);

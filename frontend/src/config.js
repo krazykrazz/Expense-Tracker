@@ -47,6 +47,7 @@ export const API_ENDPOINTS = {
   // Investments
   INVESTMENTS: `${API_BASE_URL}/api/investments`,
   INVESTMENT_VALUES: `${API_BASE_URL}/api/investment-values`,
+  INVESTMENT_CONTRIBUTIONS: `${API_BASE_URL}/api/investment-contributions`,
   
   // People
   PEOPLE: `${API_BASE_URL}/api/people`,

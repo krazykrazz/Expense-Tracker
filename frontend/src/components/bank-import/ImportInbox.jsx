@@ -213,6 +213,7 @@ const ImportInbox = ({ status, onStatusChange, initialView, onExpensesChanged, o
               busy={busyId === txn.id}
               error={rowErrors[txn.id]}
               creditCards={data.creditCards || []}
+              investments={data.investments || []}
             />
           ))}
         </ul>

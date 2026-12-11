@@ -11,6 +11,14 @@
 
 const changelogEntries = [
   {
+    version: '1.40.0',
+    date: "December 11, 2026",
+    added: [],
+    changed: ["HELOC draws: link a lender deposit to the loan balance entry it explains; Financial Overview sends one bank connections request instead of three; Plaid spec archived"],
+    fixed: [],
+    removed: [],
+  },
+  {
     version: '1.39.1',
     date: "December 11, 2026",
     added: [],

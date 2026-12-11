@@ -4,11 +4,28 @@ import BankFileImport from '../BankFileImport';
 import BankFreshness from './BankFreshness';
 import { STATUS_LABELS, STATUS_HELP, accountTypeLabel } from './connectionStatus';
 
+/** "Show balance" for an account nothing else uses: its balance is listed on the Financial Overview and counted in net worth. */
+const ShowBalanceToggle = ({ account, disabled, onShowBalance }) => (
+  <label
+    className="bank-account-show-balance"
+    title="Show this account's balance on the Financial Overview and count it in net worth. Nothing is imported."
+  >
+    <input
+      type="checkbox"
+      checked={Boolean(account.showBalance)}
+      onChange={(event) => onShowBalance(account.id, event.target.checked)}
+      disabled={disabled}
+    />
+    Show balance
+  </label>
+);
+
 /**
  * One connected bank on the Connections tab: its status and freshness, Reconnect / Log in again / Disconnect, and
  * each account with its payment method (and Import file for mapped accounts). Investment accounts link to an
- * investment instead (only their balance is shown); RESPs can't be linked yet. A deposit account with no payment
- * method can show its balance (and count in net worth) without importing anything: a savings account.
+ * investment instead (only their balance is shown); RESPs can't be linked yet. A deposit or investment account that
+ * no payment method or investment uses can show its balance (and count in net worth) without importing anything:
+ * a savings or brokerage account.
  * @param {{item: object, paymentMethods: Array, investments: Array, busy: boolean, linkOpen: boolean, mappingId: (number|null),
  *   importAccountId: (number|null), onImportAccount: Function, onReconnect: Function, onLoginAgain: Function,
  *   onDisconnect: Function, onMap: Function, onLinkInvestment: Function, onShowBalance: Function, onAddAccounts: Function,
@@ -76,33 +93,27 @@ const BankConnectionCard = ({
               </span>
               <span className="bank-account-controls">
                 {account.type === 'investment' ? (
-                  <select
-                    className="bank-account-mapping"
-                    value={account.investmentId ?? ''}
-                    onChange={(event) => onLinkInvestment(account.id, event.target.value)}
-                    disabled={mappingId === account.id}
-                    aria-label={`Investment for ${account.name}`}
-                  >
-                    <option value="">Don&apos;t link</option>
-                    {investments.map(investment => (
-                      <option key={investment.id} value={investment.id}>{investment.name} ({investment.type})</option>
-                    ))}
-                  </select>
+                  <>
+                    {account.investmentId == null && (
+                      <ShowBalanceToggle account={account} disabled={mappingId === account.id} onShowBalance={onShowBalance} />
+                    )}
+                    <select
+                      className="bank-account-mapping"
+                      value={account.investmentId ?? ''}
+                      onChange={(event) => onLinkInvestment(account.id, event.target.value)}
+                      disabled={mappingId === account.id}
+                      aria-label={`Investment for ${account.name}`}
+                    >
+                      <option value="">Don&apos;t link</option>
+                      {investments.map(investment => (
+                        <option key={investment.id} value={investment.id}>{investment.name} ({investment.type})</option>
+                      ))}
+                    </select>
+                  </>
                 ) : (
                   <>
                     {account.type === 'depository' && account.paymentMethodId == null && (
-                      <label
-                        className="bank-account-show-balance"
-                        title="Show this account's balance on the Financial Overview and count it in net worth. Nothing is imported."
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(account.showBalance)}
-                          onChange={(event) => onShowBalance(account.id, event.target.checked)}
-                          disabled={mappingId === account.id}
-                        />
-                        Show balance
-                      </label>
+                      <ShowBalanceToggle account={account} disabled={mappingId === account.id} onShowBalance={onShowBalance} />
                     )}
                     {account.paymentMethodId != null && importAccountId !== account.id && (
                       <button

@@ -352,6 +352,7 @@ async function resetTestDatabase() {
     'plaid_reimbursement_links',
     'plaid_split_links',
     'plaid_contribution_links',
+    'plaid_loan_balance_links',
     'plaid_transactions',
     'plaid_accounts',
     'plaid_items',

@@ -9,7 +9,7 @@ vi.mock('../utils/apiClient.js', () => ({
 }));
 
 import { apiGet } from '../utils/apiClient.js';
-import { getPlaidStatus } from './plaidApi';
+import { getPlaidStatus, getBankConnections } from './plaidApi';
 
 describe('getPlaidStatus', () => {
   beforeEach(() => {
@@ -71,5 +71,41 @@ describe('getPlaidStatus', () => {
     await expect(getPlaidStatus()).rejects.toThrow('offline');
     vi.runAllTimers();
     await expect(getPlaidStatus()).resolves.toEqual({ enabled: false });
+  });
+});
+
+describe('getBankConnections', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    apiGet.mockReset();
+  });
+  afterEach(() => {
+    vi.runAllTimers();
+    vi.useRealTimers();
+  });
+
+  it('the Financial page\'s bank hooks share one request per task, each getting its own copy', async () => {
+    apiGet.mockResolvedValue({ items: [{ id: 1, accounts: [{ id: 7, showBalance: 0 }] }] });
+
+    const [links, investments, savings] = await Promise.all([
+      getBankConnections({ signal: new AbortController().signal }),
+      getBankConnections({ signal: new AbortController().signal }),
+      getBankConnections()
+    ]);
+
+    expect(apiGet).toHaveBeenCalledTimes(1);
+    expect(investments).toEqual(links);
+    links.items[0].accounts[0].showBalance = 1;
+    expect(savings.items[0].accounts[0].showBalance).toBe(0);
+  });
+
+  it('asks again after a sync event in a later task', async () => {
+    apiGet.mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({ items: [{ id: 1, accounts: [] }] });
+
+    await getBankConnections();
+    vi.runAllTimers();
+
+    expect(await getBankConnections()).toEqual({ items: [{ id: 1, accounts: [] }] });
+    expect(apiGet).toHaveBeenCalledTimes(2);
   });
 });

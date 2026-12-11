@@ -544,6 +544,17 @@ const TABLE_STATEMENTS = [
     FOREIGN KEY (investment_contribution_id) REFERENCES investment_contributions(id) ON DELETE CASCADE
   )`,
 
+  // plaid_loan_balance_links — a lender's deposit (a line-of-credit draw) that explains a manual loan balance entry
+  // (spec 3.10). The typed balance is never changed; one deposit links to one entry, several deposits may share one.
+  `CREATE TABLE IF NOT EXISTS plaid_loan_balance_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plaid_transaction_id INTEGER NOT NULL UNIQUE,
+    loan_balance_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (plaid_transaction_id) REFERENCES plaid_transactions(id) ON DELETE CASCADE,
+    FOREIGN KEY (loan_balance_id) REFERENCES loan_balances(id) ON DELETE CASCADE
+  )`,
+
   // users — authentication user accounts
   `CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -676,6 +687,15 @@ const TRIGGER_STATEMENTS = [
    BEGIN
      UPDATE plaid_transactions SET status = 'new'
      WHERE id IN (SELECT plaid_transaction_id FROM plaid_contribution_links WHERE investment_contribution_id = OLD.id);
+   END`,
+
+  // And for loan balance entries (spec 3.10): the lender's deposits explaining it return to the Import Inbox. Also
+  // fires when deleting a loan cascades its balance entries.
+  `CREATE TRIGGER IF NOT EXISTS plaid_transactions_unlink_on_loan_balance_delete
+   BEFORE DELETE ON loan_balances
+   BEGIN
+     UPDATE plaid_transactions SET status = 'new'
+     WHERE id IN (SELECT plaid_transaction_id FROM plaid_loan_balance_links WHERE loan_balance_id = OLD.id);
    END`,
 
   // And for insurance claims: an insurer deposit returns to the Import Inbox once it reimburses no other claim
@@ -834,6 +854,7 @@ const INDEX_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_plaid_reimbursement_links_expense ON plaid_reimbursement_links(expense_id)',
   'CREATE INDEX IF NOT EXISTS idx_plaid_reimbursement_links_payment ON plaid_reimbursement_links(credit_card_payment_id)',
   'CREATE INDEX IF NOT EXISTS idx_plaid_split_links_transaction ON plaid_split_links(plaid_transaction_id)',
+  'CREATE INDEX IF NOT EXISTS idx_plaid_loan_balance_links_balance ON plaid_loan_balance_links(loan_balance_id)',
   // One bank transaction per expense (also blocks matching an expense twice)
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_plaid_transactions_expense ON plaid_transactions(expense_id) WHERE expense_id IS NOT NULL'
 ];

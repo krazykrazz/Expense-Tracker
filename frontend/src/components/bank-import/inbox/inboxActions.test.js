@@ -12,6 +12,7 @@ vi.mock('../../../services/plaidApi', () => ({
   contributionInboxTransaction: vi.fn(),
   applyInsuranceToInboxTransaction: vi.fn(),
   applyReimbursementToInboxTransaction: vi.fn(),
+  linkLoanBalanceToInboxTransaction: vi.fn(),
   splitBankTransaction: vi.fn(),
   ignoreInboxTransaction: vi.fn(),
   unignoreInboxTransaction: vi.fn(),
@@ -65,9 +66,16 @@ describe('INBOX_ACTIONS', () => {
     expect(INBOX_ACTIONS.bucket.changesData).toBe(false);
   });
 
+  it('loanBalance links the deposit to a balance entry and changes nothing but the Inbox (the typed balance stays)', async () => {
+    await INBOX_ACTIONS.loanBalance.run(7, 42);
+
+    expect(plaidApi.linkLoanBalanceToInboxTransaction).toHaveBeenCalledWith(7, 42);
+    expect(INBOX_ACTIONS.loanBalance.changesData).toBe(false);
+  });
+
   it('has exactly the actions the Inbox row offers', () => {
     expect(Object.keys(INBOX_ACTIONS).sort()).toEqual(
-      ['add', 'add-income', 'bucket', 'card-payment', 'contribution', 'ignore', 'insurance', 'match', 'match-fixed', 'match-income', 'reimbursement', 'split', 'unignore']
+      ['add', 'add-income', 'bucket', 'card-payment', 'contribution', 'ignore', 'insurance', 'loanBalance', 'match', 'match-fixed', 'match-income', 'reimbursement', 'split', 'unignore']
     );
   });
 });

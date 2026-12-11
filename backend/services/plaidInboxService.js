@@ -8,6 +8,7 @@ const plaidReimbursementService = require('./plaidReimbursementService');
 const plaidSplitService = require('./plaidSplitService');
 const plaidLoanPaymentService = require('./plaidLoanPaymentService');
 const plaidContributionService = require('./plaidContributionService');
+const plaidLoanBalanceService = require('./plaidLoanBalanceService');
 const {
   MATCH_WINDOW_DAYS, POSTING_LAG_DAYS, PENDING_AMOUNT_TOLERANCE, toCents, shiftDate, transactionDate, findMatchCandidates,
   fixedExpectedDate, findFixedCandidates, isDeposit, findIncomeCandidates, monthWindow, descriptionKey
@@ -53,7 +54,7 @@ class PlaidInboxService {
     const rows = isNew ? allRows.filter(row => row.bucket === bucket) : allRows;
     const placeByRow = isNew ? await this._suggestPlaces(rows) : new Map();
     const placeOf = (row) => placeByRow.get(row.id) || defaultPlace(row);
-    const [candidatesByRow, fixedByRow, incomeByRow, suggestions, cardPayments, insuranceByRow, reimbursementByRow, splitByRow, contributions] = await Promise.all([
+    const [candidatesByRow, fixedByRow, incomeByRow, suggestions, cardPayments, insuranceByRow, reimbursementByRow, splitByRow, contributions, loanBalanceByRow] = await Promise.all([
       isNew ? this._matchCandidates(rows) : new Map(),
       isNew ? this._fixedCandidates(rows) : new Map(),
       isNew ? this._incomeCandidates(rows) : new Map(),
@@ -65,7 +66,8 @@ class PlaidInboxService {
       isNew ? plaidSplitService.describeRows(rows) : new Map(),
       // Both tabs, like card payments: two identical transfers in one month can sit in different tabs, and each must
       // get its own investment
-      isNew ? plaidContributionService.describeRows(allRows) : { byRow: new Map(), investments: [] }
+      isNew ? plaidContributionService.describeRows(allRows) : { byRow: new Map(), investments: [] },
+      isNew ? plaidLoanBalanceService.describeRows(rows) : new Map()
     ]);
 
     const transactions = rows.map(row => {
@@ -110,7 +112,10 @@ class PlaidInboxService {
         split: splitByRow.get(row.id) ?? null,
         // A settled transfer out of a bank account that could be an investment contribution: { suggestedInvestmentId }
         // (spec 3.3), else null
-        contribution: contributions.byRow.get(row.id) ?? null
+        contribution: contributions.byRow.get(row.id) ?? null,
+        // A settled deposit that could be a draw on a line of credit, when the install has one: { suggested } (the
+        // same bank description was linked to a loan before), else null (spec 3.10)
+        loanBalance: loanBalanceByRow.get(row.id) ?? null
       };
     });
 

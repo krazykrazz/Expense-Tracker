@@ -4,6 +4,9 @@ import { updateLoan, markPaidOff } from '../../services/loanApi';
 import { getBalanceHistory, createOrUpdateBalance, deleteBalance } from '../../services/loanBalanceApi';
 import { getPayments, deletePayment, getCalculatedBalance, getBalanceHistory as getPaymentBalanceHistory } from '../../services/loanPaymentApi';
 import { getFixedExpensesByLoan } from '../../services/fixedExpenseApi';
+import { unlinkLoanBalance } from '../../services/plaidApi';
+import { useLoanBankDraws } from '../../hooks/useLoanBankDraws';
+import LoanDrawsIndicator from '../bank-import/LoanDrawsIndicator';
 import { validateName, validateAmount } from '../../utils/validation';
 import { formatCurrency, formatDate, formatMonthYear } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
@@ -27,6 +30,8 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
   const [confirmState, setConfirmState] = useState({ open: false, title: '', message: '', onConfirm: null });
+  // A line of credit's balance entries show the lender's deposits (draws) linked to them from the Import Inbox
+  const { draws: loanDraws, reload: reloadDraws } = useLoanBankDraws(loan?.id, loan?.loan_type === 'line_of_credit');
   
   // Edit states
   const [isEditingLoan, setIsEditingLoan] = useState(false);
@@ -507,10 +512,13 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
   };
 
   const handleDeleteBalance = (balanceId) => {
+    const linkedDraws = (loanDraws.get(balanceId) || []).length;
     setConfirmState({
       open: true,
       title: 'Delete Balance Entry',
-      message: 'Are you sure you want to delete this balance entry?',
+      message: linkedDraws > 0
+        ? `Are you sure you want to delete this balance entry? Its ${linkedDraws} linked bank deposit${linkedDraws === 1 ? ' returns' : 's return'} to the Import Inbox.`
+        : 'Are you sure you want to delete this balance entry?',
       onConfirm: async () => {
         setConfirmState(prev => ({ ...prev, open: false }));
         clearMessages();
@@ -531,6 +539,22 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
         }
       },
     });
+  };
+
+  /** Unlink a lender's deposit from the balance entry it explained: it returns to the Import Inbox; the balance stays. */
+  const handleUnlinkDraw = async (draw) => {
+    clearMessages();
+    setLoading(true);
+    try {
+      await unlinkLoanBalance(draw.transactionId);
+      await reloadDraws();
+      showSuccess('Bank deposit unlinked: it is back in the Import Inbox');
+    } catch (err) {
+      setError(err.message || 'Failed to unlink the bank deposit');
+      logger.error('Error unlinking draw:', err);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleShowAddBalanceForm = () => {
@@ -1633,6 +1657,12 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                                 ) : (
                                   <span className="no-change">—</span>
                                 )}
+                                <LoanDrawsIndicator
+                                  draws={loanDraws.get(entry.id)}
+                                  balanceChange={entry.balanceChange}
+                                  onUnlink={handleUnlinkDraw}
+                                  disabled={loading}
+                                />
                               </td>
                               {/* Conditionally hide Rate Change cell for fixed-rate loans - Requirement 3.1 */}
                               {!hasFixedRate && (

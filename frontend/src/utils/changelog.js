@@ -11,6 +11,14 @@
 
 const changelogEntries = [
   {
+    version: '1.38.1',
+    date: "December 11, 2026",
+    added: [],
+    changed: ["Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints"],
+    fixed: [],
+    removed: [],
+  },
+  {
     version: '1.38.0',
     date: "December 9, 2026",
     added: [],

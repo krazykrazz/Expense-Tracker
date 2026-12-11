@@ -16,6 +16,8 @@ vi.mock('../../services/plaidApi', () => ({
   applyInsuranceToInboxTransaction: vi.fn(),
   getReimbursementCandidates: vi.fn(),
   applyReimbursementToInboxTransaction: vi.fn(),
+  getLoanBalanceCandidates: vi.fn(),
+  linkLoanBalanceToInboxTransaction: vi.fn(),
   getSplitCandidates: vi.fn(),
   splitBankTransaction: vi.fn(),
   resolveCancelledPending: vi.fn(),
@@ -408,6 +410,81 @@ describe('ImportInbox', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Apply to claims' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('changed while it was being added');
       expect(screen.getByText('DSF - Direct deposit')).toBeInTheDocument();
+    });
+  });
+
+  describe('a lender\'s deposit that is a line-of-credit draw (spec 3.10)', () => {
+    const pine = (overrides = {}) => txn({
+      place: 'Pine Canada Len - Direct deposit', rawName: 'Pine Canada Len - Direct deposit', date: '2026-10-06', postedDate: '2026-10-06',
+      amount: -4000, canAdd: false, isDeposit: true, incomeCandidates: [], loanBalance: { suggested: false }, ...overrides
+    });
+    const entry = (overrides = {}) => ({ id: 3, year: 2026, month: 11, balance: 8575, rate: 5.2, increase: 4000, drawn: 0, drawCount: 0, remaining: 4000, ...overrides });
+    const candidates = (overrides = {}) => ({
+      deposit: { id: 1, amount: 4000, date: '2026-10-06' },
+      loans: [{ id: 33, name: 'Pine HELOC', entries: [entry({ id: 4, month: 12, balance: 9225, increase: 650, remaining: 650 }), entry(), entry({ id: 2, month: 10, balance: 4575, increase: 275, remaining: 275 })] }],
+      suggestion: { loanId: 33, entryId: 3, reason: 'exact' },
+      ...overrides
+    });
+
+    it('is under More… for a deposit nothing suggests a loan for, and links the suggested entry without touching expenses', async () => {
+      plaidApi.getInbox
+        .mockResolvedValueOnce({ transactions: [pine()], hiddenUnmapped: 0 })
+        .mockResolvedValue({ transactions: [], hiddenUnmapped: 0 });
+      plaidApi.getLoanBalanceCandidates.mockResolvedValue(candidates());
+      plaidApi.linkLoanBalanceToInboxTransaction.mockResolvedValue({});
+      const onExpensesChanged = vi.fn();
+
+      renderInbox({ onExpensesChanged });
+      expect(await screen.findByRole('button', { name: 'Add income' })).toHaveClass('bank-import-primary');
+      expect(screen.queryByText('Loan draw')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'More…' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Link to loan balance' }));
+
+      const picker = await screen.findByTestId('loan-balance-picker');
+      await waitFor(() => expect(within(picker).getAllByTestId('loan-balance-entry')).toHaveLength(3));
+      // The entry whose increase equals the draw is pre-selected, not the newest
+      const radios = within(picker).getAllByRole('radio');
+      expect(radios.map(radio => radio.checked)).toEqual([false, true, false]);
+      expect(within(picker).getByText('Exact')).toBeInTheDocument();
+      fireEvent.click(within(picker).getByRole('button', { name: /^Link \$4,000\.00 to / }));
+
+      await waitFor(() => expect(plaidApi.linkLoanBalanceToInboxTransaction).toHaveBeenCalledWith(1, 3));
+      await waitFor(() => expect(screen.queryByText('Pine Canada Len - Direct deposit')).not.toBeInTheDocument());
+      expect(onExpensesChanged).not.toHaveBeenCalled();
+    });
+
+    it('is the main action, with a badge, when the same description was linked to a loan before', async () => {
+      plaidApi.getInbox.mockResolvedValue({ transactions: [pine({ loanBalance: { suggested: true } })], hiddenUnmapped: 0 });
+
+      renderInbox();
+
+      expect(await screen.findByText('Loan draw')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Link to loan balance' })).toHaveClass('bank-import-primary');
+    });
+
+    it('is not offered for a deposit when the install has no line of credit', async () => {
+      plaidApi.getInbox.mockResolvedValue({ transactions: [pine({ loanBalance: null })], hiddenUnmapped: 0 });
+
+      renderInbox();
+
+      expect(await screen.findByRole('button', { name: 'Add income' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Link to loan balance' })).not.toBeInTheDocument();
+      // More… still holds the other deposit actions, but not this one
+      fireEvent.click(screen.getByRole('button', { name: 'More…' }));
+      expect(await screen.findByRole('button', { name: 'Apply to insurance' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Link to loan balance' })).not.toBeInTheDocument();
+    });
+
+    it('says so when the loan has no balance entry yet, and keeps Link disabled', async () => {
+      plaidApi.getInbox.mockResolvedValue({ transactions: [pine({ loanBalance: { suggested: true } })], hiddenUnmapped: 0 });
+      plaidApi.getLoanBalanceCandidates.mockResolvedValue({ deposit: {}, loans: [{ id: 33, name: 'Pine HELOC', entries: [] }], suggestion: null });
+
+      renderInbox();
+      fireEvent.click(await screen.findByRole('button', { name: 'Link to loan balance' }));
+
+      const picker = await screen.findByTestId('loan-balance-picker');
+      expect(await within(picker).findByText(/has no balance entries yet/)).toBeInTheDocument();
+      expect(within(picker).getByRole('button', { name: /^Link / })).toBeDisabled();
     });
   });
 

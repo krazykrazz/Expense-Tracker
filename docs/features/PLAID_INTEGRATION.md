@@ -181,6 +181,7 @@ Above the list, a strip names any bank whose new transactions may be missing: on
 | **Not an expense** / **Done** / **Move to To review** | Finishes a row as not an expense, or moves a Not expenses row back to To review (see above). |
 | **Record payment**, **Link to card payment**, **Record payment to…** | Credit card payments; see [Credit card payments](#credit-card-payments). |
 | **Record contribution** | Money put into an investment (an RESP, RRSP or TFSA contribution); see [Contributions](#contributions-money-put-into-an-investment). |
+| **Link to loan balance** | A lender's deposit that is a draw on a line of credit: link it to the balance entry it explains (the balance is not changed); see [Line-of-credit draws](#line-of-credit-draws-link-a-lenders-deposit-to-a-loan-balance). |
 
 - Refunds and credits on a credit card (zero or negative amounts) are labelled *Refund / credit*, unless they look like a card payment (*Card payment*). They can be applied to the purchase they refund (see [Refunds and repayments](#refunds-and-repayments-lower-what-the-expense-cost)), recorded as a payment or ignored, never added as an expense. Money coming into a bank account is labelled *Deposit* (see [Income](#income-confirm-a-deposit)).
 - **Amounts read as money in or out**: money in (a deposit, a refund, a card payment received) shows in green as **+$13.54**, money out as **$13.54** (Plaid itself sends money in as a negative number).
@@ -299,6 +300,17 @@ A transfer out of a bank account that funds an investment (Wealthsimple sends an
 - A contribution is never spending and doesn't change the investment's value (the value comes from the balance, 4.1b). The investment's **View** lists it under **Contributions** with a bank icon.
 - **Undo:** delete the contribution in the investment's Contributions; the transfer returns to the Inbox. Deleting the investment does the same for each of its contributions. **Unlink from bank** points there.
 - Rows already marked **Done** in Not expenses: **Undo not an expense** in Done & ignored brings them back to record them.
+
+### Line-of-credit draws: link a lender's deposit to a loan balance
+
+A line of credit that Plaid can't reach (the Pine HELOC) has its balance typed in once a month, but its draws arrive at the bank as deposits from the lender ("Pine Canada Len - Direct deposit"). **Link to loan balance** (spec 3.10) ties such a deposit to the balance entry it explains:
+
+- **Offered** on a settled deposit into a mapped bank account when you have a line of credit that isn't paid off, under **More…**. It is the main action, with a **Loan draw** badge, when the same bank description was linked to a loan before.
+- **Pick the entry.** The picker lists the loan's last 12 balance entries with their balance and how much each went up or down from the entry before. The entry the deposit most likely explains is pre-selected: one whose increase equals the deposit (less any draws already linked to it, **Exact**), else the first with room for it (**Fits**), else the first entry after the deposit's month (**Next entry**). Entries from the deposit's month up to two months later are considered, because a draw usually shows in the balance you type after it (a draw on Oct 6 is the November entry).
+- **Nothing is calculated or changed.** The balance you typed stays exactly as it is; the link is only evidence beside it. One deposit explains one entry, and several deposits can explain the same entry (two draws in a month).
+- **In the loan's balance history**, the entry shows a bank icon, **Draws $4,000.00** and each linked deposit with **Unlink**. The icon is green when the draws equal the entry's change, amber when they don't (interest, a repayment, or a draw not linked yet; hover for the figures).
+- **Undo:** **Unlink** on the draw returns the deposit to the Inbox. Deleting the balance entry (or the loan) does the same for its deposits, and the delete confirmation says so. Editing the typed balance keeps the links. **Unlink from bank** points to the balance history.
+- Without Plaid, or for a loan that isn't a line of credit, nothing changes.
 
 ### Bank-confirmed payment method in the expense list
 

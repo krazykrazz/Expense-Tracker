@@ -19,7 +19,7 @@ The schema contains **31 tables**:
 | Financial tracking | `loans`, `loan_balances`, `loan_payments`, `investments`, `investment_values`, `investment_contributions`, `budgets`, `budget_allocations` |
 | Medical & tax | `people`, `expense_people`, `expense_invoices` |
 | Payment methods | `payment_methods`, `credit_card_payments`, `credit_card_statements`, `credit_card_billing_cycles` |
-| Bank import (Plaid) | `plaid_items`, `plaid_accounts`, `plaid_transactions`, `plaid_fixed_expense_links`, `plaid_income_links`, `plaid_card_payment_links`, `plaid_insurance_links`, `plaid_reimbursement_links`, `plaid_split_links`, `plaid_contribution_links` |
+| Bank import (Plaid) | `plaid_items`, `plaid_accounts`, `plaid_transactions`, `plaid_fixed_expense_links`, `plaid_income_links`, `plaid_card_payment_links`, `plaid_insurance_links`, `plaid_reimbursement_links`, `plaid_split_links`, `plaid_contribution_links`, `plaid_loan_balance_links` |
 | Authentication | `users` |
 | Utility | `place_names`, `reminders`, `dismissed_anomalies`, `anomaly_suppression_rules`, `activity_logs`, `settings`, `schema_migrations` |
 
@@ -581,6 +581,21 @@ The bank transfer an investment contribution was recorded from (Import Inbox →
 
 Deleting the contribution, or its investment, puts the bank row back to `'new'` (trigger `plaid_transactions_unlink_on_contribution_delete`) and removes the link (cascade). Deleting the bank row only removes its link; the contribution stays.
 
+### plaid_loan_balance_links
+
+A lender's deposit (a line-of-credit draw, spec 3.10) that explains a manual loan balance entry (Import Inbox → Link to loan balance). The typed balance is never changed. The transaction's status is `matched` with `expense_id` NULL.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| id | INTEGER PRIMARY KEY | Unique identifier |
+| plaid_transaction_id | INTEGER NOT NULL UNIQUE | Foreign key to plaid_transactions (ON DELETE CASCADE): a deposit explains one entry |
+| loan_balance_id | INTEGER NOT NULL | Foreign key to loan_balances (ON DELETE CASCADE): several deposits may explain one entry |
+| created_at | TEXT NOT NULL | Timestamp |
+
+**Indexes**: `idx_plaid_loan_balance_links_balance` (loan_balance_id)
+
+Deleting the balance entry, or its loan (which cascades its entries), puts the deposits back to `'new'` (trigger `plaid_transactions_unlink_on_loan_balance_delete`) and removes the links (cascade). Editing the entry keeps its id, so its links stay. Deleting the bank row only removes its link; the balance entry stays.
+
 ### plaid_insurance_links
 
 An insurer's bank deposit applied to medical insurance claims (Import Inbox → Apply to insurance). One deposit can pay several claims, and a claim can be paid by several deposits. The deposit's status is `matched` with `expense_id` NULL. A claim's out-of-pocket is its original cost minus everything reimbursed (by the bank, plus what was reimbursed outside the bank when it was already Paid before its first deposit).
@@ -828,6 +843,7 @@ All indexes are listed per table above. `schema.js` (`INDEX_STATEMENTS`) creates
 | `plaid_transactions_unlink_on_income_source_delete` | income_sources | BEFORE DELETE: the confirming deposit goes back to `status = 'new'` (its link row is removed by cascade) |
 | `plaid_transactions_unlink_on_card_payment_delete` | credit_card_payments | BEFORE DELETE: both linked bank rows (card credit and paying debit) go back to `status = 'new'` (link rows are removed by cascade). Also fires when deleting a card cascades its payments |
 | `plaid_transactions_unlink_on_contribution_delete` | investment_contributions | BEFORE DELETE: the bank transfer the contribution was recorded from goes back to `status = 'new'` (Import Inbox); also fires when deleting an investment cascades its contributions |
+| `plaid_transactions_unlink_on_loan_balance_delete` | loan_balances | BEFORE DELETE: the lender's deposits linked to the balance entry go back to `status = 'new'` (link rows are removed by cascade); also fires when deleting a loan cascades its entries |
 | `plaid_transactions_unlink_on_insurance_claim_delete` | expenses | BEFORE DELETE: an insurer deposit linked to the claim goes back to `status = 'new'` when no other claim is linked to it (link rows are removed by cascade) |
 
 ## Foreign Key Constraints
@@ -850,6 +866,7 @@ Foreign keys are enforced (`PRAGMA foreign_keys = ON` per connection):
   - plaid_reimbursement_links (when its bank row or expense is deleted, or the card payment a refund recorded)
   - plaid_split_links (when its bank row or its expense is deleted)
   - plaid_contribution_links (when its bank row or its contribution is deleted)
+  - plaid_loan_balance_links (when its bank row or its loan balance entry is deleted)
 
 - **SET NULL**: Foreign key is set to NULL when parent is deleted
   - fixed_expenses.linked_loan_id (when loan deleted)
@@ -882,7 +899,7 @@ Foreign keys are enforced (`PRAGMA foreign_keys = ON` per connection):
 - `payment_methods`: (display_name)
 - `credit_card_billing_cycles`: (payment_method_id, cycle_end_date)
 - `users`: (username)
-- `plaid_items`: (item_id); `plaid_accounts`: (account_id); `plaid_transactions`: (transaction_id), and expense_id when not NULL; `plaid_fixed_expense_links`: (plaid_transaction_id), (fixed_expense_id); `plaid_income_links`: (plaid_transaction_id), (income_source_id); `plaid_card_payment_links`: (plaid_transaction_id), (credit_card_payment_id, side); `plaid_insurance_links`: (plaid_transaction_id, expense_id); `plaid_reimbursement_links`: (plaid_transaction_id, expense_id); `plaid_split_links`: (expense_id); `plaid_contribution_links`: (plaid_transaction_id), (investment_contribution_id)
+- `plaid_items`: (item_id); `plaid_accounts`: (account_id); `plaid_transactions`: (transaction_id), and expense_id when not NULL; `plaid_fixed_expense_links`: (plaid_transaction_id), (fixed_expense_id); `plaid_income_links`: (plaid_transaction_id), (income_source_id); `plaid_card_payment_links`: (plaid_transaction_id), (credit_card_payment_id, side); `plaid_insurance_links`: (plaid_transaction_id, expense_id); `plaid_reimbursement_links`: (plaid_transaction_id, expense_id); `plaid_split_links`: (expense_id); `plaid_contribution_links`: (plaid_transaction_id), (investment_contribution_id); `plaid_loan_balance_links`: (plaid_transaction_id)
 - `schema_migrations`: (migration_name)
 
 ### Check Constraints

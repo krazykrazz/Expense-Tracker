@@ -11,10 +11,13 @@ import ReimbursementPicker from './ReimbursementPicker';
 import MatchPicker from './MatchPicker';
 import SplitPicker from '../SplitPicker';
 import ContributionPicker from './ContributionPicker';
+import LoanBalancePicker from './LoanBalancePicker';
 import { EXPECTED_CURRENCY, formatSigned, isCloseFixed, isCloseIncome } from './inboxFormat';
 
 const CARD_PAYMENT_MODES = ['card-payment', 'link-payment', 'record-to-card'];
-const ACTION_LABELS = { match: 'Match', 'add-income': 'Add income', insurance: 'Apply to insurance', reimbursement: 'Apply to an expense' };
+const ACTION_LABELS = {
+  match: 'Match', 'add-income': 'Add income', insurance: 'Apply to insurance', reimbursement: 'Apply to an expense', loanBalance: 'Link to loan balance'
+};
 const KIND_LABELS = { card_payment: 'Card payment', transfer: 'Transfer', loan_payment: 'Loan payment' };
 
 /**
@@ -39,10 +42,13 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
     // Insurance and reimbursements take a settled deposit only
     txn.insurance?.suggested && !txn.pending && 'insurance',
     txn.reimbursement?.suggested && 'reimbursement',
+    // A lender's deposit the same description of which was linked to a loan before (a line-of-credit draw)
+    txn.loanBalance?.suggested && 'loanBalance',
     hasCandidates && 'match',
     txn.isDeposit && 'add-income',
     txn.isDeposit && !txn.pending && 'insurance',
-    txn.reimbursement && 'reimbursement'
+    txn.reimbursement && 'reimbursement',
+    txn.loanBalance && 'loanBalance'
   ].filter(Boolean).filter((action, index, list) => list.indexOf(action) === index);
   const primary = txn.isDeposit ? actions[0] : null;
   const moreActions = txn.isDeposit ? actions.slice(1) : [];
@@ -100,6 +106,9 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
               {txn.reimbursement.kind === 'refund' ? 'Refund' : 'Repays an expense'}
             </span>
           )}
+          {filter === 'new' && txn.loanBalance?.suggested && (
+            <span className="inbox-badge match" title="This description was linked to a loan balance before: link it to the entry it explains">Loan draw</span>
+          )}
           {filter === 'new' && closeIncome.length > 0 && (
             <span className="inbox-badge match" title="Matches expected income: confirm it to record when it landed">
               Income: {closeIncome[0].name}
@@ -146,6 +155,17 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
                     : 'Someone paid you back for an expense: lowers what it cost you'}
                 >
                   Apply to an expense
+                </button>
+              )}
+              {showAction('loanBalance') && (
+                <button
+                  className={btnClass('loanBalance')}
+                  onClick={() => toggle('loanBalance')}
+                  disabled={busy}
+                  aria-expanded={isOpen('loanBalance')}
+                  title="A draw on a line of credit: link it to the balance entry it explains (the balance you typed is not changed)"
+                >
+                  Link to loan balance
                 </button>
               )}
               {moreActions.length > 0 && !showMore && (
@@ -250,6 +270,9 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
       )}
       {isOpen('contribution') && canContribute && (
         <ContributionPicker txn={txn} investments={investments} busy={busy} onCancel={() => onExpand(null)} onSubmit={(investmentId) => onAction('contribution', investmentId)} />
+      )}
+      {isOpen('loanBalance') && txn.loanBalance && (
+        <LoanBalancePicker txn={txn} busy={busy} onCancel={() => onExpand(null)} onSubmit={(loanBalanceId) => onAction('loanBalance', loanBalanceId)} />
       )}
     </li>
   );

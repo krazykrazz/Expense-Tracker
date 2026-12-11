@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.39.0] - 2026-12-11
+
+### Savings accounts: show a bank account's balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1
+
 ## [1.38.1] - 2026-12-11
 
 ### Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints

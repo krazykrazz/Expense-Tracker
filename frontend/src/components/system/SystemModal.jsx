@@ -452,6 +452,16 @@ const SystemModal = () => {
           <div className="changelog">
             <div className="changelog-entry">
               <div className="changelog-version">
+                v1.39.0
+                {isCurrentVersion('v1.39.0') && <span className="current-version-badge">Current Version</span>}
+              </div>
+              <div className="changelog-date">December 11, 2026</div>
+              <ul className="changelog-items">
+                <li>Savings accounts: show a bank account&#39;s balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1</li>
+              </ul>
+            </div>
+            <div className="changelog-entry">
+              <div className="changelog-version">
                 v1.38.1
                 {isCurrentVersion('v1.38.1') && <span className="current-version-badge">Current Version</span>}
               </div>

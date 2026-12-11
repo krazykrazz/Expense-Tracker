@@ -40,8 +40,8 @@ export function groupBankLinks(items, key) {
 }
 
 /**
- * The deposit accounts set to show their balance without a payment method (savings accounts), in the order the
- * connections list them.
+ * The deposit and investment accounts set to show their balance that no payment method or investment uses (a savings
+ * or brokerage account), in the order the connections list them.
  * @param {Array<{accounts?: Array<object>}>} items connections from GET /api/plaid/items
  * @returns {Array<object>} see toBankLink, plus `accountId`
  */
@@ -49,7 +49,8 @@ export function listTrackedBankAccounts(items) {
   const tracked = [];
   for (const item of items || []) {
     for (const account of item.accounts || []) {
-      if (!account.showBalance || account.type !== 'depository' || account.paymentMethodId != null) continue;
+      if (!account.showBalance || account.paymentMethodId != null || account.investmentId != null) continue;
+      if (account.type !== 'depository' && account.type !== 'investment') continue;
       tracked.push({ accountId: account.id, ...toBankLink(item, account) });
     }
   }

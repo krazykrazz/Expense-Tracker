@@ -1370,7 +1370,7 @@ describe('plaidService', () => {
       ]);
     });
 
-    test('only a deposit account with no payment method can show its balance', async () => {
+    test('only a deposit or investment account with no payment method can show its balance', async () => {
       const card = await connectSavings('credit');
       const savings = await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type) VALUES (?, 'acc-dep', 'Savings', 'depository')", [card.plaidItemId]);
 
@@ -1380,6 +1380,19 @@ describe('plaidService', () => {
       await plaidService.updateAccountMapping(savings, 2);
       await expect(plaidService.setAccountShowBalance(savings, true)).rejects.toMatchObject({ statusCode: 400 });
       expect((await showFlag(card.id)).shown).toBe(0);
+    });
+
+    test('a brokerage account (type investment) can show its balance until it is linked to an investment', async () => {
+      const brokerage = await connectSavings('investment');
+      const investmentId = await run("INSERT INTO investments (name, type, initial_value) VALUES ('Kevin RRSP', 'RRSP', 1000)");
+
+      expect(await plaidService.setAccountShowBalance(brokerage.id, true)).toMatchObject({ showBalance: 1 });
+
+      // Linking an investment replaces it, and a linked account can't show it again
+      await plaidService.linkAccountInvestment(brokerage.id, investmentId);
+      expect((await showFlag(brokerage.id)).shown).toBe(0);
+      await expect(plaidService.setAccountShowBalance(brokerage.id, true)).rejects.toMatchObject({ statusCode: 400 });
+      await run('DELETE FROM investments WHERE id = ?', [investmentId]);
     });
 
     test('mapping the account to a payment method stops showing it on its own', async () => {

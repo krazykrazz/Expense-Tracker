@@ -162,6 +162,25 @@ describe('useTrackedBankAccounts', () => {
     expect(result.current[0]).toMatchObject({ accountId: 1, accountName: 'Savings', mask: '4421', currentBalance: 5000, institutionName: 'Wealthsimple' });
   });
 
+  it('lists the deposit and investment accounts set to show their balance that nothing else uses', async () => {
+    getPlaidStatus.mockResolvedValue({ enabled: true });
+    getBankConnections.mockResolvedValue({
+      items: [{
+        ...savingsItems[0],
+        accounts: [
+          ...savingsItems[0].accounts,
+          { id: 5, name: 'Cutler Savings', mask: 'S602', type: 'investment', subtype: 'brokerage', showBalance: 1, investmentId: null, paymentMethodId: null, currentBalance: 1000 },
+          { id: 6, name: 'RRSP', mask: '3B49', type: 'investment', subtype: 'rrsp', showBalance: 1, investmentId: 5, paymentMethodId: null, currentBalance: 187000 }
+        ]
+      }]
+    });
+
+    const { result } = renderHook(() => useTrackedBankAccounts());
+
+    await waitFor(() => expect(result.current).toHaveLength(2));
+    expect(result.current.map(account => account.mask)).toEqual(['4421', 'S602']);
+  });
+
   it('is empty, without calling the bank endpoints, while Plaid is not configured', async () => {
     getPlaidStatus.mockResolvedValue({ enabled: false });
 

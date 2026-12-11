@@ -157,14 +157,14 @@ describe('BankConnections', () => {
       expect(plaidApi.mapBankAccount).not.toHaveBeenCalled();
     });
 
-    it('is not offered for accounts a payment method imports from, cards or investment accounts', async () => {
+    it('is not offered for accounts a payment method imports from, cards, or investment accounts linked to an investment', async () => {
       plaidApi.getBankConnections.mockResolvedValue({
         items: [{
           ...item,
           accounts: [
             { id: 1, name: 'Shared', mask: '5070', type: 'depository', subtype: 'checking', paymentMethodId: 2 },
             { id: 2, name: 'Credit Card', mask: 'KL54', type: 'credit', subtype: 'credit card', paymentMethodId: null },
-            { id: 3, name: 'RRSP', mask: '3B49', type: 'investment', subtype: 'rrsp', paymentMethodId: null, investmentId: null }
+            { id: 3, name: 'RRSP', mask: '3B49', type: 'investment', subtype: 'rrsp', paymentMethodId: null, investmentId: 10 }
           ]
         }]
       });
@@ -173,6 +173,24 @@ describe('BankConnections', () => {
       await screen.findByLabelText('Payment method for Shared');
 
       expect(screen.queryByLabelText('Show balance')).not.toBeInTheDocument();
+    });
+
+    it('offers Show balance on an investment account no investment is linked to (a brokerage account)', async () => {
+      plaidApi.getBankConnections.mockResolvedValue({
+        items: [{
+          ...item,
+          accounts: [{ id: 5, name: 'Cutler Savings', mask: 'S602', type: 'investment', subtype: 'brokerage', paymentMethodId: null, investmentId: null }]
+        }]
+      });
+      plaidApi.setBankAccountShowBalance.mockResolvedValue({ id: 5, showBalance: 1, investmentId: null });
+
+      render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />);
+      const box = await screen.findByLabelText('Show balance');
+      fireEvent.click(box);
+
+      await waitFor(() => expect(plaidApi.setBankAccountShowBalance).toHaveBeenCalledWith(5, true));
+      await waitFor(() => expect(box).toBeChecked());
+      expect(plaidApi.linkBankAccountInvestment).not.toHaveBeenCalled();
     });
   });
 

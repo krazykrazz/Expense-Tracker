@@ -1215,6 +1215,13 @@ const BackupSettings = () => {
             <h3>Recent Updates</h3>
             <div className="changelog">
               <div className="changelog-entry">
+                <div className="changelog-version">v1.38.1</div>
+                <div className="changelog-date">December 11, 2026</div>
+                <ul className="changelog-items">
+                  <li>Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints</li>
+                </ul>
+              </div>
+              <div className="changelog-entry">
                 <div className="changelog-version">v1.38.0</div>
                 <div className="changelog-date">December 9, 2026</div>
                 <ul className="changelog-items">

@@ -119,6 +119,7 @@ vi.mock('../loans/LoanPaymentForm', () => ({
 
 vi.mock('../../hooks/useBankAccountLinks', () => ({ useBankAccountLinks: vi.fn() }));
 vi.mock('../../hooks/useInvestmentBankLinks', () => ({ useInvestmentBankLinks: vi.fn() }));
+vi.mock('../../hooks/useTrackedBankAccounts', () => ({ useTrackedBankAccounts: vi.fn() }));
 vi.mock('../../hooks/useCardBalanceChecks', () => ({ useCardBalanceChecks: vi.fn() }));
 
 // Row components are real — they render simple markup
@@ -131,6 +132,7 @@ import * as paymentMethodApi from '../../services/paymentMethodApi';
 import * as creditCardApi from '../../services/creditCardApi';
 import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
 import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
+import { useTrackedBankAccounts } from '../../hooks/useTrackedBankAccounts';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
 import FinancialOverviewModal from './FinancialOverviewModal';
 
@@ -166,6 +168,7 @@ beforeEach(() => {
   creditCardApi.getCurrentCycleStatus.mockResolvedValue(null);
   useBankAccountLinks.mockReturnValue(new Map());
   useInvestmentBankLinks.mockReturnValue(new Map());
+  useTrackedBankAccounts.mockReturnValue([]);
   useCardBalanceChecks.mockReturnValue(new Map());
 
   global.fetch = vi.fn().mockResolvedValue({
@@ -965,6 +968,22 @@ describe('FinancialOverviewModal', () => {
 
       await waitFor(() => expect(screen.getByTestId('assets-value')).toHaveTextContent('$30000.00'));
       expect(screen.getByTestId('loans-section')).toBeInTheDocument();
+    });
+
+    it('counts the savings accounts set to show their balance in assets and net worth, and lists them', async () => {
+      useTrackedBankAccounts.mockReturnValue([{
+        accountId: 9, institutionName: 'Wealthsimple', accountName: 'Savings', mask: '4421', accountType: 'depository',
+        currentBalance: 5000, availableBalance: null, balanceCurrency: 'CAD', balanceAsOf: new Date().toISOString(),
+        bankStatus: 'ok', bankUpdatedAt: null
+      }]);
+      render(<FinancialOverviewModal {...defaultProps} />);
+
+      // Assets: 25000 investments + 5000 savings; liabilities: 10000
+      await waitFor(() => {
+        expect(screen.getByTestId('assets-value')).toHaveTextContent('$30000.00');
+        expect(screen.getByTestId('net-worth-value')).toHaveTextContent('$20000.00');
+      });
+      expect(within(await screen.findByTestId('overview-bank-accounts')).getByRole('button', { name: /Savings ••4421/ })).toBeInTheDocument();
     });
 
     it('says so and offers a retry when the Overview can\'t load', async () => {

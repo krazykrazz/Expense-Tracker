@@ -7,6 +7,7 @@ import { testEach } from '../../test-utils/parameterized';
 import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
 import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
+import { OPEN_BANK_IMPORT_EVENT } from '../../services/plaidApi';
 
 vi.mock('../../hooks/useBankAccountLinks', () => ({ useBankAccountLinks: vi.fn() }));
 vi.mock('../../hooks/useInvestmentBankLinks', () => ({ useInvestmentBankLinks: vi.fn() }));
@@ -280,6 +281,28 @@ describe('FinancialOverviewSummary', () => {
     fireEvent.click(screen.getByRole('button', { name: /Kids' savings/ }));
     expect(within(screen.getByTestId('overview-kids-savings')).getByRole('button', { name: /Kids RESP/ })).toHaveTextContent(/Bank \$8,120\.40/);
     expect(within(screen.getByTestId('overview-investments')).getAllByText(/^Bank \$/)).toHaveLength(2);
+  });
+
+  it('lists a savings account set to show its balance with no payment method, and opens Connections from it', () => {
+    const asOf = new Date().toISOString();
+    const savings = {
+      accountId: 9, institutionName: 'Wealthsimple', accountName: 'Savings', mask: '4421', accountType: 'depository',
+      currentBalance: 5000, availableBalance: null, balanceCurrency: 'CAD', balanceAsOf: asOf, bankStatus: 'ok', bankUpdatedAt: null
+    };
+    const opened = vi.fn();
+    window.addEventListener(OPEN_BANK_IMPORT_EVENT, opened);
+    render(<FinancialOverviewSummary paymentMethods={[]} loans={[]} investments={[]} trackedAccounts={[savings]} {...handlers()} />);
+
+    const cards = screen.getByTestId('overview-cards');
+    expect(within(cards).getByRole('heading')).toHaveTextContent('Cards & accounts');
+    const accounts = within(cards).getByTestId('overview-bank-accounts');
+    expect(accounts).toHaveTextContent('In the bank · $5,000.00');
+    const row = within(accounts).getByRole('button', { name: /Savings ••4421/ });
+    expect(row).toHaveTextContent('Wealthsimple');
+    expect(row).toHaveTextContent('$5,000.00');
+    fireEvent.click(row);
+    expect(opened.mock.calls[0][0].detail.tab).toBe('connections');
+    window.removeEventListener(OPEN_BANK_IMPORT_EVENT, opened);
   });
 
   it('keeps each balance\'s own time when the times differ, with no block note', () => {

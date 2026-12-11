@@ -66,11 +66,15 @@ const clearSettings = asyncHandler(async (req, res) => {
 
 /**
  * POST /api/plaid/link-token
- * Body: { itemId? } — with itemId, a token to repair that connection (Plaid update mode)
+ * Body: { itemId? } — with itemId, a token to repair that connection (Plaid update mode);
+ * { itemId, selectAccounts: true } also lets the user choose which accounts to share (adding a new one)
  */
 const createLinkToken = asyncHandler(async (req, res) => {
-  const { itemId } = req.body || {};
-  res.json(await plaidService.createLinkToken({ itemId: itemId === undefined || itemId === null ? undefined : positiveId(itemId, 'itemId') }));
+  const { itemId, selectAccounts } = req.body || {};
+  res.json(await plaidService.createLinkToken({
+    itemId: itemId === undefined || itemId === null ? undefined : positiveId(itemId, 'itemId'),
+    ...(selectAccounts === true ? { selectAccounts: true } : {})
+  }));
 });
 
 /** POST /api/plaid/items/:id/reconnected — the user logged in again through update mode */
@@ -155,10 +159,15 @@ const disconnectItem = asyncHandler(async (req, res) => {
 /**
  * PUT /api/plaid/accounts/:id
  * Body: { paymentMethodId: number|null } maps the account to a payment method (null = don't import);
- * { investmentId: number|null } links an investment account to an investment (null = unlink).
+ * { investmentId: number|null } links an investment account to an investment (null = unlink);
+ * { showBalance: boolean } shows a deposit account's balance on the Financial Overview and in net worth.
  */
 const updateAccount = asyncHandler(async (req, res) => {
-  const { paymentMethodId, investmentId } = req.body || {};
+  const { paymentMethodId, investmentId, showBalance } = req.body || {};
+  if (showBalance !== undefined) {
+    res.json(await plaidService.setAccountShowBalance(idParam(req), showBalance));
+    return;
+  }
   res.json(investmentId !== undefined
     ? await plaidService.linkAccountInvestment(idParam(req), investmentId)
     : await plaidService.updateAccountMapping(idParam(req), paymentMethodId ?? null));

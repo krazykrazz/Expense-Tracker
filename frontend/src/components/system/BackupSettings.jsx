@@ -1215,6 +1215,13 @@ const BackupSettings = () => {
             <h3>Recent Updates</h3>
             <div className="changelog">
               <div className="changelog-entry">
+                <div className="changelog-version">v1.40.0</div>
+                <div className="changelog-date">December 11, 2026</div>
+                <ul className="changelog-items">
+                  <li>HELOC draws: link a lender deposit to the loan balance entry it explains; Financial Overview sends one bank connections request instead of three; Plaid spec archived</li>
+                </ul>
+              </div>
+              <div className="changelog-entry">
                 <div className="changelog-version">v1.39.1</div>
                 <div className="changelog-date">December 11, 2026</div>
                 <ul className="changelog-items">

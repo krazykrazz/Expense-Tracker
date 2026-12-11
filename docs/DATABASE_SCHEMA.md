@@ -484,6 +484,7 @@ Bank accounts under an item, the payment method their transactions are imported 
 | source | TEXT NOT NULL | `plaid` (default) or `file`. A file account is created by the first file import into a payment method no Plaid account imports into, and its rows move to the Plaid account (and it is deleted) when a Plaid account is mapped to that payment method |
 | payment_method_id | INTEGER | Payment method for imported expenses; NULL = don't import (ON DELETE SET NULL) |
 | investment_id | INTEGER | Investment an `investment` account is linked to, so its balance shows next to it; NULL = not linked (ON DELETE SET NULL). Added by migration `plaid_accounts_investment_v1`. An account has at most one of `payment_method_id` and `investment_id` (the service clears the other when one is set); several accounts can share one investment |
+| show_balance | INTEGER NOT NULL | 1 = a `depository` account with no payment method (a savings account) shows its balance on the Financial Overview and counts toward net worth; nothing is imported from it. CHECK 0 or 1, default 0. Added by migration `plaid_accounts_show_balance_v1`. Mapping the account to a payment method or linking it to an investment resets it to 0 |
 | current_balance, available_balance, credit_limit | REAL | Balances as received on the last sync (NULL until then or when the bank doesn't send them). For a credit card, `current_balance` is what's owed; `credit_limit − available_balance` also counts pending charges |
 | balance_currency | TEXT | Currency of the balances |
 | balance_as_of | TEXT | When the balances were received (ISO 8601) |
@@ -773,7 +774,7 @@ Migration tracking for database schema changes.
 | migration_name | TEXT NOT NULL UNIQUE | Name of the migration |
 | applied_at | TEXT DEFAULT CURRENT_TIMESTAMP | When the migration was applied |
 
-Current entries written by `runMigrations()`: `consolidated_schema_v1`, `auth_infrastructure_v1`, `dismissed_anomalies_nullable_expense_id_v1`, `performance_compound_indexes_v1`, `analytics_hub_revamp_v1`, `fixed_expenses_payment_method_id_backfill_v1`, `plaid_transactions_pending_v1`, `plaid_account_balances_v1`, `plaid_item_freshness_v1`, `plaid_transactions_pfc_v1`, `plaid_capture_v1`, `plaid_accounts_investment_v1`, `plaid_transactions_split_links_v1`, `plaid_fixed_expense_links_loan_payment_v1`, `investment_values_source_v1`, `plaid_accounts_file_source_v1`. See [Database Migrations](DATABASE_MIGRATIONS.md).
+Current entries written by `runMigrations()`: `consolidated_schema_v1`, `auth_infrastructure_v1`, `dismissed_anomalies_nullable_expense_id_v1`, `performance_compound_indexes_v1`, `analytics_hub_revamp_v1`, `fixed_expenses_payment_method_id_backfill_v1`, `plaid_transactions_pending_v1`, `plaid_account_balances_v1`, `plaid_item_freshness_v1`, `plaid_transactions_pfc_v1`, `plaid_capture_v1`, `plaid_accounts_investment_v1`, `plaid_transactions_split_links_v1`, `plaid_fixed_expense_links_loan_payment_v1`, `investment_values_source_v1`, `plaid_accounts_file_source_v1`, `plaid_accounts_show_balance_v1`. See [Database Migrations](DATABASE_MIGRATIONS.md).
 
 ## Relationships
 

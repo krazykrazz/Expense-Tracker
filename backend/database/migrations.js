@@ -561,6 +561,18 @@ const MIGRATIONS = [
     async apply(db) {
       await runSql(db, "DELETE FROM activity_logs WHERE event_type = 'sync_broadcast'");
     }
+  },
+  {
+    // A deposit account with no payment method (a savings account) can show its balance on the Financial Overview and
+    // count toward net worth, without importing anything from it
+    name: 'plaid_accounts_show_balance_v1',
+    async apply(db) {
+      try {
+        await runSql(db, 'ALTER TABLE plaid_accounts ADD COLUMN show_balance INTEGER NOT NULL DEFAULT 0 CHECK(show_balance IN (0, 1))');
+      } catch (err) {
+        if (!err.message.includes('duplicate column name')) throw err;
+      }
+    }
   }
 ];
 

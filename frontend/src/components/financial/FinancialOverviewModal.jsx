@@ -9,6 +9,8 @@ import { authAwareFetch } from '../../utils/fetchProvider';
 import { useSyncEvent } from '../../hooks/useSyncEvent';
 import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
 import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
+import { useTrackedBankAccounts } from '../../hooks/useTrackedBankAccounts';
+import { bankBalanceOf } from '../bank-import/bankBalanceUtils';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
 import BankLinkedBadge from '../bank-import/BankLinkedBadge';
 import BankBalance from '../bank-import/BankBalance';
@@ -43,16 +45,19 @@ const sumActivePropertyValue = (loans) => (loans || [])
   .filter(l => !l.is_paid_off && l.loan_type === 'mortgage')
   .reduce((sum, l) => sum + (Number(l.estimated_property_value) || 0), 0);
 
-const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0, loans = [] }) => {
-  const totalAssets = totalInvestments + totalPropertyValue;
+const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0, totalBankBalances = 0, loans = [] }) => {
+  const totalAssets = totalInvestments + totalPropertyValue + totalBankBalances;
   const netWorth = totalAssets - totalDebt;
   const isPositive = netWorth >= 0;
-  const assetsTitle = totalPropertyValue > 0
-    ? `Investments ${formatCurrency(totalInvestments)} + property value ${formatCurrency(totalPropertyValue)} (RESPs are not counted)`
-    : 'Investments plus estimated property value of active mortgages (RESPs are not counted)';
+  const assetsTitle = [
+    `Investments ${formatCurrency(totalInvestments)}`,
+    totalPropertyValue > 0 ? `property value ${formatCurrency(totalPropertyValue)}` : null,
+    totalBankBalances > 0 ? `savings ${formatCurrency(totalBankBalances)}` : null
+  ].filter(Boolean).join(' + ') + ' (RESPs are not counted)';
   const assetParts = composition([
     { key: 'property', label: 'Property', value: totalPropertyValue },
-    { key: 'investments', label: 'Investments', value: totalInvestments }
+    { key: 'investments', label: 'Investments', value: totalInvestments },
+    { key: 'savings', label: 'Savings', value: totalBankBalances }
   ]);
   const debtParts = composition(
     (loans || []).filter(l => !l.is_paid_off).map(l => ({ key: String(l.id), label: l.name, value: l.currentBalance })),
@@ -1113,6 +1118,9 @@ const FinancialOverviewModal = ({
   const [overviewInvestments, setOverviewInvestments] = useState(null);
   const [overviewError, setOverviewError] = useState(false);
   const [openItem, setOpenItem] = useState(null);
+  // Savings accounts set to show their balance (Bank Import → Connections): listed on the Overview, counted in net worth
+  const trackedAccounts = useTrackedBankAccounts();
+  const totalBankBalances = trackedAccounts.reduce((sum, account) => sum + (bankBalanceOf([account])?.total ?? 0), 0);
 
   // Each opening starts on the tab it was asked for (reminders and the expense form link to a section)
   useEffect(() => {
@@ -1258,7 +1266,7 @@ const FinancialOverviewModal = ({
             <h2><Icon name="briefcase" size={22} className="modal-title-icon" />Financial Overview</h2>
             <button className="financial-modal-close" onClick={handleClose} aria-label="Close">✕</button>
           </div>
-          <NetWorthSummary totalInvestments={totalInvestments} totalDebt={totalDebt} totalPropertyValue={totalPropertyValue} loans={overviewLoans} />
+          <NetWorthSummary totalInvestments={totalInvestments} totalDebt={totalDebt} totalPropertyValue={totalPropertyValue} totalBankBalances={totalBankBalances} loans={overviewLoans} />
           <FinancialTabs activeTab={activeTab} counts={tabCounts} onSelect={selectTab} />
         </div>
 
@@ -1283,6 +1291,7 @@ const FinancialOverviewModal = ({
                 paymentMethods={creditCardMethods}
                 loans={overviewLoans}
                 investments={overviewInvestments}
+                trackedAccounts={trackedAccounts}
                 highlightLoanIds={highlightLoanIds}
                 highlightInvestmentIds={highlightInvestmentIds}
                 monthLabel={year && month ? formatMonthYear(year, month) : null}

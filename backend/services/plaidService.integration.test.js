@@ -208,6 +208,20 @@ describe('plaidService', () => {
       await expect(plaidService.createLinkToken({ itemId: 99999 })).rejects.toMatchObject({ statusCode: 404 });
     });
 
+    test('a token that lets the user add accounts asks Plaid for account selection, and only in update mode', async () => {
+      const item = await connect();
+      client.linkTokenCreate.mockResolvedValue({ data: { link_token: 'link-select', expiration: 'x' } });
+
+      await plaidService.createLinkToken({ itemId: item.id, selectAccounts: true });
+      await plaidService.createLinkToken({ itemId: item.id });
+      await plaidService.createLinkToken({ selectAccounts: true });
+
+      const [withSelection, plain, newBank] = client.linkTokenCreate.mock.calls.map(([request]) => request);
+      expect(withSelection.update).toEqual({ account_selection_enabled: true });
+      expect(plain).not.toHaveProperty('update');
+      expect(newBank).not.toHaveProperty('update');
+    });
+
     test('reconnected clears the error, logs it, syncs at once, and uses no Trial slot', async () => {
       process.env.PLAID_ENV = 'production';
       const item = await connect();
@@ -1329,6 +1343,76 @@ describe('plaidService', () => {
 
       await expect(plaidService.updateAccountMapping(fileAccount, 2)).rejects.toMatchObject({ statusCode: 404 });
       await expect(plaidService.linkAccountInvestment(fileAccount, null)).rejects.toMatchObject({ statusCode: 404 });
+    });
+  });
+
+  describe('setAccountShowBalance', () => {
+    const connectSavings = async (type = 'depository') => {
+      client.itemPublicTokenExchange.mockResolvedValueOnce({ data: { access_token: 'access-sav', item_id: 'item-sav' } });
+      client.accountsGet.mockResolvedValueOnce({ data: { accounts: [account('acc-sav', { type })] } });
+      return (await plaidService.connectItem({ publicToken: 'public-token', institutionName: 'Savings bank' })).accounts[0];
+    };
+    const showFlag = (id) => get('SELECT show_balance AS shown, payment_method_id AS pm FROM plaid_accounts WHERE id = ?', [id]);
+
+    test('shows a deposit account balance and stops again, logging each change once', async () => {
+      const savings = await connectSavings();
+      expect(savings.showBalance).toBe(0);
+      activityLogService.logEvent.mockClear();
+
+      expect(await plaidService.setAccountShowBalance(savings.id, true)).toMatchObject({ showBalance: 1 });
+      await plaidService.setAccountShowBalance(savings.id, true);
+      expect(await plaidService.setAccountShowBalance(savings.id, false)).toMatchObject({ showBalance: 0 });
+
+      const events = activityLogService.logEvent.mock.calls.filter(([type]) => type === 'plaid_account_updated');
+      expect(events.map(([, entity, id, text, metadata]) => [entity, id, text, metadata.showBalance])).toEqual([
+        ['plaid_account', savings.id, 'Bank account "Account acc-sav ••1234" now shows its balance', true],
+        ['plaid_account', savings.id, 'Bank account "Account acc-sav ••1234" no longer shows its balance', false]
+      ]);
+    });
+
+    test('only a deposit account with no payment method can show its balance', async () => {
+      const card = await connectSavings('credit');
+      const savings = await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type) VALUES (?, 'acc-dep', 'Savings', 'depository')", [card.plaidItemId]);
+
+      await expect(plaidService.setAccountShowBalance(card.id, true)).rejects.toMatchObject({ statusCode: 400 });
+      await expect(plaidService.setAccountShowBalance(savings, 'yes')).rejects.toMatchObject({ statusCode: 400 });
+      await expect(plaidService.setAccountShowBalance(99999, true)).rejects.toMatchObject({ statusCode: 404 });
+      await plaidService.updateAccountMapping(savings, 2);
+      await expect(plaidService.setAccountShowBalance(savings, true)).rejects.toMatchObject({ statusCode: 400 });
+      expect((await showFlag(card.id)).shown).toBe(0);
+    });
+
+    test('mapping the account to a payment method stops showing it on its own', async () => {
+      const savings = await connectSavings();
+      await plaidService.setAccountShowBalance(savings.id, true);
+
+      await plaidService.updateAccountMapping(savings.id, 2);
+
+      expect(await showFlag(savings.id)).toEqual({ shown: 0, pm: 2 });
+    });
+
+    test('a balance change on a shown account is logged like a mapped one', async () => {
+      const savings = await connectSavings();
+      await plaidService.setAccountShowBalance(savings.id, true);
+      const withBalance = (current) => ({ data: { accounts: [account('acc-sav', { type: 'depository', balances: { current, iso_currency_code: 'CAD' } })] } });
+      client.transactionsSync.mockResolvedValueOnce(page());
+      client.accountsGet.mockResolvedValueOnce(withBalance(5000));
+      await plaidService.syncItem(savings.plaidItemId, 'scheduled');
+
+      client.transactionsSync.mockResolvedValueOnce(page());
+      client.accountsGet.mockResolvedValueOnce(withBalance(5000));
+      activityLogService.logEvent.mockClear();
+      await plaidService.syncItem(savings.plaidItemId, 'scheduled');
+      expect(activityLogService.logEvent).not.toHaveBeenCalled();
+
+      client.transactionsSync.mockResolvedValueOnce(page());
+      client.accountsGet.mockResolvedValueOnce(withBalance(5100));
+      await plaidService.syncItem(savings.plaidItemId, 'scheduled');
+      expect(activityLogService.logEvent).toHaveBeenCalledWith(
+        'plaid_sync_completed', 'plaid_transaction', null,
+        expect.stringContaining('balance $5,000.00 → $5,100.00'),
+        expect.objectContaining({ balances: [expect.objectContaining({ field: 'balance', from: 5000, to: 5100 })] })
+      );
     });
   });
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { useBankAccountLinks } from './useBankAccountLinks';
 import { useInvestmentBankLinks } from './useInvestmentBankLinks';
+import { useTrackedBankAccounts } from './useTrackedBankAccounts';
 import { getPlaidStatus, getBankConnections } from '../services/plaidApi';
 
 vi.mock('../services/plaidApi', () => ({
@@ -136,5 +137,38 @@ describe('useInvestmentBankLinks (spec 4.1a)', () => {
     act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
 
     await waitFor(() => expect(result.current.size).toBe(2));
+  });
+});
+
+describe('useTrackedBankAccounts', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const savingsItems = [{
+    id: 1, institutionName: 'Wealthsimple', status: 'ok', bankUpdatedAt: '2026-12-11T10:00:00Z', accounts: [
+      { id: 1, name: 'Savings', mask: '4421', type: 'depository', showBalance: 1, paymentMethodId: null, currentBalance: 5000, balanceCurrency: 'CAD', balanceAsOf: '2026-12-11T11:00:00Z' },
+      { id: 2, name: 'Property Tax', mask: '7943', type: 'depository', showBalance: 0, paymentMethodId: null, currentBalance: 0 },
+      { id: 3, name: 'Shared', mask: '5070', type: 'depository', showBalance: 1, paymentMethodId: 8, currentBalance: 725.87 },
+      { id: 4, name: 'Credit Card', mask: 'KL54', type: 'credit', showBalance: 1, paymentMethodId: null, currentBalance: 10 }
+    ]
+  }];
+
+  it('lists only the deposit accounts set to show their balance that no payment method uses', async () => {
+    getPlaidStatus.mockResolvedValue({ enabled: true });
+    getBankConnections.mockResolvedValue({ items: savingsItems });
+
+    const { result } = renderHook(() => useTrackedBankAccounts());
+
+    await waitFor(() => expect(result.current).toHaveLength(1));
+    expect(result.current[0]).toMatchObject({ accountId: 1, accountName: 'Savings', mask: '4421', currentBalance: 5000, institutionName: 'Wealthsimple' });
+  });
+
+  it('is empty, without calling the bank endpoints, while Plaid is not configured', async () => {
+    getPlaidStatus.mockResolvedValue({ enabled: false });
+
+    const { result } = renderHook(() => useTrackedBankAccounts());
+
+    await waitFor(() => expect(getPlaidStatus).toHaveBeenCalled());
+    expect(getBankConnections).not.toHaveBeenCalled();
+    expect(result.current).toEqual([]);
   });
 });

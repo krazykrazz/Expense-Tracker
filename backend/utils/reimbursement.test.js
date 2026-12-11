@@ -60,6 +60,18 @@ describe('reimbursement rules', () => {
     expect(rankDeposit([{ ...expense, repaidByBank: 450 }], 7500, txn)[0].tags).toEqual([]);
   });
 
+  test('deposits: an expense entered by hand down to $0.00 is still offered while its reimbursement is unclaimed', () => {
+    const txn = { name: 'JATOM SYSTEM IN - Direct deposit' };
+    const entered = { id: 1, date: '2026-09-23', place: 'Calabogie Brewing Co.', notes: null, amount: 0, originalCost: 223.78, repaidByBank: 0 };
+
+    const [listed] = rankDeposit([entered], 22378, txn);
+    expect(listed.tags).toEqual(['entered']);
+    expect(suggestedAmount(listed, 22378)).toBe(223.78);
+    // A bank row already claimed it, or nothing was ever reimbursed: nothing left
+    expect(rankDeposit([{ ...entered, repaidByBank: 223.78 }], 22378, txn)).toEqual([]);
+    expect(rankDeposit([{ ...entered, originalCost: null }], 22378, txn)).toEqual([]);
+  });
+
   test('what to pre-fill: the deposit, or what is left, or the entered amount as it is', () => {
     expect(suggestedAmount({ amount: 80, originalCost: null, tags: [] }, 2500)).toBe(25);
     expect(suggestedAmount({ amount: 10, originalCost: null, tags: [] }, 2500)).toBe(10);

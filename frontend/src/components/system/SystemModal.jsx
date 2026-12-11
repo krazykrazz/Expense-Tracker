@@ -452,6 +452,16 @@ const SystemModal = () => {
           <div className="changelog">
             <div className="changelog-entry">
               <div className="changelog-version">
+                v1.40.0
+                {isCurrentVersion('v1.40.0') && <span className="current-version-badge">Current Version</span>}
+              </div>
+              <div className="changelog-date">December 11, 2026</div>
+              <ul className="changelog-items">
+                <li>HELOC draws: link a lender deposit to the loan balance entry it explains; Financial Overview sends one bank connections request instead of three; Plaid spec archived</li>
+              </ul>
+            </div>
+            <div className="changelog-entry">
+              <div className="changelog-version">
                 v1.39.1
                 {isCurrentVersion('v1.39.1') && <span className="current-version-badge">Current Version</span>}
               </div>

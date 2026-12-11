@@ -355,8 +355,9 @@ class PlaidService {
   }
 
   /**
-   * Show (or stop showing) a deposit account's balance on the Financial Overview, counted in net worth, for a
-   * savings account that no payment method imports from. Nothing is imported.
+   * Show (or stop showing) an account's balance on the Financial Overview, counted in net worth, for a deposit
+   * account (savings) or an investment account (a brokerage account) that no payment method imports from and no
+   * investment is linked to. Nothing is imported.
    */
   async setAccountShowBalance(accountId, showBalance) {
     const account = await plaidRepository.findAccountById(accountId);
@@ -367,11 +368,14 @@ class PlaidService {
       throw fail('showBalance must be true or false', 400);
     }
     if (showBalance) {
-      if (account.type !== 'depository') {
-        throw fail('Only a deposit account can show its balance', 400);
+      if (account.type !== 'depository' && account.type !== 'investment') {
+        throw fail('Only a deposit or investment account can show its balance', 400);
       }
       if (account.paymentMethodId != null) {
         throw fail('This account is mapped to a payment method, which already shows its balance', 400);
+      }
+      if (account.investmentId != null) {
+        throw fail('This account is linked to an investment, which already shows its balance', 400);
       }
     }
 

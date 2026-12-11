@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.40.0] - 2026-12-11
+
+### HELOC draws: link a lender deposit to the loan balance entry it explains; Financial Overview sends one bank connections request instead of three; Plaid spec archived
+
 ## [1.39.1] - 2026-12-11
 
 ### Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed (\.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand \.00 insurance claim to its payout

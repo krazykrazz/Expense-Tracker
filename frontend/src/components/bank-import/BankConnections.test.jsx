@@ -21,6 +21,7 @@ vi.mock('../../services/plaidApi', () => ({
   disconnectBank: vi.fn(),
   mapBankAccount: vi.fn(),
   linkBankAccountInvestment: vi.fn(),
+  setBankAccountShowBalance: vi.fn(),
   importBankFile: vi.fn(),
   importPaymentMethodFile: vi.fn(),
   getFileAccounts: vi.fn(),
@@ -111,6 +112,68 @@ describe('BankConnections', () => {
 
     await waitFor(() => expect(plaidApi.mapBankAccount).toHaveBeenCalledWith(7, 2));
     await waitFor(() => expect(select.value).toBe('2'));
+  });
+
+  describe('savings accounts that only show their balance', () => {
+    it('Add accounts opens Plaid update mode with account selection on a healthy bank, without a Trial slot', async () => {
+      const confirm = vi.spyOn(window, 'confirm');
+      plaidApi.createLinkToken.mockResolvedValue({ linkToken: 'link-select-1' });
+      plaidApi.reconnectBank.mockResolvedValue({ item: { ...item, status: 'ok' }, sync: { added: 0 } });
+      plaidApi.getPlaidStatus.mockResolvedValue(production);
+
+      render(<BankConnections status={production} onStatusChange={vi.fn()} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Add accounts' }));
+
+      await waitFor(() => expect(plaidApi.createLinkToken).toHaveBeenCalledWith(1, { selectAccounts: true }));
+      expect(confirm).not.toHaveBeenCalled();
+
+      await act(() => usePlaidLink.mock.calls.at(-1)[0].onSuccess('public-ignored', {}));
+
+      expect(plaidApi.reconnectBank).toHaveBeenCalledWith(1);
+      expect(plaidApi.connectBank).not.toHaveBeenCalled();
+      expect(await screen.findByRole('status')).toHaveTextContent('Updated the accounts shared with Test Bank');
+    });
+
+    it('is not offered while the bank needs a login (Reconnect does that)', async () => {
+      plaidApi.getBankConnections.mockResolvedValue({ items: [{ ...item, status: 'needs_login', lastError: 'ITEM_LOGIN_REQUIRED' }] });
+
+      render(<BankConnections status={production} onStatusChange={vi.fn()} />);
+      await screen.findByRole('button', { name: 'Reconnect' });
+
+      expect(screen.queryByRole('button', { name: 'Add accounts' })).not.toBeInTheDocument();
+    });
+
+    it('offers Show balance on a deposit account no payment method uses, and saves it without mapping anything', async () => {
+      plaidApi.setBankAccountShowBalance.mockResolvedValue({ ...item.accounts[0], showBalance: 1 });
+
+      render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />);
+      const box = await screen.findByLabelText('Show balance');
+
+      expect(box).not.toBeChecked();
+      fireEvent.click(box);
+
+      await waitFor(() => expect(plaidApi.setBankAccountShowBalance).toHaveBeenCalledWith(7, true));
+      await waitFor(() => expect(box).toBeChecked());
+      expect(plaidApi.mapBankAccount).not.toHaveBeenCalled();
+    });
+
+    it('is not offered for accounts a payment method imports from, cards or investment accounts', async () => {
+      plaidApi.getBankConnections.mockResolvedValue({
+        items: [{
+          ...item,
+          accounts: [
+            { id: 1, name: 'Shared', mask: '5070', type: 'depository', subtype: 'checking', paymentMethodId: 2 },
+            { id: 2, name: 'Credit Card', mask: 'KL54', type: 'credit', subtype: 'credit card', paymentMethodId: null },
+            { id: 3, name: 'RRSP', mask: '3B49', type: 'investment', subtype: 'rrsp', paymentMethodId: null, investmentId: null }
+          ]
+        }]
+      });
+
+      render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />);
+      await screen.findByLabelText('Payment method for Shared');
+
+      expect(screen.queryByLabelText('Show balance')).not.toBeInTheDocument();
+    });
   });
 
   describe('investment accounts (spec 4.1a)', () => {

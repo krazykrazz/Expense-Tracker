@@ -4,7 +4,7 @@ const PUBLIC_ITEM_COLUMNS = `id, item_id AS itemId, institution_name AS institut
   last_error AS lastError, bank_updated_at AS bankUpdatedAt, bank_update_failed_at AS bankUpdateFailedAt,
   institution_status AS institutionStatus, institution_status_since AS institutionStatusSince, created_at AS createdAt`;
 const ACCOUNT_COLUMNS = `id, plaid_item_id AS plaidItemId, account_id AS accountId, name, mask, type, subtype, payment_method_id AS paymentMethodId,
-  investment_id AS investmentId, source,
+  investment_id AS investmentId, source, show_balance AS showBalance,
   current_balance AS currentBalance, available_balance AS availableBalance, balance_currency AS balanceCurrency, balance_as_of AS balanceAsOf`;
 const TXN_COLUMNS = `pt.id, pt.transaction_id AS transactionId, pt.plaid_account_id AS plaidAccountId, pt.amount,
   pt.iso_currency_code AS isoCurrencyCode, pt.date, pt.authorized_date AS authorizedDate, pt.name,
@@ -122,14 +122,14 @@ class PlaidRepository {
   }
 
   /**
-   * Stored balances of a bank's accounts that import into a payment method or are linked to an investment
-   * (compared before and after a balance refresh, for the activity log).
+   * Stored balances of a bank's accounts that import into a payment method, are linked to an investment or show their
+   * balance (compared before and after a balance refresh, for the activity log).
    */
   async findMappedAccountBalances(plaidItemId) {
     return dbHelper.queryAll(
       `SELECT account_id AS accountId, name, mask, current_balance AS currentBalance, available_balance AS availableBalance
        FROM plaid_accounts
-       WHERE plaid_item_id = ? AND (payment_method_id IS NOT NULL OR investment_id IS NOT NULL) ORDER BY name, id`,
+       WHERE plaid_item_id = ? AND (payment_method_id IS NOT NULL OR investment_id IS NOT NULL OR show_balance = 1) ORDER BY name, id`,
       [plaidItemId]
     );
   }
@@ -163,10 +163,11 @@ class PlaidRepository {
     return rows.map(row => row.paymentMethodId);
   }
 
-  /** Map an account to a payment method (null = don't import). A payment method replaces an investment link. */
+  /** Map an account to a payment method (null = don't import). A payment method replaces an investment link and its own balance display. */
   async updateAccountPaymentMethod(id, paymentMethodId) {
     const { changes } = await dbHelper.execute(
-      'UPDATE plaid_accounts SET payment_method_id = ?1, investment_id = CASE WHEN ?1 IS NULL THEN investment_id ELSE NULL END WHERE id = ?2',
+      `UPDATE plaid_accounts SET payment_method_id = ?1, investment_id = CASE WHEN ?1 IS NULL THEN investment_id ELSE NULL END,
+         show_balance = CASE WHEN ?1 IS NULL THEN show_balance ELSE 0 END WHERE id = ?2`,
       [paymentMethodId, id]
     );
     return changes === 0 ? null : this.findAccountById(id);
@@ -175,9 +176,16 @@ class PlaidRepository {
   /** Link an account to an investment (null = unlink). An investment replaces a payment-method mapping. */
   async updateAccountInvestment(id, investmentId) {
     const { changes } = await dbHelper.execute(
-      'UPDATE plaid_accounts SET investment_id = ?1, payment_method_id = CASE WHEN ?1 IS NULL THEN payment_method_id ELSE NULL END WHERE id = ?2',
+      `UPDATE plaid_accounts SET investment_id = ?1, payment_method_id = CASE WHEN ?1 IS NULL THEN payment_method_id ELSE NULL END,
+         show_balance = CASE WHEN ?1 IS NULL THEN show_balance ELSE 0 END WHERE id = ?2`,
       [investmentId, id]
     );
+    return changes === 0 ? null : this.findAccountById(id);
+  }
+
+  /** Show (or stop showing) an account's balance on the Financial Overview. */
+  async updateAccountShowBalance(id, showBalance) {
+    const { changes } = await dbHelper.execute('UPDATE plaid_accounts SET show_balance = ? WHERE id = ?', [showBalance ? 1 : 0, id]);
     return changes === 0 ? null : this.findAccountById(id);
   }
 

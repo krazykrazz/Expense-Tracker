@@ -180,6 +180,17 @@ describe('plaid routes', () => {
     expect(plaidService.updateAccountMapping).not.toHaveBeenCalled();
   });
 
+  test('PUT /accounts/:id with showBalance only changes whether the balance shows', async () => {
+    plaidService.setAccountShowBalance.mockResolvedValue({ id: 5, showBalance: 1 });
+
+    const res = await request(app).put('/api/plaid/accounts/5').send({ showBalance: true });
+
+    expect(res.status).toBe(200);
+    expect(plaidService.setAccountShowBalance).toHaveBeenCalledWith(5, true);
+    expect(plaidService.updateAccountMapping).not.toHaveBeenCalled();
+    expect(plaidService.linkAccountInvestment).not.toHaveBeenCalled();
+  });
+
   test('GET /inbox defaults to new / To review and forwards the status and bucket filters', async () => {
     plaidInboxService.listInbox.mockResolvedValue({ transactions: [], hiddenUnmapped: 0 });
 
@@ -301,6 +312,16 @@ describe('plaid routes', () => {
     // "2abc" must not be read as connection 2
     expect(loose.status).toBe(400);
     expect(plaidService.createLinkToken).toHaveBeenCalledTimes(2);
+  });
+
+  test('POST /link-token passes selectAccounts only when it is exactly true', async () => {
+    plaidService.createLinkToken.mockResolvedValue({ linkToken: 'link-x' });
+
+    await request(app).post('/api/plaid/link-token').send({ itemId: 2, selectAccounts: true });
+    await request(app).post('/api/plaid/link-token').send({ itemId: 2, selectAccounts: 'yes' });
+
+    expect(plaidService.createLinkToken).toHaveBeenNthCalledWith(1, { itemId: 2, selectAccounts: true });
+    expect(plaidService.createLinkToken).toHaveBeenNthCalledWith(2, { itemId: 2 });
   });
 
   test('POST /items/:id/reconnected', async () => {

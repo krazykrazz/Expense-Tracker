@@ -10,10 +10,11 @@ import { useSyncEvent } from './useSyncEvent';
  * Reloads when settings change and on every `plaid` sync event (mappings can change in another tab); only the
  * newest load may update the links, so a slower earlier one can't overwrite them.
  * @param {'paymentMethodId'|'investmentId'} key
+ * @param {(items: Array<object>, key: string) => *} [group] how the connections become the result (default: grouped by `key`)
  * @returns {Map<number, Array<object>>} see toBankLink
  */
-export function useBankLinks(key) {
-  const [links, setLinks] = useState(() => new Map());
+export function useBankLinks(key, group = groupBankLinks) {
+  const [links, setLinks] = useState(() => group([], key));
   const requestRef = useRef(0);
 
   const load = useCallback(async (signal) => {
@@ -22,15 +23,15 @@ export function useBankLinks(key) {
     try {
       const status = await getPlaidStatus({ signal });
       if (!status || !status.enabled) {
-        if (current()) setLinks(new Map());
+        if (current()) setLinks(group([], key));
         return;
       }
       const { items } = await getBankConnections({ signal });
-      if (current()) setLinks(groupBankLinks(items, key));
+      if (current()) setLinks(group(items, key));
     } catch (err) {
-      if (err.name !== 'AbortError' && current()) setLinks(new Map());
+      if (err.name !== 'AbortError' && current()) setLinks(group([], key));
     }
-  }, [key]);
+  }, [key, group]);
 
   useEffect(() => {
     const controller = new AbortController();

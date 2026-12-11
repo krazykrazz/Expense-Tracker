@@ -1,7 +1,7 @@
 import {
   addInboxTransaction, matchInboxTransaction, matchInboxTransactionToFixed, matchInboxTransactionToIncome,
   addInboxTransactionAsIncome, cardPaymentInboxTransaction, contributionInboxTransaction, ignoreInboxTransaction, unignoreInboxTransaction,
-  applyInsuranceToInboxTransaction, applyReimbursementToInboxTransaction, setInboxTransactionBucket, splitBankTransaction
+  applyInsuranceToInboxTransaction, applyReimbursementToInboxTransaction, linkLoanBalanceToInboxTransaction, setInboxTransactionBucket, splitBankTransaction
 } from '../../../services/plaidApi';
 
 /**
@@ -35,6 +35,9 @@ export const INBOX_ACTIONS = {
   contribution: { run: (id, investmentId) => contributionInboxTransaction(id, investmentId), changesData: true },
   insurance: { run: (id, claims) => applyInsuranceToInboxTransaction(id, claims), changesData: true },
   reimbursement: { run: (id, expenses) => applyReimbursementToInboxTransaction(id, expenses), changesData: true },
+  // A lender's deposit linked to the loan balance entry it explains (spec 3.10); the payload is the entry id. Nothing
+  // but the Inbox changes: the typed balance stays as it is
+  loanBalance: { run: (id, loanBalanceId) => linkLoanBalanceToInboxTransaction(id, loanBalanceId), changesData: false },
   // Match the charge to several expenses already entered (spec 3.9); the payload is their ids
   split: { run: (id, expenseIds) => splitBankTransaction(id, expenseIds), changesData: true },
   ignore: { run: (id) => ignoreInboxTransaction(id), changesData: false },

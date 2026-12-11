@@ -1,6 +1,6 @@
 # Budget Plan: savings/investment allocations and remaining money
 
-> **Status: complete.** Shipped in v1.13.0 (commit 429cad8); archived 2026-11-07. Follow-up: [budget-plan-integration](../budget-plan-integration/spec.md). Contribution tracking (did the planned saving happen?) is planned in [plaid-bank-sync 3.3](../../plaid-bank-sync/spec.md).
+> **Status: complete.** Shipped in v1.13.0 (commit 429cad8); archived 2026-11-07. Follow-up: [budget-plan-integration](../budget-plan-integration/spec.md). Contribution tracking (did the planned saving happen?) was built per investment in [plaid-bank-sync 3.3](../plaid-bank-sync/spec.md).
 
 ## Summary
 

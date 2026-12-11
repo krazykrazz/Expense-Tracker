@@ -5,6 +5,7 @@ const plaidReviewService = require('../services/plaidReviewService');
 const plaidSettlementService = require('../services/plaidSettlementService');
 const plaidCardPaymentService = require('../services/plaidCardPaymentService');
 const plaidContributionService = require('../services/plaidContributionService');
+const plaidLoanBalanceService = require('../services/plaidLoanBalanceService');
 const plaidInsuranceService = require('../services/plaidInsuranceService');
 const plaidReimbursementService = require('../services/plaidReimbursementService');
 const plaidSplitService = require('../services/plaidSplitService');
@@ -304,6 +305,29 @@ const unlinkInsurance = asyncHandler(async (req, res) => {
   res.json(await plaidInsuranceService.unlink(inboxIdParam(req), tabIdOf(req)));
 });
 
+/** GET /api/plaid/inbox/:id/loan-balance-candidates — lines of credit with their recent balance entries (spec 3.10) */
+const getLoanBalanceCandidates = asyncHandler(async (req, res) => {
+  res.json(await plaidLoanBalanceService.candidates(inboxIdParam(req)));
+});
+
+/**
+ * POST /api/plaid/inbox/:id/loan-balance
+ * Body: { loanBalanceId } — link a lender's deposit to the balance entry it explains; the balance is not changed
+ */
+const linkLoanBalance = asyncHandler(async (req, res) => {
+  res.status(201).json(await plaidLoanBalanceService.link(inboxIdParam(req), req.body || {}));
+});
+
+/** DELETE /api/plaid/inbox/:id/loan-balance — undo: the deposit returns to the Inbox */
+const unlinkLoanBalance = asyncHandler(async (req, res) => {
+  res.json(await plaidLoanBalanceService.unlink(inboxIdParam(req)));
+});
+
+/** GET /api/plaid/loans/:id/draws — the deposits linked to a loan's balance entries */
+const getLoanDraws = asyncHandler(async (req, res) => {
+  res.json({ draws: await plaidLoanBalanceService.drawsForLoan(idParam(req)) });
+});
+
 /** GET /api/plaid/inbox/:id/reimbursement-candidates?all=true — expenses a card refund or a deposit could repay */
 const getReimbursementCandidates = asyncHandler(async (req, res) => {
   res.json(await plaidReimbursementService.candidates(inboxIdParam(req), { all: req.query.all === 'true' }));
@@ -408,6 +432,10 @@ module.exports = {
   getInsuranceCandidates,
   applyInsurance,
   unlinkInsurance,
+  getLoanBalanceCandidates,
+  linkLoanBalance,
+  unlinkLoanBalance,
+  getLoanDraws,
   getReimbursementCandidates,
   applyReimbursement,
   unlinkReimbursement,

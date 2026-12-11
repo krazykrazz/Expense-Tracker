@@ -57,17 +57,17 @@ describe('Consolidated Schema – Unit Tests', () => {
     'credit_card_billing_cycles', 'activity_logs', 'settings', 'users',
     'plaid_items', 'plaid_accounts', 'plaid_transactions', 'plaid_fixed_expense_links', 'plaid_income_links',
     'plaid_card_payment_links', 'plaid_insurance_links', 'plaid_reimbursement_links', 'plaid_split_links',
-    'plaid_contribution_links'
+    'plaid_contribution_links', 'plaid_loan_balance_links'
   ];
 
-  test('creates exactly 37 tables', async () => {
+  test('creates exactly 38 tables', async () => {
     const rows = await dbAll(
       db,
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
     );
     const tableNames = rows.map(r => r.name).sort();
     expect(tableNames).toEqual([...EXPECTED_TABLES].sort());
-    expect(tableNames).toHaveLength(37);
+    expect(tableNames).toHaveLength(38);
   });
 
   test('plaid_transactions allows one bank transaction per expense', async () => {

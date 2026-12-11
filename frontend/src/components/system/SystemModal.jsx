@@ -452,6 +452,16 @@ const SystemModal = () => {
           <div className="changelog">
             <div className="changelog-entry">
               <div className="changelog-version">
+                v1.38.1
+                {isCurrentVersion('v1.38.1') && <span className="current-version-badge">Current Version</span>}
+              </div>
+              <div className="changelog-date">December 11, 2026</div>
+              <ul className="changelog-items">
+                <li>Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints</li>
+              </ul>
+            </div>
+            <div className="changelog-entry">
+              <div className="changelog-version">
                 v1.38.0
                 {isCurrentVersion('v1.38.0') && <span className="current-version-badge">Current Version</span>}
               </div>

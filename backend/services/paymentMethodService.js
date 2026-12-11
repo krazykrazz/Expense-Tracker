@@ -360,13 +360,8 @@ class PaymentMethodService {
     const today = new Date();
     let startDate, endDate;
 
-    if (paymentMethod.type === 'credit_card' && 
-        paymentMethod.billing_cycle_start && 
-        paymentMethod.billing_cycle_end) {
-      const billingCycle = paymentMethodBillingCycleService.calculateCurrentBillingCycle(
-        paymentMethod.billing_cycle_start,
-        paymentMethod.billing_cycle_end
-      );
+    if (paymentMethod.type === 'credit_card') {
+      const billingCycle = paymentMethodBillingCycleService.getCycleWindow(paymentMethod);
       if (billingCycle) {
         startDate = billingCycle.startDate;
         endDate = billingCycle.endDate;
@@ -472,13 +467,13 @@ class PaymentMethodService {
     
     const daysUntilDue = paymentMethodBillingCycleService.calculateDaysUntilDue(paymentMethod.payment_due_day);
     
-    const billingCycle = paymentMethodBillingCycleService.calculateCurrentBillingCycle(
-      paymentMethod.billing_cycle_start,
-      paymentMethod.billing_cycle_end
-    );
-    
+    const billingCycle = paymentMethodBillingCycleService.getCycleWindow(paymentMethod);
+
     const currentCycleDetails = await paymentMethodBillingCycleService.getCurrentBillingCycleDetails(id);
     const expenseCount = await this.getExpenseCountForCurrentPeriod(paymentMethod);
+    const cycleProjectedBalance = currentCycleDetails
+      ? await paymentMethodBalanceService.calculateBalanceAsOf(id, currentCycleDetails.end_date)
+      : null;
     
     return {
       ...paymentMethod,
@@ -492,7 +487,8 @@ class PaymentMethodService {
         transaction_count: currentCycleDetails.transaction_count,
         total_amount: currentCycleDetails.total_amount,
         payment_count: currentCycleDetails.payment_count,
-        payment_total: currentCycleDetails.payment_total
+        payment_total: currentCycleDetails.payment_total,
+        projected_balance: cycleProjectedBalance
       } : null,
       utilization_percentage: utilizationPercentage,
       days_until_due: daysUntilDue,

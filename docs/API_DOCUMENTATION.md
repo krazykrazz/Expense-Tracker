@@ -1018,17 +1018,30 @@ Content-Type: application/json
     "full_name": "CIBC Mastercard",
     "credit_limit": 5000.00,
     "current_balance": 1250.50,
+    "statement_balance": 0,
+    "projected_balance": 1350.50,
+    "has_pending_expenses": true,
     "payment_due_day": 15,
-    "billing_cycle_start": 16,
-    "billing_cycle_end": 15,
+    "billing_cycle_day": 15,
     "is_active": 1,
-    "expense_count": 120,
+    "expense_count": 12,
     "utilization_percentage": 25.01,
     "days_until_due": 5,
-    "current_cycle_spending": 450.00
+    "current_billing_cycle": { "startDate": "2026-11-16", "endDate": "2026-12-15" },
+    "current_cycle": {
+      "start_date": "2026-11-16",
+      "end_date": "2026-12-15",
+      "transaction_count": 12,
+      "total_amount": 450.00,
+      "payment_count": 1,
+      "payment_total": 200.00,
+      "projected_balance": 1250.50
+    }
   }
 }
 ```
+
+Credit card balances (all computed, anchored on the latest statement): `current_balance` is what is owed today including pending charges; `projected_balance` also counts everything dated after today; `current_cycle.projected_balance` is the balance at the end of the current billing cycle (charges and payments dated up to the cycle end). `current_cycle.total_amount` and `payment_total` are the cycle's charges and payments on their own. `statement_balance` is what is still owed on the last closed statement (0 once paid). The cycle runs from the day after `billing_cycle_day` closes through the next close day; `billing_cycle_start`/`billing_cycle_end` are only used when `billing_cycle_day` is not set.
 
 **Error Responses:**
 ```json

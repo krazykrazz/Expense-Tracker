@@ -32,12 +32,14 @@ Open the **Financial** button in the month selector; payment methods appear in t
 - Inactive methods are hidden from new-expense dropdowns; when editing an expense that uses one, it is shown under an "Inactive" group with an "(inactive)" suffix
 - **Delete** is API-only (`DELETE /api/payment-methods/:id`) and is rejected if the method has any expenses or is the last active method
 - **Renaming** (changing the display name) also updates the stored name on its fixed expenses (`payment_type`) and expenses (`method`), so they stay linked and show the new name
+- In the credit card grid, **Cycle** is the projected balance at the end of the current billing cycle: the last statement, plus every charge dated up to the cycle end (pre-logged future charges included), minus payments made up to it. **Current** is the same calculation stopped at today (`current_cycle.projected_balance` vs `current_balance` on `GET /api/payment-methods/:id`)
 
 ### Credit Card Features
 
 - **Current Balance** ("What you owe today, including pending") – anchored to the latest billing cycle (see [Balance Calculation](#credit-card-balance-calculation))
-- **Statement Balance** – amount due from the most recently closed cycle; see [Credit Card Statement Balance](./CREDIT_CARD_STATEMENT_BALANCE.md)
-- **Projected Balance** – shown only when it differs from the current balance (future-dated expenses)
+- **Last Statement** – the amount of the most recently closed statement, with a **Paid** badge once settled; see [Credit Card Statement Balance](./CREDIT_CARD_STATEMENT_BALANCE.md)
+- **Projected Balance** – shown only when it differs from the current balance (future-dated expenses, including beyond the current cycle). Anchored to the latest statement like the current balance, so it is the current balance plus whatever is dated after today
+- **Billing cycle window** – the cycle containing today runs from the day after the statement closes (`billing_cycle_day`) through the next close day. The deprecated `billing_cycle_start`/`billing_cycle_end` are only used for cards without a `billing_cycle_day`. The **Current Billing Cycle** panel shows transactions, total spent, payments and the projected balance at cycle end
 - **Utilization** – `current_balance / credit_limit`; bar is green below 30%, warning at ≥ 30%, danger at ≥ 70%
 - **Payment Due** card – days until `payment_due_day`; highlighted when ≤ 7 days and the statement isn't paid
 - **💳 Log Payment** and a **Payments** tab with history and delete

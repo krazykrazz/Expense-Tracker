@@ -388,7 +388,7 @@ const CreditCardDetailView = ({
                   statementBalanceInfo?.isPaid ? 'statement-paid' : ''
                 } ${currentCycleStatus?.hasActualBalance ? 'has-actual-balance' : ''}`}>
                   <div className="overview-label">
-                    Statement Balance
+                    Last Statement
                     {statementBalanceInfo?.isPaid && (
                       <span className="paid-badge">✓ Paid</span>
                     )}
@@ -561,6 +561,12 @@ const CreditCardDetailView = ({
                               <span className="cycle-stat-label">Payments ({paymentMethod.current_cycle.payment_count})</span>
                             </div>
                           )}
+                          {paymentMethod.current_cycle.projected_balance != null && (
+                            <div className="cycle-stat">
+                              <span className="cycle-stat-value">{formatCurrency(paymentMethod.current_cycle.projected_balance)}</span>
+                              <span className="cycle-stat-label">Projected at cycle end</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -573,11 +579,13 @@ const CreditCardDetailView = ({
                         <span className="info-label">Type</span>
                         <span className="info-value">Credit Card</span>
                       </div>
-                      {paymentMethod.billing_cycle_start && paymentMethod.billing_cycle_end && (
+                      {(paymentMethod.billing_cycle_day || (paymentMethod.billing_cycle_start && paymentMethod.billing_cycle_end)) && (
                         <div className="cc-info-item">
                           <span className="info-label">Billing Cycle</span>
                           <span className="info-value">
-                            Day {paymentMethod.billing_cycle_start} - Day {paymentMethod.billing_cycle_end}
+                            {paymentMethod.billing_cycle_day
+                              ? `Statement closes on day ${paymentMethod.billing_cycle_day}`
+                              : `Day ${paymentMethod.billing_cycle_start} - Day ${paymentMethod.billing_cycle_end}`}
                           </span>
                         </div>
                       )}

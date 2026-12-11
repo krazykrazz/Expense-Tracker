@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.39.1] - 2026-12-11
+
+### Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed (\.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand \.00 insurance claim to its payout
+
 ## [1.39.0] - 2026-12-11
 
 ### Savings accounts: show a bank account's balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1

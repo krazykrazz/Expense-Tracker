@@ -245,6 +245,37 @@ describe('plaidInsuranceService', () => {
     expect(await state(claimId)).toEqual(before);
   });
 
+  test('a claim marked Paid by hand down to $0.00 (everything reimbursed outside the bank) still takes its payout deposit', async () => {
+    // Bug found on production (Sept 2026 claim, $228.78): at $0.01 out of pocket it was offered, at $0.00 it vanished
+    const claimId = await claim({ date: '2026-09-23', status: 'paid', originalCost: 228.78, amount: 0 });
+    const depositId = await deposit('dsf-zero', 228.78, { date: '2026-10-05' });
+    const before = await state(claimId);
+
+    const listed = await plaidInsuranceService.candidates(depositId);
+    expect(listed.candidates).toEqual([expect.objectContaining({ expenseId: claimId, rank: 'exact', expectedPayout: 228.78, paidWithoutBank: true })]);
+    expect(listed.suggestion).toEqual([{ expenseId: claimId, amount: 228.78 }]);
+    const flags = await plaidInsuranceService.describeDeposits([await plaidRepository.findTransactionById(depositId)]);
+    expect(flags.get(depositId)).toEqual({ suggested: true });
+
+    await plaidInsuranceService.apply(depositId, listed.suggestion);
+    expect(await state(claimId)).toEqual({ amount: 0, status: 'paid', originalCost: 228.78, people: [] });
+    expect(await txnStatus(depositId)).toBe('matched');
+
+    // Once a deposit paid it in full the claim is done: not offered again, even with Paid claims shown
+    const another = await deposit('dsf-again', 228.78, { date: '2026-10-06' });
+    expect((await plaidInsuranceService.candidates(another, { includePaid: true })).candidates).toEqual([]);
+
+    await plaidInsuranceService.unlink(depositId);
+    expect(await state(claimId)).toEqual(before);
+  });
+
+  test('a Paid claim with nothing out of pocket and no original cost has nothing left to reimburse', async () => {
+    await claim({ status: 'paid', originalCost: null, amount: 0 });
+    const depositId = await deposit('dsf-none', 50);
+
+    expect((await plaidInsuranceService.candidates(depositId, { includePaid: true })).candidates).toEqual([]);
+  });
+
   describe('rejected applications change nothing', () => {
     test.each([
       ['amounts not adding up to the deposit', (a, b) => [{ expenseId: a, amount: 100 }, { expenseId: b, amount: 5 }], /add up to \$105\.00 but the deposit is \$105\.30/],

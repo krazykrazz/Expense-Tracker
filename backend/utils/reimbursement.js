@@ -105,14 +105,15 @@ const scoreOf = (tags) => tags.reduce((sum, tag) => sum + TAG_WEIGHT[tag], 0);
 /**
  * Expenses a deposit could have repaid, best first: learned sender, a reimbursement entered by hand that the deposit
  * is all or part of, exact amount (or half of it, a split bill), name overlap, then the most recent. Only expenses
- * with something left to reimburse.
+ * with something left to reimburse: out-of-pocket to lower, or a reimbursement entered by hand that no bank row
+ * has claimed yet (an expense entered down to $0.00 still has that).
  * @param {{name?: string, merchantName?: string}} txn the bank row (description)
  * @param {Set<string>} learnedPlaces lower-cased places earlier deposits with the same description were applied to
  * @returns {Array<object>} candidates with `tags`
  */
 function rankDeposit(expenses, depositCents, txn, learnedPlaces = new Set()) {
   return expenses
-    .filter(expense => toCents(expense.amount) > 0)
+    .filter(expense => toCents(expense.amount) > 0 || enteredPoolCents(expense) > 0)
     .map(expense => ({ expense, tags: depositTags(expense, depositCents, txn, learnedPlaces) }))
     .sort((a, b) => scoreOf(b.tags) - scoreOf(a.tags)
       || (a.expense.date < b.expense.date ? 1 : a.expense.date > b.expense.date ? -1 : 0)

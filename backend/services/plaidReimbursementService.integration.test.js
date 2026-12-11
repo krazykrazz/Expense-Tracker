@@ -160,6 +160,26 @@ describe('refunds on a card (3.6)', () => {
     expect(await stateOf(dinner)).toEqual({ amount: 0, originalCost: 80 });
   });
 
+  test('an expense entered by hand as fully reimbursed ($0.00 out of pocket) is offered, and the deposit claims it without changing it', async () => {
+    // Found on production (Calabogie Brewing, $223.78 from the employer): at $0.01 it was offered, at $0.00 it vanished
+    const entered = await expense({ date: '2026-09-23', place: 'Calabogie Brewing Co.', amount: 0, originalCost: 223.78, paymentMethodId: CREDIT_CARD });
+    const id = await depositRow('employer-1', 223.78, { date: '2026-10-08', name: 'JATOM SYSTEM IN - Direct deposit' });
+
+    const listed = await plaidReimbursementService.candidates(id);
+    expect(listed.candidates.find(c => c.expenseId === entered)).toMatchObject({ alreadyEntered: true, enteredPool: 223.78, amount: 0 });
+    expect(listed.suggestion).toEqual([{ expenseId: entered, amount: 223.78, alreadyEntered: true }]);
+
+    await plaidReimbursementService.apply(id, listed.suggestion);
+    expect(await stateOf(entered)).toEqual({ amount: 0, originalCost: 223.78 });
+
+    // Claimed in full: a second deposit of the same amount has nothing to reimburse
+    const second = await depositRow('employer-2', 223.78, { date: '2026-10-09', name: 'JATOM SYSTEM IN - Direct deposit' });
+    expect((await plaidReimbursementService.candidates(second)).candidates.find(c => c.expenseId === entered)).toBeUndefined();
+
+    await plaidReimbursementService.unlink(id);
+    expect(await stateOf(entered)).toEqual({ amount: 0, originalCost: 223.78 });
+  });
+
   test('two partial refunds on one purchase, undone in either order', async () => {
     const purchase = await expense({ amount: 50 });
     const first = await refundRow('r1', 10, { date: '2026-11-14' });
@@ -396,7 +416,7 @@ describe('deposits from people and businesses (3.8)', () => {
     const inside = await expense({ place: 'Inside', date: '2026-08-20' });
     await expense({ place: 'Too old', date: '2026-08-10' });
     await expense({ place: 'After', date: '2026-11-20' });
-    await expense({ place: 'Nothing left', amount: 0, originalCost: 20 });
+    await expense({ place: 'Nothing left', amount: 0 });
     const id = await depositRow('d1', 20);
 
     const { candidates } = await plaidReimbursementService.candidates(id);

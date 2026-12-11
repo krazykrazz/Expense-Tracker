@@ -11,6 +11,14 @@
 
 const changelogEntries = [
   {
+    version: '1.39.0',
+    date: "December 11, 2026",
+    added: [],
+    changed: ["Savings accounts: show a bank account's balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1"],
+    fixed: [],
+    removed: [],
+  },
+  {
     version: '1.38.1',
     date: "December 11, 2026",
     added: [],

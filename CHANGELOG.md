@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.38.1] - 2026-12-11
+
+### Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints
+
 ## [1.38.0] - 2026-12-09
 
 ### RESP contributions: record contributions on an investment by hand or from bank transfers in the Import Inbox (two identical RESP transfers suggest one RESP each); fuller activity log entries; nightly property-test timeouts scale with the case count; project cleanup of dead code and stale docs

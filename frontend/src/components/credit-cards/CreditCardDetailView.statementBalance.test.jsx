@@ -112,11 +112,31 @@ describe('CreditCardDetailView - Statement Balance Display', () => {
 
     // Check that both current balance and statement balance are displayed
     expect(screen.getByText('Current Balance')).toBeInTheDocument();
-    expect(screen.getByText('Statement Balance')).toBeInTheDocument();
+    expect(screen.getByText('Last Statement')).toBeInTheDocument();
     
     // Check the values are displayed (formatted as currency)
     expect(screen.getByText('$500.00')).toBeInTheDocument(); // Current balance
     expect(screen.getByText('$300.00')).toBeInTheDocument(); // Statement balance
+  });
+
+  it('shows the statement close day and the projected balance at cycle end', async () => {
+    creditCardApi.getCreditCardDetail.mockResolvedValue(buildUnifiedResponse({
+      cardDetails: {
+        ...mockCreditCard,
+        current_cycle: {
+          start_date: '2026-02-26', end_date: '2026-03-25', transaction_count: 3,
+          total_amount: 400, payment_count: 1, payment_total: 100, projected_balance: 777.77
+        }
+      }
+    }));
+
+    render(<CreditCardDetailView paymentMethodId={1} isOpen={true} onClose={() => {}} onUpdate={() => {}} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Projected at cycle end')).toBeInTheDocument();
+    });
+    expect(screen.getByText('$777.77')).toBeInTheDocument();
+    expect(screen.getByText('Statement closes on day 25')).toBeInTheDocument();
   });
 
   /**
@@ -315,7 +335,7 @@ describe('CreditCardDetailView - Statement Balance Display', () => {
     expect(screen.getByText('Current Balance')).toBeInTheDocument();
     
     // Statement balance card should not be shown when statement_balance is null
-    expect(screen.queryByText('Statement Balance')).not.toBeInTheDocument();
+    expect(screen.queryByText('Last Statement')).not.toBeInTheDocument();
   });
 
   /**

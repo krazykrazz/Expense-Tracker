@@ -10,54 +10,16 @@ const { getTodayString } = require('../utils/dateUtils');
  */
 class PaymentMethodBalanceService {
   /**
-   * Calculate projected balance for a credit card
-   * Sum of ALL expenses minus ALL payments
+   * Calculate projected balance for a credit card: the balance once every charge already logged, including
+   * future-dated ones beyond the current billing cycle, and every payment has been counted. Anchored on the
+   * latest statement like the current balance, so the two only differ by what is dated after today.
    * @param {number} paymentMethodId - Credit card ID
    * @returns {Promise<number>} Projected balance (minimum 0)
    */
   async calculateProjectedBalance(paymentMethodId) {
-    const paymentMethod = await paymentMethodRepository.findById(paymentMethodId);
-    
-    if (!paymentMethod || paymentMethod.type !== 'credit_card') {
-      throw new Error('Balance calculations only available for credit cards');
-    }
+    const balance = await this.calculateBalanceAsOf(paymentMethodId, '9999-12-31');
 
-    const { getDatabase } = require('../database/db');
-    const db = await getDatabase();
-
-    // Sum ALL expenses regardless of date
-    // Use original_cost when set (for medical expenses with insurance) to reflect full credit card charge
-    const expenseTotal = await new Promise((resolve, reject) => {
-      db.get(
-        'SELECT COALESCE(SUM(COALESCE(original_cost, amount)), 0) as total FROM expenses WHERE payment_method_id = ?',
-        [paymentMethodId],
-        (err, row) => {
-          if (err) return reject(err);
-          resolve(row?.total || 0);
-        }
-      );
-    });
-
-    // Sum ALL payments regardless of date
-    const paymentTotal = await new Promise((resolve, reject) => {
-      db.get(
-        'SELECT COALESCE(SUM(amount), 0) as total FROM credit_card_payments WHERE payment_method_id = ?',
-        [paymentMethodId],
-        (err, row) => {
-          if (err) return reject(err);
-          resolve(row?.total || 0);
-        }
-      );
-    });
-
-    const balance = Math.max(0, Math.round((expenseTotal - paymentTotal) * 100) / 100);
-
-    logger.debug('Calculated projected balance:', {
-      paymentMethodId,
-      expenseTotal,
-      paymentTotal,
-      balance
-    });
+    logger.debug('Calculated projected balance:', { paymentMethodId, balance });
 
     return balance;
   }
@@ -93,6 +55,26 @@ class PaymentMethodBalanceService {
     });
 
     return balance;
+  }
+
+  /**
+   * Projected balance of a credit card as of a future (or past) date: the same anchored calculation as the
+   * current balance, but counting every charge dated up to `asOfDate` (including pre-logged future ones) and
+   * every payment made up to it. Used to project the balance at the end of a billing cycle.
+   * @param {number} paymentMethodId - Credit card ID
+   * @param {string} asOfDate - YYYY-MM-DD
+   * @returns {Promise<number>} Projected balance (minimum 0)
+   */
+  async calculateBalanceAsOf(paymentMethodId, asOfDate) {
+    const paymentMethod = await paymentMethodRepository.findById(paymentMethodId);
+
+    if (!paymentMethod || paymentMethod.type !== 'credit_card') {
+      throw new Error('Balance calculations only available for credit cards');
+    }
+
+    const { getDatabase } = require('../database/db');
+    const db = await getDatabase();
+    return this._calculateAnchoredCurrentBalance(db, paymentMethodId, asOfDate);
   }
 
   /**
@@ -192,13 +174,7 @@ class PaymentMethodBalanceService {
 
     // Lazy require to avoid circular dependency
     const paymentMethodBillingCycleService = require('./paymentMethodBillingCycleService');
-    let billingCycle = null;
-    if (paymentMethod.billing_cycle_start && paymentMethod.billing_cycle_end) {
-      billingCycle = paymentMethodBillingCycleService.calculateCurrentBillingCycle(
-        paymentMethod.billing_cycle_start,
-        paymentMethod.billing_cycle_end
-      );
-    }
+    const billingCycle = paymentMethodBillingCycleService.getCycleWindow(paymentMethod);
 
     logger.debug('Retrieved all balance types:', {
       paymentMethodId,

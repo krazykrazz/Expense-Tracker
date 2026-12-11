@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getBankConnections, disconnectBank, mapBankAccount, linkBankAccountInvestment, syncBanks, getPlaidStatus, getFileAccounts } from '../../services/plaidApi';
+import { getBankConnections, disconnectBank, mapBankAccount, linkBankAccountInvestment, setBankAccountShowBalance, syncBanks, getPlaidStatus, getFileAccounts } from '../../services/plaidApi';
 import { getPaymentMethods } from '../../services/paymentMethodApi';
 import { getAllInvestments } from '../../services/investmentApi';
 import { useSyncEvent } from '../../hooks/useSyncEvent';
@@ -147,7 +147,7 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
 
   const reload = useCallback(() => load(), [load]);
   const trial = status.trial;
-  const { linkOpen, connect, reconnect, loginAgain } = usePlaidLinkFlow({
+  const { linkOpen, connect, reconnect, addAccounts, loginAgain } = usePlaidLinkFlow({
     trial, setBusy, setError, setMessage, reload, refreshStatus
   });
 
@@ -185,6 +185,8 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
   const handleMap = (accountId, value) => saveMapping(accountId, () => mapBankAccount(accountId, value === '' ? null : Number(value)));
 
   const handleLinkInvestment = (accountId, value) => saveMapping(accountId, () => linkBankAccountInvestment(accountId, value === '' ? null : Number(value)));
+
+  const handleShowBalance = (accountId, show) => saveMapping(accountId, () => setBankAccountShowBalance(accountId, show));
 
   const handleDisconnect = async (item) => {
     const trialNote = item.environment === 'production'
@@ -249,10 +251,12 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
           importAccountId={importAccountId}
           onImportAccount={setImportAccountId}
           onReconnect={reconnect}
+          onAddAccounts={addAccounts}
           onLoginAgain={loginAgain}
           onDisconnect={handleDisconnect}
           onMap={handleMap}
           onLinkInvestment={handleLinkInvestment}
+          onShowBalance={handleShowBalance}
           onImported={(text) => {
             setMessage(text);
             load();

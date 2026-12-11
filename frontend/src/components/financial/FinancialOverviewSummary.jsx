@@ -4,6 +4,7 @@ import { loanTypeLabel, summarizeFinancialOverview, cardUtilization, mortgageEqu
 import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
 import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
+import { openBankImport } from '../../services/plaidApi';
 import { cardBalanceProps } from '../bank-import/cardBalanceCheck';
 import { bankBalanceOf, bankBalanceText, bankBalanceTitle, formatBankTime, sharedBankTime, sharedBankNote } from '../bank-import/bankBalanceUtils';
 import BankLinkedBadge from '../bank-import/BankLinkedBadge';
@@ -79,6 +80,7 @@ const FinancialOverviewSummary = ({
   paymentMethods,
   loans,
   investments,
+  trackedAccounts = [],
   highlightLoanIds = [],
   highlightInvestmentIds = [],
   monthLabel,
@@ -101,7 +103,11 @@ const FinancialOverviewSummary = ({
     .map(m => ({ method: m, balance: bankBalanceOf(bankLinks.get(m.id)) }))
     .filter(a => a.balance || a.method.type === 'debit');
   const linkedAccounts = bankAccounts.filter(a => a.balance);
-  const bankTotal = linkedAccounts.reduce((sum, a) => sum + a.balance.total, 0);
+  // Savings accounts set to show their balance (Connections): listed with the bank accounts and counted in net worth
+  const trackedBalances = trackedAccounts.map(account => ({ account, balance: bankBalanceOf([account]) }));
+  const bankTotal = linkedAccounts.reduce((sum, a) => sum + a.balance.total, 0)
+    + trackedBalances.reduce((sum, t) => sum + (t.balance?.total ?? 0), 0);
+  const hasBalances = linkedAccounts.length > 0 || trackedBalances.some(t => t.balance);
   const unlistedOtherCount = s.otherMethodCount - bankAccounts.length;
   const bankWhen = (balance) => [
     balance.asOf ? `as of ${formatBankTime(balance.asOf)}` : null,
@@ -109,7 +115,7 @@ const FinancialOverviewSummary = ({
   ].filter(Boolean).join(' · ') || null;
 
   // When several balances are from the same minute, say so once instead of on every row (see sharedBankTime)
-  const sharedAccountsTime = sharedBankTime(linkedAccounts.map(a => a.balance));
+  const sharedAccountsTime = sharedBankTime([...linkedAccounts.map(a => a.balance), ...trackedBalances.map(t => t.balance)]);
   const investmentBalance = (investment) => bankBalanceOf(investmentLinks.get(investment.id));
   const sharedInvestmentTime = sharedBankTime([...s.topInvestments, ...s.kidsSavings].map(investmentBalance));
   // `undefined` for "now": bankBalanceText defaults it
@@ -127,7 +133,7 @@ const FinancialOverviewSummary = ({
       <UpdateStrip items={toUpdate} monthLabel={monthLabel} />
       <div className="fo-summary-grid">
         <Block
-          title={bankAccounts.length > 0 ? 'Cards & accounts' : 'Credit cards'}
+          title={bankAccounts.length > 0 || trackedAccounts.length > 0 ? 'Cards & accounts' : 'Credit cards'}
           icon="💳"
           testId="overview-cards"
           total={s.cards.length > 0 ? `${formatCurrency(s.cardsOwed)} owed` : null}
@@ -158,11 +164,11 @@ const FinancialOverviewSummary = ({
               />
             );
           })}
-          {bankAccounts.length > 0 && (
+          {(bankAccounts.length > 0 || trackedAccounts.length > 0) && (
             <div className="fo-summary-subgroup" data-testid="overview-bank-accounts">
               <div className="fo-summary-subgroup-header">
                 <span>Bank accounts</span>
-                {linkedAccounts.length > 0 && (
+                {hasBalances && (
                   <span className="fo-summary-note">
                     In the bank · {formatCAD(bankTotal)}{sharedAccountsTime ? ` · as of ${sharedAccountsTime.when}${sharedAccountsTime.stale ? ' (may be out of date)' : ''}` : ''}
                   </span>
@@ -201,6 +207,33 @@ const FinancialOverviewSummary = ({
                     }}
                     muted
                     onClick={() => onOpenTab('payment-methods')}
+                  />
+                );
+              })}
+              {trackedBalances.map(({ account, balance }) => {
+                const name = `${account.accountName}${account.mask ? ` ••${account.mask}` : ''}`;
+                if (!balance) {
+                  return (
+                    <Row
+                      key={`bank-${account.accountId}`}
+                      name={name}
+                      detail={account.institutionName}
+                      amount="No balance yet"
+                      amountProps={{ className: '', attrs: { title: "The bank hasn't sent a balance for this account yet" } }}
+                      muted
+                      onClick={() => openBankImport('connections')}
+                    />
+                  );
+                }
+                return (
+                  <Row
+                    key={`bank-${account.accountId}`}
+                    name={name}
+                    detail={[account.institutionName, sharedAccountsTime ? null : bankWhen(balance)].filter(Boolean).join(' · ')}
+                    detailTitle={`${bankBalanceTitle(balance)}\nCounted in net worth`}
+                    detailStale={balance.stale && !sharedAccountsTime}
+                    amount={formatCAD(balance.total)}
+                    onClick={() => openBankImport('connections')}
                   />
                 );
               })}

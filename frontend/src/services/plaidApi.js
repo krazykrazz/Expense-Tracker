@@ -70,10 +70,16 @@ export const clearPlaidSettings = () =>
 
 /**
  * @param {number} [itemId] repair this connection (Plaid update mode: log in again, no new Trial slot)
+ * @param {{selectAccounts?: boolean}} [options] selectAccounts: the update also lets the user choose which accounts to
+ *   share, to add one opened since (a savings account)
  * @returns {Promise<{linkToken: string, expiration: string}>}
  */
-export const createLinkToken = (itemId) =>
-  call('creating Plaid link token', () => apiPost(API_ENDPOINTS.PLAID_LINK_TOKEN, itemId ? { itemId } : {}, 'start bank connection'));
+export const createLinkToken = (itemId, { selectAccounts = false } = {}) =>
+  call('creating Plaid link token', () => apiPost(
+    API_ENDPOINTS.PLAID_LINK_TOKEN,
+    itemId ? { itemId, ...(selectAccounts ? { selectAccounts: true } : {}) } : {},
+    'start bank connection'
+  ));
 
 /** After logging in again through update mode: clears the error and syncs. */
 export const reconnectBank = (id) =>
@@ -131,6 +137,14 @@ export const mapBankAccount = (accountId, paymentMethodId) =>
  */
 export const linkBankAccountInvestment = (accountId, investmentId) =>
   call('linking bank account to investment', () => apiPut(API_ENDPOINTS.PLAID_ACCOUNT_BY_ID(accountId), { investmentId }, 'link bank account to investment'));
+
+/**
+ * Show (or stop showing) a deposit account's balance on the Financial Overview and in net worth, for a savings
+ * account no payment method imports from. Nothing is imported.
+ * @param {boolean} showBalance
+ */
+export const setBankAccountShowBalance = (accountId, showBalance) =>
+  call('changing whether the bank balance shows', () => apiPut(API_ENDPOINTS.PLAID_ACCOUNT_BY_ID(accountId), { showBalance }, 'update bank account'));
 
 /**
  * Import (or with `dryRun`, preview) a CSV exported from the bank's website into a connected bank account.

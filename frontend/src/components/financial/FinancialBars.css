@@ -42,9 +42,10 @@
   border-radius: 2px;
 }
 
-/* Palettes by position: assets (property, investments), liabilities (largest loans, then Other) */
+/* Palettes by position: assets (property, investments, savings), liabilities (largest loans, then Other) */
 .fo-palette-assets .fo-seg-0 { background: var(--color-primary); }
 .fo-palette-assets .fo-seg-1 { background: var(--color-positive); }
+.fo-palette-assets .fo-seg-2 { background: light-dark(#7c3aed, #a78bfa); }
 .fo-palette-liabilities .fo-seg-0 { background: var(--color-negative); }
 .fo-palette-liabilities .fo-seg-1 { background: var(--color-warning); }
 .fo-palette-liabilities .fo-seg-2 { background: light-dark(#7c3aed, #a78bfa); }

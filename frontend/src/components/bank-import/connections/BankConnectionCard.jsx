@@ -7,15 +7,17 @@ import { STATUS_LABELS, STATUS_HELP, accountTypeLabel } from './connectionStatus
 /**
  * One connected bank on the Connections tab: its status and freshness, Reconnect / Log in again / Disconnect, and
  * each account with its payment method (and Import file for mapped accounts). Investment accounts link to an
- * investment instead (only their balance is shown); RESPs can't be linked yet.
+ * investment instead (only their balance is shown); RESPs can't be linked yet. A deposit account with no payment
+ * method can show its balance (and count in net worth) without importing anything: a savings account.
  * @param {{item: object, paymentMethods: Array, investments: Array, busy: boolean, linkOpen: boolean, mappingId: (number|null),
  *   importAccountId: (number|null), onImportAccount: Function, onReconnect: Function, onLoginAgain: Function,
- *   onDisconnect: Function, onMap: Function, onLinkInvestment: Function, onImported: Function}} props
+ *   onDisconnect: Function, onMap: Function, onLinkInvestment: Function, onShowBalance: Function, onAddAccounts: Function,
+ *   onImported: Function}} props
  *   importAccountId: the account whose Import file panel is open (one at a time across banks)
  */
 const BankConnectionCard = ({
   item, paymentMethods, investments = [], busy, linkOpen, mappingId, importAccountId, onImportAccount,
-  onReconnect, onLoginAgain, onDisconnect, onMap, onLinkInvestment, onImported
+  onReconnect, onLoginAgain, onDisconnect, onMap, onLinkInvestment, onShowBalance, onAddAccounts, onImported
 }) => (
     <section className="bank-connection">
       <div className="bank-connection-header">
@@ -49,6 +51,16 @@ const BankConnectionCard = ({
               Log in again
             </button>
           )}
+          {item.status !== 'needs_login' && item.status !== 'gone' && (
+            <button
+              className="bank-import-link"
+              onClick={() => onAddAccounts(item)}
+              disabled={busy || linkOpen}
+              title="Open Plaid to share another account with the app, such as a savings account opened since you connected. Same connection, no new Trial slot."
+            >
+              Add accounts
+            </button>
+          )}
           <button className="bank-import-link-danger" onClick={() => onDisconnect(item)} disabled={busy}>
             Disconnect
           </button>
@@ -78,6 +90,20 @@ const BankConnectionCard = ({
                   </select>
                 ) : (
                   <>
+                    {account.type === 'depository' && account.paymentMethodId == null && (
+                      <label
+                        className="bank-account-show-balance"
+                        title="Show this account's balance on the Financial Overview and count it in net worth. Nothing is imported."
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(account.showBalance)}
+                          onChange={(event) => onShowBalance(account.id, event.target.checked)}
+                          disabled={mappingId === account.id}
+                        />
+                        Show balance
+                      </label>
+                    )}
                     {account.paymentMethodId != null && importAccountId !== account.id && (
                       <button
                         type="button"

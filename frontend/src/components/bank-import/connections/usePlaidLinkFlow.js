@@ -7,7 +7,7 @@ import { createLinkToken, connectBank, reconnectBank, refreshBank } from '../../
  * same connection, no new Trial slot). The link opens as soon as Plaid hands out a token.
  * @param {{trial: ({limit: number, used: number}|null), setBusy: Function, setError: Function, setMessage: Function,
  *   reload: Function, refreshStatus: Function}} options what the tab shows and reloads around each step
- * @returns {{linkOpen: boolean, connect: Function, reconnect: Function, loginAgain: Function}}
+ * @returns {{linkOpen: boolean, connect: Function, reconnect: Function, addAccounts: Function, loginAgain: Function}}
  */
 export function usePlaidLinkFlow({ trial, setBusy, setError, setMessage, reload, refreshStatus }) {
   const [linkToken, setLinkToken] = useState(null);
@@ -26,6 +26,8 @@ export function usePlaidLinkFlow({ trial, setBusy, setError, setMessage, reload,
         const verb = reconnecting.loginAgain ? 'Logged in to' : 'Reconnected';
         if (sync && sync.error) {
           setMessage(`${verb} ${item.institutionName}, but the first sync failed: ${sync.error}`);
+        } else if (reconnecting.selectAccounts) {
+          setMessage(`Updated the accounts shared with ${item.institutionName}. A new account appears below once Plaid has it; tick Show balance on a savings account to see it on the Financial page.`);
         } else if (!reconnecting.loginAgain) {
           setMessage(`Reconnected ${item.institutionName}. Transactions are syncing again.`);
         } else {
@@ -73,7 +75,9 @@ export function usePlaidLinkFlow({ trial, setBusy, setError, setMessage, reload,
 
   /** Ask Plaid for a token (for `item` in update mode) and open the link. */
   const openLink = async (item = null) => {
-    const { linkToken: token } = await (item ? createLinkToken(item.id) : createLinkToken());
+    const { linkToken: token } = await (item
+      ? (item.selectAccounts ? createLinkToken(item.id, { selectAccounts: true }) : createLinkToken(item.id))
+      : createLinkToken());
     reconnectItemRef.current = item;
     setLinkToken(token);
   };
@@ -92,6 +96,12 @@ export function usePlaidLinkFlow({ trial, setBusy, setError, setMessage, reload,
   const reconnect = (item) => step(() => openLink(item));
 
   /**
+   * Share another account of a healthy connection (one opened since, such as a savings account): Plaid update mode
+   * with account selection. Same connection, no new Trial slot.
+   */
+  const addAccounts = (item) => step(() => openLink({ ...item, selectAccounts: true }));
+
+  /**
    * A bank whose data is stale: ask Plaid to fetch now. Banks such as CIBC only let Plaid fetch during a login,
    * and only when the connection is marked as needing one; the refresh request marks it, then the login opens.
    */
@@ -105,7 +115,7 @@ export function usePlaidLinkFlow({ trial, setBusy, setError, setMessage, reload,
     await reload();
   });
 
-  return { linkOpen: Boolean(linkToken), connect, reconnect, loginAgain };
+  return { linkOpen: Boolean(linkToken), connect, reconnect, addAccounts, loginAgain };
 }
 
 export default usePlaidLinkFlow;

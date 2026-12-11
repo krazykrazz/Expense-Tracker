@@ -74,9 +74,11 @@ class PlaidService {
 
   /**
    * A Link token to connect a new bank, or with `itemId` to repair an existing connection (Plaid update mode:
-   * the user logs in again; same connection, no new Trial slot, sync cursor kept).
+   * the user logs in again; same connection, no new Trial slot, sync cursor kept). With `selectAccounts` that
+   * update also lets the user choose which accounts to share, so an account opened since (a savings account)
+   * can be added; its balance arrives with the next sync.
    */
-  async createLinkToken({ itemId } = {}) {
+  async createLinkToken({ itemId, selectAccounts = false } = {}) {
     const request = {
       user: { client_user_id: 'expense-tracker-household' },
       client_name: 'Expense Tracker',
@@ -85,6 +87,9 @@ class PlaidService {
     };
     if (itemId !== undefined && itemId !== null) {
       request.access_token = await this._accessTokenFor(itemId);
+      if (selectAccounts) {
+        request.update = { account_selection_enabled: true };
+      }
     } else {
       request.products = [Products.Transactions];
       request.transactions = { days_requested: plaidConfig.DAYS_REQUESTED };
@@ -344,6 +349,40 @@ class PlaidService {
         account.id,
         investment ? `Bank account ${label(account)} linked to investment ${investment.name}` : `Bank account ${label(account)} unlinked from its investment`,
         { accountName: account.name, mask: account.mask, investmentId: linkedId, investmentName: investment ? investment.name : null }
+      );
+    }
+    return updated;
+  }
+
+  /**
+   * Show (or stop showing) a deposit account's balance on the Financial Overview, counted in net worth, for a
+   * savings account that no payment method imports from. Nothing is imported.
+   */
+  async setAccountShowBalance(accountId, showBalance) {
+    const account = await plaidRepository.findAccountById(accountId);
+    if (!account || account.source === 'file') {
+      throw fail('Bank account not found', 404);
+    }
+    if (typeof showBalance !== 'boolean') {
+      throw fail('showBalance must be true or false', 400);
+    }
+    if (showBalance) {
+      if (account.type !== 'depository') {
+        throw fail('Only a deposit account can show its balance', 400);
+      }
+      if (account.paymentMethodId != null) {
+        throw fail('This account is mapped to a payment method, which already shows its balance', 400);
+      }
+    }
+
+    const updated = await plaidRepository.updateAccountShowBalance(accountId, showBalance);
+    if (Boolean(account.showBalance) !== showBalance) {
+      await activityLogService.logEvent(
+        'plaid_account_updated',
+        'plaid_account',
+        account.id,
+        showBalance ? `Bank account ${label(account)} now shows its balance` : `Bank account ${label(account)} no longer shows its balance`,
+        { accountName: account.name, mask: account.mask, showBalance }
       );
     }
     return updated;

@@ -19,32 +19,42 @@ const abortError = () => (typeof DOMException === 'function'
   ? new DOMException('The operation was aborted.', 'AbortError')
   : Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }));
 
-/** The status request shared by every caller in the current task (see getPlaidStatus). */
-let statusInTask = null;
+/**
+ * Wrap a GET so that callers in the same task share one request: the header button, the attention banner, the
+ * Financial page's bank badges, balances and card checks all reload on the same `plaid` sync event. A request
+ * started in an earlier task is never reused, since it may predate the change the caller is reacting to. Each
+ * caller gets its own copy of the result, and aborting a caller's signal only rejects that caller (the shared
+ * request itself is never cancelled).
+ * @param {() => Promise<any>} start
+ * @returns {(options?: {signal?: AbortSignal}) => Promise<any>}
+ */
+function sharedInTask(start) {
+  let current = null;
+  return ({ signal } = {}) => {
+    if (signal?.aborted) return Promise.reject(abortError());
+    if (!current) {
+      const request = start();
+      current = request;
+      setTimeout(() => { if (current === request) current = null; }, 0);
+    }
+    const copy = current.then(result => (result === undefined ? result : structuredClone(result)));
+    if (!signal) return copy;
+    return new Promise((resolve, reject) => {
+      const onAbort = () => reject(abortError());
+      signal.addEventListener('abort', onAbort, { once: true });
+      copy.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    });
+  };
+}
 
 /**
- * Plaid status. Callers in the same task share one request: the header button, the attention banner, bank badges
- * and card balance checks all reload on the same `plaid` sync event. A request started in an earlier task is never
- * reused, since it may predate the change the caller is reacting to. Aborting a caller's signal only rejects that
- * caller.
+ * Plaid status, shared by the callers in the current task (see sharedInTask).
  * @returns {Promise<{enabled: boolean, source: string, environment?: string, trial?: {limit: number, used: number}|null,
  *   toReview?: number, needsAttention?: Array, staleData?: Array}>}
  */
-export const getPlaidStatus = ({ signal } = {}) => {
-  if (signal?.aborted) return Promise.reject(abortError());
-  if (!statusInTask) {
-    const request = call('fetching Plaid status', () => apiGet(API_ENDPOINTS.PLAID_STATUS, 'fetch bank import status'));
-    statusInTask = request;
-    setTimeout(() => { if (statusInTask === request) statusInTask = null; }, 0);
-  }
-  const shared = statusInTask;
-  if (!signal) return shared;
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(abortError());
-    signal.addEventListener('abort', onAbort, { once: true });
-    shared.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
-};
+export const getPlaidStatus = sharedInTask(
+  () => call('fetching Plaid status', () => apiGet(API_ENDPOINTS.PLAID_STATUS, 'fetch bank import status'))
+);
 
 /** Window event fired after Plaid settings change, so the header entry point can re-check status. */
 export const PLAID_SETTINGS_CHANGED_EVENT = 'plaid-settings-changed';
@@ -120,9 +130,14 @@ export const applyBankCreditLimit = (paymentMethodId) =>
 export const connectBank = (publicToken, institutionName) =>
   call('connecting bank', () => apiPost(API_ENDPOINTS.PLAID_ITEMS, { publicToken, institutionName }, 'connect bank'));
 
-/** @returns {Promise<{items: Array}>} */
-export const getBankConnections = (options = {}) =>
-  call('fetching bank connections', () => apiGet(API_ENDPOINTS.PLAID_ITEMS, 'fetch bank connections', options));
+/**
+ * The bank connections with their accounts, shared by the callers in the current task (see sharedInTask): the
+ * Financial page's payment-method, investment and savings-account hooks each ask on open and on every sync event.
+ * @returns {Promise<{items: Array}>}
+ */
+export const getBankConnections = sharedInTask(
+  () => call('fetching bank connections', () => apiGet(API_ENDPOINTS.PLAID_ITEMS, 'fetch bank connections'))
+);
 
 export const disconnectBank = (id) =>
   call('disconnecting bank', () => apiDelete(API_ENDPOINTS.PLAID_ITEM_BY_ID(id), 'disconnect bank'));

@@ -1,11 +1,53 @@
 # Plaid Bank Sync
 
+> **Archived 2026-12-11 (v1.40.0).** Phases 2–4 are built and in production; Phases 5–7 were not started. The
+> integration is complete enough to stop here. Everything that is **not** done is listed in
+> [Remaining work](#remaining-work-at-archive-time) just below, each item with where its design lives in this file,
+> so any of it can be picked up later without re-reading the whole spec. The rest of the file is kept as the design
+> and decision record.
+
+## Remaining work at archive time
+
+### Built, waiting to be seen on production (tick the exit criterion when it happens)
+| Item | What to check | Exit criterion |
+|---|---|---|
+| 2.9 bank files without Plaid | The first real RBC Visa CSV import, including that the file's date is the purchase date (compare a charge's posted date on the statement) | Phase 2 |
+| 3.3 contributions | The Dec 27 RESP transfers recorded with **Record contribution**, each suggested RESP checked | Phase 3 |
+| 3.10 HELOC draws | The Oct 6 $4,000 "Pine Canada Len" deposit linked to November's Pine HELOC entry; the Nov 20 $650 one (ignored: **Undo ignore** first) to December's | Phase 3 |
+| 4.4 savings accounts | **Show balance** ticked on Cutler Savings ••S602 (added with **Add accounts**; Wealthsimple reports it as investment / brokerage) and its $1,000 counted in Net Worth | Phase 4 |
+| 3.8 lowering out-of-pocket | A deposit that **lowers** an expense's out-of-pocket amount (only the "entered by hand" paths have been used) | ticked, not yet seen |
+| Q26 purged rows after a login | After the next Wealthsimple login: do ignored rows older than 2 months come back as new? If yes, build the fix in Q26 | — |
+| Docs / full-suite rows | The "Docs per the matrix; full-suite validation" rows of Phases 2–4 were never formally ticked; docs were updated in each PR and the suites run in CI | Phases 2–4 |
+
+### Not built: gaps inside built features
+- **2.2 item status:** consent expiry (`consent_expiring`, `/item/get` refresh), an `institution_down` state separate from `error`, and a stored status column. Low value: neither bank has a consent expiry, and 2.6 shows Plaid's institution status.
+- **2.9 files without Plaid:** RBC chequing and savings formats (wait for a sample file; the header is shared, those files are refused with a message); a Financial-page entry point for the file import; the first import with no Plaid keys at all (Q24). Known limit: a file account keeps the card's last four digits from its first file, so a reissued card's files are refused.
+- **3.9 splits:** step 5, **Add as split** straight from the Add form. The reverse case (one expense, several bank charges) is not planned (Q23), with a workaround.
+- **4.1b loans and lines of credit:** monthly loan balances from the bank wait for a loan account reachable through Plaid (none of Pine Mortgage, Pine HELOC, Green Homes is). 3.10 covers the HELOC's draws meanwhile.
+- **6.3 refresh:** a Sync now that asks Plaid to fetch for banks that accept it without a login (1 per item per hour).
+
+### Not started
+- **Phase 5, less typing:** 5.3 bulk actions first (91% of reviewed rows already had a history suggestion), then 5.2 learned merchant rules with amount / payment-method scoping, then 5.1 Plaid categories as a tiebreaker only. See the [Phase 5 audit](#phase-5-audit-of-production-data-2026-11-28).
+- **Phase 6, extra Plaid products** (one consent per bank, Q7): 6.1 Liabilities for CIBC (statement balance, minimum payment, due date into the billing cycles and reminders), 6.2 Investments for Wealthsimple (contributions inside the brokerage).
+- **Phase 7, webhooks:** optional, for installs with a public hostname; low value while both banks are Classic connections (Q16).
+
+### Open questions still open
+Q15 (scheduled syncs for a login-only bank such as CIBC), Q16 (webhooks), Q18 (insurance split pre-fill), Q23 (one expense, several charges: not planned), Q24 (first file import without Plaid keys), Q26 (soaking). See [Open questions](#open-questions).
+
+### Review at archive time (2026-12-11)
+A performance and clarity pass over the Plaid code before archiving, measured on production data (≈320 staged rows, ≈25,000 expenses):
+- **Server:** every Plaid read endpoint answers in milliseconds (status ≈3 ms, items ≈3 ms, card balances ≈9 ms, Inbox 13–33 ms). Every link table is uniquely indexed on `plaid_transaction_id` and the reverse lookups have indexes. The largest single cost is the Inbox's place suggestions: `expenseRepository.getPlaceUsage` groups every expense by place on each Inbox load (≈19 ms), and only when a listed row is a charge. Fine at this size; cache it (invalidated on expense changes) if the expense table grows by an order of magnitude.
+- **Fixed in this release:** the Financial Overview sent three identical `GET /api/plaid/items` on open and on every bank sync event (the payment-method, investment and savings-account hooks); `getBankConnections` now shares one request per task like `getPlaidStatus` (`sharedInTask` in `plaidApi.js`). A failed clean-up of a loan payment recorded for a bank confirmation is now logged instead of dropped. Small clarity fixes (a stable `reload` from `useLoanBankDraws`, the reimbursement indicator using `formatCurrency`).
+- **Checked and fine:** no dead exports outside test helpers, no swallowed errors without a log, no stray `console` calls or stale TODOs; the sync isolates every follow-up step (settlements, balance settling, investment values, auto-linking, backfills) so none can fail a sync.
+
+---
+
 Optional bank connection through Plaid. Transactions sync into an Import Inbox where they become expenses, confirm planned items, or are ignored. This spec has three parts:
 - **As built** (what exists, how it works): the implementation reference.
 - **Roadmap** (Phases 2–7): ordered so each phase only depends on earlier ones.
 - **Open questions.**
 
-Phase 1 (the PoC) is archived at [`specs/archive/plaid-integration/spec.md`](../archive/plaid-integration/spec.md). User-facing behaviour is in [`docs/features/PLAID_INTEGRATION.md`](../../docs/features/PLAID_INTEGRATION.md).
+Phase 1 (the PoC) is archived at [`specs/archive/plaid-integration/spec.md`](../plaid-integration/spec.md). User-facing behaviour is in [`docs/features/PLAID_INTEGRATION.md`](../../../docs/features/PLAID_INTEGRATION.md).
 
 ## Status
 
@@ -47,7 +89,7 @@ Phase 1 (the PoC) is archived at [`specs/archive/plaid-integration/spec.md`](../
 | 1.30.0 | #531 | Investment accounts and their bank balance (4.1a, owner: a smaller, less intrusive first slice of 4.1): link a Wealthsimple RRSP/TFSA account to an investment in Connections; the Financial page (Investments) and the investment's **View** show **Bank $X · as of 6:37 am** with the bank icon, next to the entered Current Value, which it never replaces. Nothing is written to the monthly values (4.1b). RESP accounts can't be linked yet (Q13) |
 | 1.30.1 | #533 | The investment's bank balance is aligned to the right like a payment method's |
 | 1.31.0 | #535 | Split charges (3.9, owner, 2026-11-20): one card charge entered as several expenses (e.g. Brio $326.49 = $244.02 + $82.47) can be matched to all of them. **Match several expenses…** in the Inbox, and **Add another expense to this charge** / **Remove from this charge** on Edit Expense; every expense of the split shares one bank pill that compares their total with the bank (green when it adds up), and the card balance and billing cycle checks treat every part as linked. New table plaid_split_links and migration plaid_transactions_split_links_v1 (the expense-delete trigger now promotes another part). Adding the lines straight from the Add form is not built yet |
-| 1.32.0 | #538, #541, #543 | Plaid audit fixes: the Bank Import modal traps focus and restores it (`useModalBehavior`); settling a split moves every part to the posted date; Plaid route ids must be positive integers; the expense list's bank reimbursements load only for the listed expenses. **Discord notifications** (own spec, [`specs/archive/discord-notifications/spec.md`](../archive/discord-notifications/spec.md)): bank needs login / not updating / recovered and sync changes are reported from `plaidSyncService.reportStatus` and `_logSync`, and disconnecting a bank forgets its state |
+| 1.32.0 | #538, #541, #543 | Plaid audit fixes: the Bank Import modal traps focus and restores it (`useModalBehavior`); settling a split moves every part to the posted date; Plaid route ids must be positive integers; the expense list's bank reimbursements load only for the listed expenses. **Discord notifications** (own spec, [`specs/archive/discord-notifications/spec.md`](../discord-notifications/spec.md)): bank needs login / not updating / recovered and sync changes are reported from `plaidSyncService.reportStatus` and `_logSync`, and disconnecting a bank forgets its state |
 | 1.32.1 | #549, #551 | Per-type Discord message layouts; zero counts are not sent (no Plaid behaviour change) |
 | 1.32.2 | #552 | 3.8 fix (owner, 2026-11-24, found on production): a deposit smaller than the reimbursement entered by hand on an expense (a $75.00 e-Transfer against an expected $375.00 on a group purchase) could only lower the out-of-pocket amount. It now counts **against the entered reimbursement** (the expense stays as it is) and the rest stays available for later deposits; a per-expense checkbox in the picker chooses between that and lowering the cost. See 3.8 |
 | 1.33.0 | #555 | 3.4 (merged with 3.5, owner, 2026-11-24): a bank payment that confirms a fixed expense linked to a loan can also be the loan's payment: **Confirm** offers to link the payment already logged or record one at the bank's date and amount, and the loan's Payment History shows a bank icon on payments the bank confirmed (`plaid_fixed_expense_links.loan_payment_id`, migration `plaid_fixed_expense_links_loan_payment_v1`, which links earlier confirmations only where the month held exactly one payment). The unlinked "Record loan payment" flow was dropped. See 3.4 |
@@ -680,7 +722,7 @@ The budget plan already has monthly allocations ("RRSP $300", optionally linked 
 >
 > **Fix (this PR), claims marked Paid by hand before the insurer's deposit:** seen after 1.27.0 when Carp Chiro had been set Paid before the DSF deposit arrived: the picker expected $11.70 (the co-pay) and refused $105.30. Marking Paid by hand doesn't mean the money arrived, so with no deposit linked yet a Paid claim expects original − out-of-pocket, like an open one (`paidWithoutBank`), and is offered by default when it fits the deposit exactly. Its first deposit decides what was paid outside the bank (`outsideBankForFirstDeposit`): one that fits the co-pay (≤ out-of-pocket and not the payout) is a second plan, so the first plan's share was paid outside the bank; anything else is the payout, so nothing was. That choice is stored on the link (`plaid_insurance_links.outside_bank`, migration `plaid_insurance_links_outside_bank_v1`), handed on with the snapshot, and used by every later recompute; older links without it keep the previous derivation.
 
-Closes the loop on medical insurance claims (see [`MEDICAL_INSURANCE_TRACKING.md`](../../docs/features/MEDICAL_INSURANCE_TRACKING.md)): today a claim is marked Paid by hand, with nothing showing the money arrived. The insurer pays into the Wealthsimple chequing (Shared) account, and **one deposit can pay several claims**. Claims are often split across family members.
+Closes the loop on medical insurance claims (see [`MEDICAL_INSURANCE_TRACKING.md`](../../../docs/features/MEDICAL_INSURANCE_TRACKING.md)): today a claim is marked Paid by hand, with nothing showing the money arrived. The insurer pays into the Wealthsimple chequing (Shared) account, and **one deposit can pay several claims**. Claims are often split across family members.
 
 **Real data (2026-11-12):** "DSF - Direct deposit" (Desjardins), $105.30 into Shared ••5070, Plaid category `TRANSFER_IN` (not `INCOME`), no merchant name. It pays the In progress Carp Chiro claim of Nov 10 exactly: original $117.00, out-of-pocket $11.70, split Amara $6.10 / Joliet $5.60 (of $61 / $56). The owner **enters the expected out-of-pocket (the 10% co-pay) when recording the claim**, not after payment: every open claim already has it (3 Not claimed, 1 In progress), and the 46 Paid claims of the last year keep a co-pay above $0. A full reimbursement was stored as $0.01 (CHEO, $20.00) because expenses had to be above $0.
 

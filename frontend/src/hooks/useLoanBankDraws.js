@@ -55,7 +55,8 @@ export function useLoanBankDraws(loanId, enabled = true) {
 
   useSyncEvent('plaid', () => { load(); });
 
-  return { draws, reload: () => load() };
+  const reload = useCallback(() => load(), [load]);
+  return { draws, reload };
 }
 
 export default useLoanBankDraws;

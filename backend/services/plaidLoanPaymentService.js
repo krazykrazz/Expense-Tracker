@@ -4,6 +4,7 @@ const loanPaymentService = require('./loanPaymentService');
 const { shiftDate, dayDiff } = require('../utils/plaidMatching');
 const { LOAN_PAYMENT_WINDOW_DAYS, pickExistingPayment } = require('../utils/loanPaymentOffer');
 const { fail, round2 } = require('./plaidInboxSupport');
+const logger = require('../config/logger');
 
 /**
  * Loan payments from bank payments (spec 3.5). A bank payment that confirms a fixed expense linked to a loan can
@@ -92,7 +93,13 @@ class PlaidLoanPaymentService {
     try {
       await plaidLinkRepository.setLoanPayment(txn.id, payment.id);
     } catch (err) {
-      if (created) await loanPaymentService.deletePayment(payment.id).catch(() => {});
+      if (created) {
+        // Never mask the original error; but a payment left behind must be findable in the log
+        await loanPaymentService.deletePayment(payment.id).catch((undoErr) => logger.warn(
+          'Removing the loan payment recorded for a failed bank confirmation failed: delete it by hand',
+          { loanPaymentId: payment.id, loanId: plan.loan.id, error: undoErr.message }
+        ));
+      }
       if (err.message && err.message.includes('UNIQUE constraint failed')) {
         throw fail('That loan payment is already confirmed by another bank payment', 409);
       }

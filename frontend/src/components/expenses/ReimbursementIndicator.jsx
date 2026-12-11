@@ -1,3 +1,4 @@
+import { formatCurrency } from '../../utils/formatters';
 import './ReimbursementIndicator.css';
 
 /**
@@ -27,12 +28,15 @@ const ReimbursementIndicator = ({
   }
 
   const reimbursement = originalCost - netAmount;
+  const charged = formatCurrency(originalCost);
+  const reimbursed = formatCurrency(reimbursement);
+  const net = formatCurrency(netAmount);
   
   // Generate tooltip text with breakdown (Requirement 5.2)
-  const tooltipText = `Charged: $${originalCost.toFixed(2)}\nReimbursed: $${reimbursement.toFixed(2)}\nNet: $${netAmount.toFixed(2)}`;
+  const tooltipText = `Charged: ${charged}\nReimbursed: ${reimbursed}\nNet: ${net}`;
   
   // Accessible label for screen readers
-  const ariaLabel = `Reimbursed expense: Charged $${originalCost.toFixed(2)}, Reimbursed $${reimbursement.toFixed(2)}, Net $${netAmount.toFixed(2)}`;
+  const ariaLabel = `Reimbursed expense: Charged ${charged}, Reimbursed ${reimbursed}, Net ${net}`;
 
   return (
     <span

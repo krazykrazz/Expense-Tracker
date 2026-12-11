@@ -452,6 +452,16 @@ const SystemModal = () => {
           <div className="changelog">
             <div className="changelog-entry">
               <div className="changelog-version">
+                v1.39.1
+                {isCurrentVersion('v1.39.1') && <span className="current-version-badge">Current Version</span>}
+              </div>
+              <div className="changelog-date">December 11, 2026</div>
+              <ul className="changelog-items">
+                <li>Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed (\.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand \.00 insurance claim to its payout</li>
+              </ul>
+            </div>
+            <div className="changelog-entry">
+              <div className="changelog-version">
                 v1.39.0
                 {isCurrentVersion('v1.39.0') && <span className="current-version-badge">Current Version</span>}
               </div>

@@ -11,6 +11,14 @@
 
 const changelogEntries = [
   {
+    version: '1.39.1',
+    date: "December 11, 2026",
+    added: [],
+    changed: ["Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed (\\.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand \\.00 insurance claim to its payout"],
+    fixed: [],
+    removed: [],
+  },
+  {
     version: '1.39.0',
     date: "December 11, 2026",
     added: [],

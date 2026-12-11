@@ -113,7 +113,8 @@ const EXPECTED_TABLES = {
   plaid_insurance_links: ['id', 'plaid_transaction_id', 'expense_id', 'amount', 'previous_amount', 'previous_status', 'previous_people', 'outside_bank', 'created_at'],
   plaid_reimbursement_links: ['id', 'plaid_transaction_id', 'expense_id', 'kind', 'amount', 'applied_amount', 'previous_original_cost', 'previous_amount', 'credit_card_payment_id', 'created_at'],
   plaid_split_links: ['id', 'plaid_transaction_id', 'expense_id', 'created_at'],
-  plaid_contribution_links: ['id', 'plaid_transaction_id', 'investment_contribution_id', 'created_at']
+  plaid_contribution_links: ['id', 'plaid_transaction_id', 'investment_contribution_id', 'created_at'],
+  plaid_loan_balance_links: ['id', 'plaid_transaction_id', 'loan_balance_id', 'created_at']
 };
 
 const TABLE_NAMES = Object.keys(EXPECTED_TABLES);
@@ -139,12 +140,12 @@ describe('Feature: migration-consolidation, Property 1: Schema completeness', ()
     120000
   );
 
-  test('Schema creates exactly 37 tables', async () => {
+  test('Schema creates exactly 38 tables', async () => {
     const db = await openDb();
     try {
       await applySchema(db);
       const tables = await all(db, "SELECT name FROM sqlite_master WHERE type='table' AND name != 'sqlite_sequence' ORDER BY name");
-      expect(tables.length).toBe(37);
+      expect(tables.length).toBe(38);
       const names = tables.map(t => t.name).sort();
       expect(names).toEqual(TABLE_NAMES.sort());
     } finally {

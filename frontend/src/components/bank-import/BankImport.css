@@ -711,6 +711,31 @@
   }
 }
 
+/* A line of credit's draws in its balance history (spec 3.10) */
+.loan-draws {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1, 4px);
+  margin-left: var(--spacing-2, 8px);
+  vertical-align: middle;
+}
+
+.loan-draws .bank-linked-badge {
+  margin-left: 0;
+}
+
+.loan-draws-total {
+  color: var(--text-secondary);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.loan-draw-unlink {
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 /* Payment method pill of a bank-linked expense / fixed expense: green confirmed, yellow pending at the bank,
    red-orange when it needs attention (amount differs, pending charge dropped). Bank details are in the
    pill's hover text. */

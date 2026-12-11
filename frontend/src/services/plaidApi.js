@@ -301,6 +301,33 @@ export const undoReimbursement = (id) =>
   call('undoing reimbursement', () => apiDelete(API_ENDPOINTS.PLAID_INBOX_ACTION(id, 'reimbursement'), 'undo reimbursement'));
 
 /**
+ * The lines of credit with their recent balance entries, and the entry a lender's deposit most likely explains
+ * (spec 3.10).
+ * @param {{signal?: AbortSignal}} [options]
+ * @returns {Promise<{deposit: {id: number, amount: number, date: string, name: string},
+ *   loans: Array<{id: number, name: string, entries: Array<{id: number, year: number, month: number, balance: number,
+ *     rate: number, increase: (number|null), drawn: number, drawCount: number, remaining: (number|null)}>}>,
+ *   suggestion: ({loanId: number, entryId: number, reason: 'exact'|'room'|'next'}|null)}>}
+ */
+export const getLoanBalanceCandidates = (id, { signal } = {}) =>
+  call('fetching loan balances', () => apiGet(API_ENDPOINTS.PLAID_INBOX_ACTION(id, 'loan-balance-candidates'), 'fetch loan balances', { signal }));
+
+/** Link a lender's deposit to the balance entry it explains; the typed balance is not changed. */
+export const linkLoanBalanceToInboxTransaction = (id, loanBalanceId) =>
+  call('linking deposit to loan balance', () => apiPost(API_ENDPOINTS.PLAID_INBOX_ACTION(id, 'loan-balance'), { loanBalanceId }, 'link deposit to loan balance'));
+
+/** Undo: the deposit returns to the Inbox; the balance entry is untouched. */
+export const unlinkLoanBalance = (id) =>
+  call('unlinking deposit from loan balance', () => apiDelete(API_ENDPOINTS.PLAID_INBOX_ACTION(id, 'loan-balance'), 'unlink deposit from loan balance'));
+
+/**
+ * The deposits linked to a loan's balance entries.
+ * @returns {Promise<{draws: Array<{loanBalanceId: number, transactionId: number, date: string, amount: number, name: string}>}>}
+ */
+export const getLoanDraws = (loanId, { signal } = {}) =>
+  call('fetching loan draws', () => apiGet(API_ENDPOINTS.PLAID_LOAN_DRAWS(loanId), 'fetch loan draws', { signal }));
+
+/**
  * The unlinked expenses a settled charge could be split across (spec 3.9), and what to pre-select. Works for a charge
  * still to review (`mode` 'match': a complete set of at least two) and for one already linked to an expense (`mode`
  * 'complete': more expenses, within what is left).

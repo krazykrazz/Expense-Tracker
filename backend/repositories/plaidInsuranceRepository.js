@@ -29,13 +29,17 @@ const allOn = (conn) => (conn ? conn.all : dbHelper.queryAll);
 class PlaidInsuranceRepository {
   /**
    * Insurance-eligible medical expenses dated in [fromDate, toDate] that a deposit can reimburse: In progress and
-   * Not claimed, plus Paid ones with an out-of-pocket amount above $0 (a second plan paying the co-pay).
+   * Not claimed, plus Paid ones that can still take a deposit: with an out-of-pocket amount above $0 (a second plan
+   * paying the co-pay), or marked Paid by hand down to $0.00 with an original cost and no bank deposit applied yet
+   * (the payout itself still to come). A Paid claim a deposit already settled to $0.00 is done.
    */
   async findCandidateClaims(fromDate, toDate) {
     return dbHelper.queryAll(
       `${CLAIM_SELECT}
        WHERE e.insurance_eligible = 1 AND e.type = ? AND e.date BETWEEN ? AND ?
-         AND (e.claim_status IN ('in_progress', 'not_claimed') OR (e.claim_status = 'paid' AND e.amount > 0))
+         AND (e.claim_status IN ('in_progress', 'not_claimed')
+              OR (e.claim_status = 'paid' AND (e.amount > 0
+                  OR (e.original_cost > 0 AND NOT EXISTS (SELECT 1 FROM plaid_insurance_links l WHERE l.expense_id = e.id)))))
        ORDER BY e.date, e.id`,
       [INSURANCE_TYPE, fromDate, toDate]
     );

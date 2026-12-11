@@ -67,13 +67,15 @@ describe('ranking', () => {
   });
 
   test('a deposit never lists an expense with nothing left, and orders by non-increasing fit', () => {
+    // Something left: out-of-pocket to lower, or a reimbursement entered by hand that the deposit can claim
+    const somethingLeft = (e) => cents(e.amount) > 0 || enteredPoolCents(e) > 0;
     fc.assert(
       fc.property(fc.array(arbExpense, { maxLength: 25 }), fc.integer({ min: 1, max: 10_000 }), (expenses, depositCents) => {
         const unique = expenses.map((e, i) => ({ ...e, id: i + 1 }));
         const ranked = rankDeposit(unique, depositCents, { name: 'Interac e-Transfer from Jordan', merchantName: null }, new Set(['hockey']));
 
-        expect(ranked.every(e => cents(e.amount) > 0)).toBe(true);
-        expect(ranked).toHaveLength(unique.filter(e => cents(e.amount) > 0).length);
+        expect(ranked.every(somethingLeft)).toBe(true);
+        expect(ranked).toHaveLength(unique.filter(somethingLeft).length);
         const weight = { learned: 16, entered: 8, exact: 4, half: 2, name: 1 };
         const scores = ranked.map(e => e.tags.reduce((sum, tag) => sum + weight[tag], 0));
         expect(scores).toEqual([...scores].sort((a, b) => b - a));

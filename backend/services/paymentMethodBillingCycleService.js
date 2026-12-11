@@ -155,6 +155,44 @@ class PaymentMethodBillingCycleService {
   }
 
   /**
+   * The billing cycle containing a date. Cards with `billing_cycle_day` (the day the statement closes) get
+   * contiguous cycles, each starting the day after the previous statement closed; cards that only have the
+   * deprecated `billing_cycle_start`/`billing_cycle_end` fall back to those.
+   * @param {Object} paymentMethod - Payment method row
+   * @param {string} referenceDate - YYYY-MM-DD (defaults to today)
+   * @returns {Object|null} { startDate, endDate } or null if no cycle is configured
+   */
+  getCycleWindow(paymentMethod, referenceDate = getTodayString()) {
+    const closeDay = paymentMethod.billing_cycle_day;
+
+    if (!closeDay) {
+      return this.calculateCurrentBillingCycle(
+        paymentMethod.billing_cycle_start,
+        paymentMethod.billing_cycle_end,
+        new Date(`${referenceDate}T00:00:00`)
+      );
+    }
+
+    const [year, month, day] = referenceDate.split('-').map(Number);
+    const monthIndex = month - 1;
+    // Statements close on the last day of shorter months when the close day doesn't exist
+    const closeDate = (m) => {
+      const lastDay = new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
+      return new Date(Date.UTC(year, m, Math.min(closeDay, lastDay)));
+    };
+
+    const endMonth = day <= closeDate(monthIndex).getUTCDate() ? monthIndex : monthIndex + 1;
+    const end = closeDate(endMonth);
+    const start = closeDate(endMonth - 1);
+    start.setUTCDate(start.getUTCDate() + 1);
+
+    return {
+      startDate: start.toISOString().slice(0, 10),
+      endDate: end.toISOString().slice(0, 10)
+    };
+  }
+
+  /**
    * Get current billing cycle details
    * @param {number} paymentMethodId - Credit card ID
    * @returns {Promise<Object|null>} Current cycle details or null if no billing cycle
@@ -166,14 +204,7 @@ class PaymentMethodBillingCycleService {
       throw new Error('Billing cycle details only available for credit cards');
     }
 
-    if (!paymentMethod.billing_cycle_start || !paymentMethod.billing_cycle_end) {
-      return null;
-    }
-
-    const billingCycle = this.calculateCurrentBillingCycle(
-      paymentMethod.billing_cycle_start,
-      paymentMethod.billing_cycle_end
-    );
+    const billingCycle = this.getCycleWindow(paymentMethod);
 
     if (!billingCycle) {
       return null;
@@ -199,58 +230,22 @@ class PaymentMethodBillingCycleService {
       throw new Error('Billing cycle details only available for credit cards');
     }
 
-    if (!paymentMethod.billing_cycle_start || !paymentMethod.billing_cycle_end) {
-      return [];
-    }
-
     const cycles = [];
-    const billingCycleStart = paymentMethod.billing_cycle_start;
-    const billingCycleEnd = paymentMethod.billing_cycle_end;
+    let referenceDate = getTodayString();
 
-    let referenceDate = new Date();
-    
-    const currentCycle = this.calculateCurrentBillingCycle(
-      billingCycleStart,
-      billingCycleEnd,
-      referenceDate
-    );
+    for (let i = 0; i < count; i++) {
+      const cycle = this.getCycleWindow(paymentMethod, referenceDate);
 
-    if (!currentCycle) {
-      return [];
-    }
-
-    const currentCycleDetails = await this.getBillingCycleDetails(
-      paymentMethodId,
-      currentCycle.startDate,
-      currentCycle.endDate
-    );
-    cycles.push(currentCycleDetails);
-
-    const [startYear, startMonth, startDay] = currentCycle.startDate.split('-').map(Number);
-    referenceDate = new Date(startYear, startMonth - 1, startDay);
-    referenceDate.setDate(referenceDate.getDate() - 1);
-
-    for (let i = 1; i < count; i++) {
-      const previousCycle = this.calculateCurrentBillingCycle(
-        billingCycleStart,
-        billingCycleEnd,
-        referenceDate
-      );
-
-      if (!previousCycle) {
+      if (!cycle || (cycles.length > 0 && cycle.startDate >= cycles[cycles.length - 1].start_date)) {
+        // No cycle configured, or the legacy start/end days left a gap that maps back onto the same cycle
         break;
       }
 
-      const cycleDetails = await this.getBillingCycleDetails(
-        paymentMethodId,
-        previousCycle.startDate,
-        previousCycle.endDate
-      );
-      cycles.push(cycleDetails);
+      cycles.push(await this.getBillingCycleDetails(paymentMethodId, cycle.startDate, cycle.endDate));
 
-      const [prevStartYear, prevStartMonth, prevStartDay] = previousCycle.startDate.split('-').map(Number);
-      referenceDate = new Date(prevStartYear, prevStartMonth - 1, prevStartDay);
-      referenceDate.setDate(referenceDate.getDate() - 1);
+      const dayBeforeStart = new Date(`${cycle.startDate}T00:00:00Z`);
+      dayBeforeStart.setUTCDate(dayBeforeStart.getUTCDate() - 1);
+      referenceDate = dayBeforeStart.toISOString().slice(0, 10);
     }
 
     logger.debug('Retrieved previous billing cycles:', {

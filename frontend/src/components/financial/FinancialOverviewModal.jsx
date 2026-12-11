@@ -191,7 +191,7 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
           } else if (cycleStatus?.calculatedBalance != null) {
             statementBalance = cycleStatus.calculatedBalance;
           }
-          cycleBalance = method?.current_cycle?.total_amount ?? null;
+          cycleBalance = method?.current_cycle?.projected_balance ?? null;
         }
         return { id: card.id, name: card.display_name, currentBalance: card.current_balance, creditLimit: card.credit_limit, statementBalance, cycleBalance };
       })
@@ -281,9 +281,9 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                   <div className="financial-cc-summary-grid">
                     <div className="financial-cc-summary-header-row">
                       <span>Card</span>
-                      <span>Current</span>
-                      <span>Statement</span>
-                      <span>Cycle</span>
+                      <span title="What you owe today, including pending">Current</span>
+                      <span title="The last statement amount, even when it has been paid">Last statement</span>
+                      <span title="Projected balance at the end of the current billing cycle, including charges dated after today">Cycle</span>
                       <span></span>
                     </div>
                     {filteredCardData.map(card => {

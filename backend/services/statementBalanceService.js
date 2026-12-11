@@ -3,6 +3,7 @@ const paymentMethodRepository = require('../repositories/paymentMethodRepository
 const billingCycleRepository = require('../repositories/billingCycleRepository');
 const { calculateEffectiveBalance } = require('../utils/effectiveBalanceUtil');
 const logger = require('../config/logger');
+const { getTodayString } = require('../utils/dateUtils');
 
 /**
  * StatementBalanceService
@@ -20,11 +21,11 @@ class StatementBalanceService {
    * - End: 15th of previous month
    * 
    * @param {number} billingCycleDay - Day of month when statement closes (1-31)
-   * @param {Date} referenceDate - Reference date (defaults to today)
+   * @param {Date|string} referenceDate - Reference date (defaults to today in the business time zone)
    * @returns {Object} { startDate, endDate } in YYYY-MM-DD format
    * _Requirements: 3.3, 3.4_
    */
-  calculatePreviousCycleDates(billingCycleDay, referenceDate = new Date()) {
+  calculatePreviousCycleDates(billingCycleDay, referenceDate = getTodayString()) {
     if (!billingCycleDay || billingCycleDay < 1 || billingCycleDay > 31) {
       throw new Error('Billing cycle day must be between 1 and 31');
     }
@@ -115,7 +116,7 @@ class StatementBalanceService {
    * Statement balance = expenses in previous cycle - payments since statement date
    * 
    * @param {number} paymentMethodId - Credit card ID
-   * @param {Date} referenceDate - Reference date (defaults to today)
+   * @param {Date|string} referenceDate - Reference date (defaults to today in the business time zone)
    * @returns {Promise<Object>} { 
    *   statementBalance, 
    *   cycleStartDate, 
@@ -126,7 +127,7 @@ class StatementBalanceService {
    * }
    * _Requirements: 3.1, 3.2, 3.5, 3.6_
    */
-  async calculateStatementBalance(paymentMethodId, referenceDate = new Date()) {
+  async calculateStatementBalance(paymentMethodId, referenceDate = getTodayString()) {
     // Get payment method to verify it's a credit card with billing cycle configured
     const paymentMethod = await paymentMethodRepository.findById(paymentMethodId);
     
@@ -247,7 +248,7 @@ class StatementBalanceService {
    * @param {Date} referenceDate - Reference date
    * @returns {Promise<Map<number, Object>>} Map of paymentMethodId to balance info
    */
-  async getStatementBalances(paymentMethodIds, referenceDate = new Date()) {
+  async getStatementBalances(paymentMethodIds, referenceDate = getTodayString()) {
     if (!Array.isArray(paymentMethodIds) || paymentMethodIds.length === 0) {
       return new Map();
     }

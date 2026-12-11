@@ -129,6 +129,28 @@ describe('credit card balance is computed, not stored', () => {
     expect(await storedBalance()).toBe(STORED);
   });
 
+  it('projects the balance as of a later date, counting pre-logged future charges and payments up to it', async () => {
+    await addCard({ billingCycleDay: 13 });
+    await runSql(
+      db,
+      `INSERT INTO credit_card_billing_cycles (
+        payment_method_id, cycle_start_date, cycle_end_date,
+        actual_statement_balance, calculated_statement_balance,
+        is_user_entered, effective_balance, balance_type
+      ) VALUES (?, ?, ?, 1000, 1000, 1, 1000, 'actual')`,
+      [paymentMethodId, addDays(today, -30), addDays(today, -1)]
+    );
+    await addExpense(today, 200);
+    await addExpense(addDays(today, 10), 500);
+    await addExpense(addDays(today, 20), 700);
+    await creditCardPaymentService.recordPayment({ payment_method_id: paymentMethodId, amount: 150, payment_date: today });
+
+    expect(await paymentMethodBalanceService.calculateBalanceAsOf(paymentMethodId, today)).toBe(1050);
+    expect(await paymentMethodBalanceService.calculateBalanceAsOf(paymentMethodId, addDays(today, 10))).toBe(1550);
+    // The overall projection counts everything logged, anchored on the statement like the other two
+    expect(await paymentMethodBalanceService.calculateProjectedBalance(paymentMethodId)).toBe(2250);
+  });
+
   it('the payment reminder for a card without a statement uses the balance as of today', async () => {
     await addCard();
     await addExpense(today, 200);

@@ -7,10 +7,39 @@ const logger = createLogger('useVersionUpgradeCheck');
 
 const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
+/** "1.40.2" → [1, 40, 2]; null for anything that is not a plain x.y.z version. */
+function parseVersion(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? '');
+  return match ? match.slice(1).map(Number) : null;
+}
+
+function compareVersions(a, b) {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+/**
+ * The entries to show after an upgrade, newest first: every release after lastSeen up to and including current.
+ * Empty when current has no entry (stale bundle). Falls back to current's entry alone when lastSeen is not an older
+ * x.y.z version (downgrade, or an unexpected stored value).
+ */
+function releasesSince(entries, lastSeen, current) {
+  const currentEntry = entries.find((entry) => entry.version === current);
+  if (!currentEntry) return [];
+
+  const from = parseVersion(lastSeen);
+  const to = parseVersion(current);
+  if (!from || !to || compareVersions(from, to) >= 0) return [currentEntry];
+
+  return entries.filter((entry) => {
+    const version = parseVersion(entry.version);
+    return version && compareVersions(version, from) > 0 && compareVersions(version, to) <= 0;
+  });
+}
+
 /**
  * Hook to check for version upgrades on app load.
  * Fetches current version from /api/version, compares with localStorage,
- * and returns modal state for displaying changelog.
+ * and returns the release notes for every version released since the one last seen.
  *
  * @param {Object} options
  * @param {Array} options.changelogEntries - All changelog entries available
@@ -65,15 +94,14 @@ function useVersionUpgradeCheck({ changelogEntries = [] } = {}) {
           return;
         }
 
-        // Version differs — show upgrade modal only if we have changelog details.
-        // When the browser serves a stale JS bundle after a container update,
-        // changelog.js won't have the new version's entry yet. In that case,
-        // skip the modal and let the refresh banner handle it. After reload,
-        // the new bundle will have the entry and the modal will show properly
-        // (since last_seen_version wasn't updated).
-        const entries = changelogEntries.filter(e => e.version === currentVersion);
+        // A stale JS bundle served after a container update has no entry for the new version yet: skip the modal
+        // and let the refresh banner handle it. last_seen_version is left alone, so the modal shows after reload.
+        const entries = releasesSince(changelogEntries, lastSeen, currentVersion);
         if (entries.length === 0) {
-          logger.info('No changelog entry for version, deferring modal until bundle refresh', { currentVersion, lastSeen });
+          logger.info('No changelog entry for version, deferring modal until bundle refresh', {
+            currentVersion,
+            lastSeen,
+          });
           return;
         }
         if (!cancelled) {
@@ -88,7 +116,9 @@ function useVersionUpgradeCheck({ changelogEntries = [] } = {}) {
 
     checkVersion();
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [changelogEntries]);
 
   const handleClose = useCallback(() => {

@@ -571,13 +571,13 @@ After refreshing into a new version, the app shows you what changed.
 
 ### Changelog Modal
 
-- When the app detects that the version has changed since your last visit, an **"🎉 Updated to vX.Y.Z"** modal appears with the changes for that release
+- When the app detects that the version has changed since your last visit, an **"🎉 Updated to vX.Y.Z"** modal appears with the changes in every release since the version you last saw (up to the 10 most recent), grouped into Added, Changed, Fixed, Security and Removed
 - Close it to dismiss — you won't see it again until the next upgrade
 
 ### Update Availability
 
 - **🖥️ System** → **Updates** checks GitHub Releases for a newer version (cached for 24 hours on the server) and shows a banner with the latest version if one is available
-- The **Updates** tab also lists recent release notes
+- The **Updates** tab also lists the 10 most recent releases' notes, with a link to the full release history
 
 ### Activity Log
 

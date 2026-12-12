@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.40.1] - 2026-12-12
+
+### Fixes: recording a statement on a new billing cycle without a PDF; a rejected statement edit no longer deletes the attached PDF; clearer error messages for invalid billing cycle and timezone input; the backup folder setting no longer creates folders outside the data directory; faster handling of unusual upload file names; dependency security updates
+
 ## [1.40.0] - 2026-12-11
 
 ### HELOC draws: link a lender deposit to the loan balance entry it explains; Financial Overview sends one bank connections request instead of three; Plaid spec archived

@@ -15,7 +15,7 @@
 > `dorny/paths-filter`, and the ongoing R14 and R18; see [Close-out](#close-out-2026-12-02) and the
 > [Implementation log](#implementation-log).
 > **Evidence labels:** **Verified** = reproduced or read in source (file:line given). **Unverified** = lead; confirm first.
-> **Complements** [`codebase-quality-remediation`](../../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
+> **Complements** [`codebase-quality-remediation`](../codebase-quality-remediation/spec.md) (2026-09). Its ESLint ratchet and
 > mega-component items still apply and are referenced, not repeated.
 
 ## Introduction

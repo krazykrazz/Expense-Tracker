@@ -5,7 +5,8 @@ applyTo: "specs/**"
 # Feature Specs
 
 - One file per feature: `specs/<feature-name>/spec.md` combining requirements, design and tasks. Do not split into `requirements.md` / `design.md` / `tasks.md`.
-- Move completed specs to `specs/archive/<feature-name>/`.
+- Move completed specs to `specs/archive/<feature-name>/`, staged with `git add -f` (`.gitignore` ignores `archive/`).
+- Architecture, code-quality and UX-debt work belongs in the plan of record, `specs/architecture-modernization/spec.md`, not in a new spec.
 - Implement on a `feature/<feature-name>` branch. If already on a feature branch, ask whether to continue there or create a new one.
 
 ## Review Checklist

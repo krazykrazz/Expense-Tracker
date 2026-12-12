@@ -1709,7 +1709,7 @@ Record the statement balance for the card's most recently closed cycle. The cycl
 
 **Success Response:** `201 Created` with `{ "success": true, "billingCycle": { ... } }`
 
-**Errors:** `400` validation, `404` payment method not found, `409` (`code: "DUPLICATE_ENTRY"`) a record already exists for that period.
+**Errors** (body `{ "error": "message" }`, as for every endpoint answered by the central error handler): `400` validation, `404` payment method not found, `409` a record already exists for that period.
 
 ---
 

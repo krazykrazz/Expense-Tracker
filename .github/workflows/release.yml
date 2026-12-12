@@ -171,12 +171,14 @@ jobs:
             echo "### Files"
             echo "Versions in both \`package.json\` files and lockfiles, \`CHANGELOG.md\`, \`frontend/src/utils/changelog.json\` (in-app notes, newest 10); the change files in \`.changes/\` are deleted."
             echo ""
-            echo "### Post-Merge"
-            echo "CI builds and pushes the image to GHCR. Then promote from an up-to-date main:"
-            echo '```'
-            echo '.\scripts\build-and-push.ps1 -Environment staging'
-            echo '.\scripts\build-and-push.ps1 -Environment latest -SkipDeploy'
-            echo '```'
+            cat <<'EOF'
+          ### Post-Merge
+          CI builds and pushes the image to GHCR. Then promote from an up-to-date main:
+          ```
+          .\scripts\build-and-push.ps1 -Environment staging
+          .\scripts\build-and-push.ps1 -Environment latest -SkipDeploy
+          ```
+          EOF
           } > /tmp/pr-body.md
 
           PR_URL=$(gh pr create \

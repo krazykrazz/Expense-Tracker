@@ -109,19 +109,20 @@ Compose files:
 
 ### Phase 4: Release (Version Bump)
 
-`main` is protected by a ruleset: no direct pushes, PRs required, merge commits only, required status checks, and **verified (signed) commits**. Version bumps are therefore made by the Release workflow (`.github/workflows/release.yml`, "Create Release PR"):
+`main` is protected by a ruleset: no direct pushes, PRs required, merge commits only, required status checks, and **verified (signed) commits**. Version bumps are therefore made by the Release workflow (`.github/workflows/release.yml`, "Create Release PR"). The release notes come from the **change files** each PR added to `.changes/` (see [.changes/README.md](../../.changes/README.md)), so the workflow takes no description:
 
 ```powershell
-gh workflow run release.yml -f bump_type=MINOR -f description="Short release summary" -f auto_merge=true
+node scripts/release-notes.js plan              # preview: next version, bump and headline
+gh workflow run release.yml -f auto_merge=true  # bump derived from the change files
 ```
 
-`bump_type` is `PATCH`, `MINOR` or `MAJOR`. The workflow:
+`bump_type` is `AUTO` (default: any `breaking` change → MAJOR, any `added` → MINOR, otherwise PATCH) or an explicit `PATCH`, `MINOR` or `MAJOR`. The workflow refuses to run when `.changes/` is empty. It:
 
-1. Computes the new version from `backend/package.json` and pushes `release/vX.Y.Z` at `main`'s tip
-2. Updates the version locations listed in [release.instructions.md](../../.github/instructions/release.instructions.md): both `package.json` files and lockfiles, `CHANGELOG.md` (full history) and `frontend/src/utils/changelog.json` (the in-app notes, trimmed to the newest 10). Each changelog entry contains only `description`.
+1. Plans the release from the change files (`scripts/release-notes.js plan`) and pushes `release/vX.Y.Z` at `main`'s tip
+2. Runs `scripts/update-release-files.js`: both `package.json` files and lockfiles, `CHANGELOG.md` (full history, Keep a Changelog sections) and `frontend/src/utils/changelog.json` (the in-app notes, newest 10) are written from the change files, which are then deleted (see [release.instructions.md](../../.github/instructions/release.instructions.md))
 3. Runs a frontend build as a sanity check (`frontend/dist` is gitignored; the shipped bundle is built inside the Docker image)
 4. Commits through the GitHub API (`gh api graphql` → `createCommitOnBranch`), so the commit is signed by GitHub and shows as Verified
-5. Opens the PR `Release vX.Y.Z: <description>` with the `RELEASE_PAT` secret, so it is authored by the owner. Opened as `github-actions[bot]`, the repo's "require approval for all external contributors" setting would hold its checks until someone clicks **Approve and run**.
+5. Opens the PR `Release vX.Y.Z: <headline>` (e.g. "1 addition, 2 fixes", body = the release notes) with the `RELEASE_PAT` secret, so it is authored by the owner. Opened as `github-actions[bot]`, the repo's "require approval for all external contributors" setting would hold its checks until someone clicks **Approve and run**.
 6. With `auto_merge=true`, enables auto-merge using the `RELEASE_PAT` secret. A PAT is required: a merge performed under `GITHUB_TOKEN` would not trigger the `main` CI run, so no image would be built.
 
 When the release PR merges, the `main` CI run builds `:<sha>` and `:vX.Y.Z` and creates the GitHub Release and git tag `vX.Y.Z`. No manual tagging is needed.
@@ -214,7 +215,7 @@ git checkout main; git pull origin main
 .\scripts\build-and-push.ps1 -Environment staging
 
 # Release
-gh workflow run release.yml -f bump_type=PATCH -f description="Bug fixes" -f auto_merge=true
+gh workflow run release.yml -f auto_merge=true
 
 # Promote the release (after CI's "Build and Push to GHCR" succeeds for the release merge)
 git checkout main; git pull origin main

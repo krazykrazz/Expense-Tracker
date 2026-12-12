@@ -12,6 +12,7 @@ on:
       - 'specs/**'
       - '.github/instructions/**'
       - '.github/skills/**'
+      - '.changes/**'
   # Pull requests always run: main requires Backend/Frontend Tests Status, and a workflow skipped by
   # paths-ignore would leave them pending forever. A docs-only PR skips the test jobs instead (path-filter).
   pull_request:
@@ -87,6 +88,7 @@ jobs:
               - '!specs/**'
               - '!.github/instructions/**'
               - '!.github/skills/**'
+              - '!.changes/**'
 
       - name: Generate filtering summary
         run: |
@@ -194,7 +196,7 @@ jobs:
       - name: Run ESLint
         # The cap is the current warning count: a new warning fails CI. Lower it in any PR that fixes warnings, and
         # never raise it.
-        run: npm run lint -- --max-warnings=469
+        run: npm run lint -- --max-warnings=464
 
       - name: Check architecture budget
         # Counts of the patterns specs/architecture-modernization/spec.md is removing (arch-budget.json). Fails when
@@ -946,7 +948,13 @@ jobs:
             gh release upload "$VERSION" "$ASSET" --clobber
           else
             echo "Creating new release $VERSION..."
+            # The release's notes (from changelog.json, written from the change files) lead the body
+            NOTES=$(node scripts/release-notes.js github-notes "${VERSION#v}" 2>/dev/null || true)
             {
+              if [ -n "$NOTES" ]; then
+                echo "$NOTES"
+                echo ""
+              fi
               echo "## Pre-Built Container Image Available"
               echo ""
               echo "This release is available as a pre-built Docker image at GitHub Container Registry."
@@ -964,7 +972,7 @@ jobs:
               echo "- ghcr.io/${{ github.repository_owner }}/expense-tracker:${{ steps.meta.outputs.sha_short }} (commit SHA)"
               echo "- ghcr.io/${{ github.repository_owner }}/expense-tracker:latest (latest main)"
               echo ""
-              echo "See CHANGELOG.md for detailed changes."
+              echo "Full history: [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)"
             } > release_notes.md
 
             # Handle race condition: deploy script may create the release between

@@ -33,6 +33,9 @@ Small, local items that don't belong to any phase of the plan of record.
 
 ## Tests
 
+- **`BankImportButton.test.jsx` "opens on the requested tab from openBankImport" flakes in CI** (failed once on
+  #634, 2026-12-12; passes locally): it waits with the 1 s `findByTestId` default for a lazily imported modal, which a
+  loaded CI runner can exceed. Pre-load the lazy module in the test or pass a longer `timeout`.
 - **`backupController` happy-path restore integration test** can exceed the 30s Jest timeout under parallel load
   (passes alone in ~37s). Raise its per-test timeout.
 - **`activityLogService.cleanup.pbt.test.js` times out locally** (4 tests at 30s under `test:pbt:parallel`, and the

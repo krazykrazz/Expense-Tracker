@@ -1,5 +1,6 @@
 const settingsRepository = require('../repositories/settingsRepository');
 const logger = require('../config/logger');
+const { fail } = require('../utils/httpError');
 const { DEFAULT_BUSINESS_TIMEZONE, validateTimezone } = require('../config/timezone');
 
 // Lazy require to avoid circular dependency (activityLogService imports settingsService)
@@ -177,11 +178,11 @@ async function getBusinessTimezone() {
  * Update the business timezone setting
  * @param {string} timezone - Valid IANA timezone identifier
  * @returns {Promise<string>} The saved timezone
- * @throws {Error} If the timezone is invalid or save fails
+ * @throws {Error} 400 if the timezone is invalid, 500 if it can't be saved
  */
 async function updateBusinessTimezone(timezone) {
   if (!validateTimezone(timezone)) {
-    throw new Error(`Invalid IANA timezone identifier: ${timezone}`);
+    throw fail(`Invalid IANA timezone identifier: ${timezone}`, 400);
   }
   try {
     const previous = await getBusinessTimezone();
@@ -199,7 +200,7 @@ async function updateBusinessTimezone(timezone) {
     return timezone;
   } catch (error) {
     logger.error('Error updating business timezone:', error);
-    throw new Error('Failed to update business timezone');
+    throw fail('Failed to update business timezone', 500);
   }
 }
 

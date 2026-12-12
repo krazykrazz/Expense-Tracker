@@ -37,6 +37,7 @@ jest.mock('fs', () => ({
 
 const fs = require('fs');
 const billingCycleController = require('./billingCycleController');
+const { runHandler } = require('../test/runHandler');
 const billingCycleHistoryService = require('../services/billingCycleHistoryService');
 const billingCycleRepository = require('../repositories/billingCycleRepository');
 
@@ -88,7 +89,7 @@ describe('BillingCycleController - Unit Tests', () => {
       };
       billingCycleHistoryService.createBillingCycle.mockResolvedValue(mockBillingCycle);
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(billingCycleHistoryService.createBillingCycle).toHaveBeenCalledWith(
         4,
@@ -111,7 +112,7 @@ describe('BillingCycleController - Unit Tests', () => {
       req.body = { actual_statement_balance: 500.00 };
       billingCycleHistoryService.createBillingCycle.mockResolvedValue(mockBillingCycle);
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(201);
     });
@@ -120,11 +121,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: 'invalid' };
       req.body = { actual_statement_balance: 100 };
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid payment method ID'
       });
     });
@@ -133,11 +133,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       req.body = { minimum_payment: 25.00 };
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Missing required field: actual_statement_balance'
       });
     });
@@ -146,11 +145,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       req.body = { actual_statement_balance: -100 };
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Actual statement balance must be a non-negative number'
       });
     });
@@ -159,11 +157,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       req.body = { actual_statement_balance: 'not a number' };
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Actual statement balance must be a non-negative number'
       });
     });
@@ -172,11 +169,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       req.body = { actual_statement_balance: 100, minimum_payment: -10 };
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Minimum payment must be a non-negative number'
       });
     });
@@ -186,14 +182,13 @@ describe('BillingCycleController - Unit Tests', () => {
       req.body = { actual_statement_balance: 100 };
 
       const error = new Error('Payment method not found');
-      error.code = 'NOT_FOUND';
+      error.statusCode = 404;
       billingCycleHistoryService.createBillingCycle.mockRejectedValue(error);
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Payment method not found'
       });
     });
@@ -203,14 +198,13 @@ describe('BillingCycleController - Unit Tests', () => {
       req.body = { actual_statement_balance: 100 };
 
       const error = new Error('Billing cycle history only available for credit cards');
-      error.code = 'VALIDATION_ERROR';
+      error.statusCode = 400;
       billingCycleHistoryService.createBillingCycle.mockRejectedValue(error);
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Billing cycle history only available for credit cards'
       });
     });
@@ -220,17 +214,14 @@ describe('BillingCycleController - Unit Tests', () => {
       req.body = { actual_statement_balance: 100 };
 
       const error = new Error('Billing cycle record already exists for this period');
-      error.code = 'DUPLICATE_ENTRY';
+      error.statusCode = 409;
       billingCycleHistoryService.createBillingCycle.mockRejectedValue(error);
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(409);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
-        error: 'Billing cycle record already exists for this period',
-        code: 'DUPLICATE_ENTRY'
-      });
+        error: 'Billing cycle record already exists for this period' });
     });
   });
 
@@ -258,7 +249,7 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       billingCycleHistoryService.getBillingCycleHistory.mockResolvedValue(mockCycles);
 
-      await billingCycleController.getBillingCycleHistory(req, res);
+      await runHandler(billingCycleController.getBillingCycleHistory, req, res);
 
       expect(billingCycleHistoryService.getBillingCycleHistory).toHaveBeenCalledWith(4, {});
       expect(res.status).toHaveBeenCalledWith(200);
@@ -274,7 +265,7 @@ describe('BillingCycleController - Unit Tests', () => {
       req.query = { limit: '5' };
       billingCycleHistoryService.getBillingCycleHistory.mockResolvedValue([]);
 
-      await billingCycleController.getBillingCycleHistory(req, res);
+      await runHandler(billingCycleController.getBillingCycleHistory, req, res);
 
       expect(billingCycleHistoryService.getBillingCycleHistory).toHaveBeenCalledWith(4, { limit: 5 });
       expect(res.status).toHaveBeenCalledWith(200);
@@ -285,7 +276,7 @@ describe('BillingCycleController - Unit Tests', () => {
       req.query = { startDate: '2025-01-01', endDate: '2025-06-30' };
       billingCycleHistoryService.getBillingCycleHistory.mockResolvedValue([]);
 
-      await billingCycleController.getBillingCycleHistory(req, res);
+      await runHandler(billingCycleController.getBillingCycleHistory, req, res);
 
       expect(billingCycleHistoryService.getBillingCycleHistory).toHaveBeenCalledWith(4, {
         startDate: '2025-01-01',
@@ -296,11 +287,10 @@ describe('BillingCycleController - Unit Tests', () => {
     test('should return 400 for invalid payment method ID', async () => {
       req.params = { id: 'invalid' };
 
-      await billingCycleController.getBillingCycleHistory(req, res);
+      await runHandler(billingCycleController.getBillingCycleHistory, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid payment method ID'
       });
     });
@@ -309,11 +299,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       req.query = { limit: '-1' };
 
-      await billingCycleController.getBillingCycleHistory(req, res);
+      await runHandler(billingCycleController.getBillingCycleHistory, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Limit must be a positive integer'
       });
     });
@@ -322,11 +311,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       req.query = { startDate: '01-01-2025' };
 
-      await billingCycleController.getBillingCycleHistory(req, res);
+      await runHandler(billingCycleController.getBillingCycleHistory, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid startDate format. Use YYYY-MM-DD'
       });
     });
@@ -335,11 +323,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       req.query = { endDate: '2025/06/30' };
 
-      await billingCycleController.getBillingCycleHistory(req, res);
+      await runHandler(billingCycleController.getBillingCycleHistory, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid endDate format. Use YYYY-MM-DD'
       });
     });
@@ -348,10 +335,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '999' };
 
       const error = new Error('Payment method not found');
-      error.code = 'NOT_FOUND';
+      error.statusCode = 404;
       billingCycleHistoryService.getBillingCycleHistory.mockRejectedValue(error);
 
-      await billingCycleController.getBillingCycleHistory(req, res);
+      await runHandler(billingCycleController.getBillingCycleHistory, req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
     });
@@ -384,7 +371,7 @@ describe('BillingCycleController - Unit Tests', () => {
       });
       billingCycleHistoryService.updateBillingCycle.mockResolvedValue(mockUpdated);
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       expect(billingCycleHistoryService.updateBillingCycle).toHaveBeenCalledWith(
         4,
@@ -399,11 +386,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: 'invalid', cycleId: '1' };
       req.body = { actual_statement_balance: 100 };
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid payment method ID'
       });
     });
@@ -412,11 +398,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4', cycleId: 'invalid' };
       req.body = { actual_statement_balance: 100 };
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid billing cycle ID'
       });
     });
@@ -425,11 +410,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4', cycleId: '1' };
       req.body = { actual_statement_balance: -100 };
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Actual statement balance must be a non-negative number'
       });
     });
@@ -438,11 +422,10 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4', cycleId: '1' };
       req.body = { minimum_payment: -10 };
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Minimum payment must be a non-negative number'
       });
     });
@@ -452,14 +435,13 @@ describe('BillingCycleController - Unit Tests', () => {
       req.body = { actual_statement_balance: 100 };
 
       const error = new Error('Billing cycle record not found');
-      error.code = 'NOT_FOUND';
+      error.statusCode = 404;
       billingCycleHistoryService.updateBillingCycle.mockRejectedValue(error);
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Billing cycle record not found'
       });
     });
@@ -469,14 +451,13 @@ describe('BillingCycleController - Unit Tests', () => {
       req.body = { actual_statement_balance: 100 };
 
       const error = new Error('Billing cycle record does not belong to this payment method');
-      error.code = 'VALIDATION_ERROR';
+      error.statusCode = 400;
       billingCycleHistoryService.updateBillingCycle.mockRejectedValue(error);
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Billing cycle record does not belong to this payment method'
       });
     });
@@ -508,7 +489,7 @@ describe('BillingCycleController - Unit Tests', () => {
       });
       billingCycleHistoryService.updateBillingCycle.mockResolvedValue(mockUpdated);
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       // Verify file was written
       expect(fs.writeFileSync).toHaveBeenCalledWith(
@@ -557,7 +538,7 @@ describe('BillingCycleController - Unit Tests', () => {
       fs.existsSync.mockReturnValue(true);
       billingCycleHistoryService.updateBillingCycle.mockResolvedValue(mockUpdated);
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       // Verify old PDF was deleted
       expect(fs.unlinkSync).toHaveBeenCalledWith(
@@ -567,6 +548,30 @@ describe('BillingCycleController - Unit Tests', () => {
       // Verify new file was written
       expect(fs.writeFileSync).toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    test('keeps the old PDF and removes the new one when the update is rejected', async () => {
+      req.params = { id: '4', cycleId: '1' };
+      req.body = { actual_statement_balance: '1300' };
+      req.file = { originalname: 'new-statement.pdf', buffer: Buffer.from('new-pdf-content') };
+
+      // A cycle of another card: the service refuses it after the new file was written
+      billingCycleRepository.findById.mockResolvedValue({
+        id: 1,
+        payment_method_id: 9,
+        cycle_end_date: '2025-02-15',
+        statement_pdf_path: 'other-card-statement.pdf'
+      });
+      fs.existsSync.mockReturnValue(true);
+      const rejection = new Error('Billing cycle record does not belong to this payment method');
+      rejection.statusCode = 400;
+      billingCycleHistoryService.updateBillingCycle.mockRejectedValue(rejection);
+
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
+
+      expect(fs.unlinkSync).not.toHaveBeenCalledWith(expect.stringContaining('other-card-statement.pdf'));
+      expect(fs.unlinkSync).toHaveBeenCalledWith(expect.stringMatching(/billing-cycle-4-20250215-\d+\.pdf$/));
+      expect(res.status).toHaveBeenCalledWith(400);
     });
 
     test('should parse string values from form-data when uploading PDF', async () => {
@@ -601,7 +606,7 @@ describe('BillingCycleController - Unit Tests', () => {
       });
       billingCycleHistoryService.updateBillingCycle.mockResolvedValue(mockUpdated);
 
-      await billingCycleController.updateBillingCycle(req, res);
+      await runHandler(billingCycleController.updateBillingCycle, req, res);
 
       // Verify numeric values were parsed from strings
       expect(billingCycleHistoryService.updateBillingCycle).toHaveBeenCalledWith(
@@ -627,7 +632,7 @@ describe('BillingCycleController - Unit Tests', () => {
       ]);
       billingCycleHistoryService.deleteBillingCycle.mockResolvedValue(true);
 
-      await billingCycleController.deleteBillingCycle(req, res);
+      await runHandler(billingCycleController.deleteBillingCycle, req, res);
 
       expect(billingCycleHistoryService.deleteBillingCycle).toHaveBeenCalledWith(4, 1);
       expect(res.status).toHaveBeenCalledWith(200);
@@ -640,11 +645,10 @@ describe('BillingCycleController - Unit Tests', () => {
     test('should return 400 for invalid payment method ID', async () => {
       req.params = { id: 'invalid', cycleId: '1' };
 
-      await billingCycleController.deleteBillingCycle(req, res);
+      await runHandler(billingCycleController.deleteBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid payment method ID'
       });
     });
@@ -652,11 +656,10 @@ describe('BillingCycleController - Unit Tests', () => {
     test('should return 400 for invalid billing cycle ID', async () => {
       req.params = { id: '4', cycleId: 'invalid' };
 
-      await billingCycleController.deleteBillingCycle(req, res);
+      await runHandler(billingCycleController.deleteBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid billing cycle ID'
       });
     });
@@ -668,14 +671,13 @@ describe('BillingCycleController - Unit Tests', () => {
       billingCycleHistoryService.getBillingCycleHistory.mockResolvedValue([]);
       
       const error = new Error('Billing cycle record not found');
-      error.code = 'NOT_FOUND';
+      error.statusCode = 404;
       billingCycleHistoryService.deleteBillingCycle.mockRejectedValue(error);
 
-      await billingCycleController.deleteBillingCycle(req, res);
+      await runHandler(billingCycleController.deleteBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Billing cycle record not found'
       });
     });
@@ -687,14 +689,13 @@ describe('BillingCycleController - Unit Tests', () => {
       billingCycleHistoryService.getBillingCycleHistory.mockResolvedValue([]);
       
       const error = new Error('Billing cycle record does not belong to this payment method');
-      error.code = 'VALIDATION_ERROR';
+      error.statusCode = 400;
       billingCycleHistoryService.deleteBillingCycle.mockRejectedValue(error);
 
-      await billingCycleController.deleteBillingCycle(req, res);
+      await runHandler(billingCycleController.deleteBillingCycle, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Billing cycle record does not belong to this payment method'
       });
     });
@@ -715,7 +716,7 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       billingCycleHistoryService.getCurrentCycleStatus.mockResolvedValue(mockStatus);
 
-      await billingCycleController.getCurrentCycleStatus(req, res);
+      await runHandler(billingCycleController.getCurrentCycleStatus, req, res);
 
       expect(billingCycleHistoryService.getCurrentCycleStatus).toHaveBeenCalledWith(4);
       expect(res.status).toHaveBeenCalledWith(200);
@@ -739,7 +740,7 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
       billingCycleHistoryService.getCurrentCycleStatus.mockResolvedValue(mockStatus);
 
-      await billingCycleController.getCurrentCycleStatus(req, res);
+      await runHandler(billingCycleController.getCurrentCycleStatus, req, res);
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
@@ -751,11 +752,10 @@ describe('BillingCycleController - Unit Tests', () => {
     test('should return 400 for invalid payment method ID', async () => {
       req.params = { id: 'invalid' };
 
-      await billingCycleController.getCurrentCycleStatus(req, res);
+      await runHandler(billingCycleController.getCurrentCycleStatus, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid payment method ID'
       });
     });
@@ -764,14 +764,13 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '999' };
 
       const error = new Error('Payment method not found');
-      error.code = 'NOT_FOUND';
+      error.statusCode = 404;
       billingCycleHistoryService.getCurrentCycleStatus.mockRejectedValue(error);
 
-      await billingCycleController.getCurrentCycleStatus(req, res);
+      await runHandler(billingCycleController.getCurrentCycleStatus, req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Payment method not found'
       });
     });
@@ -780,14 +779,13 @@ describe('BillingCycleController - Unit Tests', () => {
       req.params = { id: '4' };
 
       const error = new Error('Billing cycle day not configured for this credit card');
-      error.code = 'VALIDATION_ERROR';
+      error.statusCode = 400;
       billingCycleHistoryService.getCurrentCycleStatus.mockRejectedValue(error);
 
-      await billingCycleController.getCurrentCycleStatus(req, res);
+      await runHandler(billingCycleController.getCurrentCycleStatus, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Billing cycle day not configured for this credit card'
       });
     });

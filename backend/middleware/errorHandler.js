@@ -79,11 +79,10 @@ function respond(err, req, res, statusCode, message = clientMessage(err, statusC
 /**
  * Async handler wrapper to catch errors in async route handlers
  * Usage: router.get('/path', asyncHandler(async (req, res) => { ... }))
+ * Returns the promise so a caller (a test) can await the handler; Express ignores it.
  */
 const asyncHandler = (fn) => {
-  return (req, res, next) => {
-    Promise.resolve(fn(req, res, next)).catch(next);
-  };
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 };
 
 module.exports = { errorHandler, asyncHandler, sendServerError };

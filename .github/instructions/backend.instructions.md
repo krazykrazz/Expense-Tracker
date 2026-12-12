@@ -6,7 +6,7 @@ applyTo: "backend/**/*.js"
 
 ## Error Handling
 
-- Current state: most controllers still wrap their body in `try/catch` and send `res.status(...).json({ error })` themselves. `plaidController`, `budgetPlanController`, `notificationController` and `peopleController` use `asyncHandler`; migrating the rest is tracked as P1-E in `specs/architecture-modernization/spec.md` (one controller per PR).
+- Current state: most controllers still wrap their body in `try/catch` and send `res.status(...).json({ error })` themselves. `plaidController`, `budgetPlanController`, `notificationController` and `peopleController` use `asyncHandler`; migrating the rest is tracked as P1-E in `specs/architecture-modernization/spec.md` (one controller per PR). `billingCycleController` is migrated too.
 - A controller's own catch-all must answer with `sendServerError(req, res, error)` from `backend/middleware/errorHandler.js`, never `res.status(500).json({ error: error.message })` (ESLint `no-restricted-syntax` makes that an error in `backend/`). It logs the real error and sends the client the same message `errorHandler` would.
 - When editing an existing controller, follow its existing pattern unless the change is that controller's P1-E migration. New controllers use `asyncHandler` from `backend/middleware/errorHandler.js` and let errors reach `errorHandler` (registered last in `server.js`).
 - Services throw errors with `error.statusCode` set (400 validation, 404 not found, 409 conflict): use `fail(message, statusCode)` from `backend/utils/httpError.js`. Honour `error.statusCode` instead of hard-coding 500.

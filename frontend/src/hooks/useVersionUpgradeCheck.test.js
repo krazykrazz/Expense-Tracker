@@ -4,7 +4,7 @@ import { renderHook, waitFor, act } from '@testing-library/react';
 // Mock fetchProvider — authAwareFetch delegates to mockFetch
 const mockFetch = vi.fn();
 vi.mock('../utils/fetchProvider', () => ({
-  authAwareFetch: (...args) => mockFetch(...args)
+  authAwareFetch: (...args) => mockFetch(...args),
 }));
 
 import useVersionUpgradeCheck from './useVersionUpgradeCheck';
@@ -28,7 +28,7 @@ const sampleChangelog = [
     added: ['New feature'],
     changed: [],
     fixed: [],
-    removed: []
+    removed: [],
   },
   {
     version: '1.0.0',
@@ -36,8 +36,8 @@ const sampleChangelog = [
     added: ['Initial release'],
     changed: [],
     fixed: [],
-    removed: []
-  }
+    removed: [],
+  },
 ];
 
 describe('useVersionUpgradeCheck', () => {
@@ -54,7 +54,7 @@ describe('useVersionUpgradeCheck', () => {
   it('should not show modal for first-time user (no localStorage)', async () => {
     mockFetch.mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve({ version: '2.0.0' })
+      json: () => Promise.resolve({ version: '2.0.0' }),
     });
 
     const { result } = renderHook(() =>
@@ -73,7 +73,7 @@ describe('useVersionUpgradeCheck', () => {
     localStorage.setItem(LAST_SEEN_VERSION_KEY, '2.0.0');
     mockFetch.mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve({ version: '2.0.0' })
+      json: () => Promise.resolve({ version: '2.0.0' }),
     });
 
     const { result } = renderHook(() =>
@@ -91,7 +91,7 @@ describe('useVersionUpgradeCheck', () => {
     localStorage.setItem(LAST_SEEN_VERSION_KEY, '1.0.0');
     mockFetch.mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve({ version: '2.0.0' })
+      json: () => Promise.resolve({ version: '2.0.0' }),
     });
 
     const { result } = renderHook(() =>
@@ -107,11 +107,37 @@ describe('useVersionUpgradeCheck', () => {
     expect(result.current.changelogEntries[0].version).toBe('2.0.0');
   });
 
+  describe('releases since the last seen version', () => {
+    const releases = ['1.10.0', '1.9.1', '1.9.0', '1.8.0'].map((version) => ({
+      version,
+      date: 'Test',
+      added: [version],
+    }));
+
+    async function shownVersions(lastSeen, current) {
+      localStorage.setItem(LAST_SEEN_VERSION_KEY, lastSeen);
+      mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ version: current }) });
+      const { result } = renderHook(() => useVersionUpgradeCheck({ changelogEntries: releases }));
+      await waitFor(() => expect(result.current.showModal).toBe(true));
+      return result.current.changelogEntries.map((entry) => entry.version);
+    }
+
+    it('shows every skipped release newest first, compared numerically', async () => {
+      expect(await shownVersions('1.8.0', '1.10.0')).toEqual(['1.10.0', '1.9.1', '1.9.0']);
+    });
+
+    it('shows only the current release after a downgrade or an unrecognised stored value', async () => {
+      expect(await shownVersions('1.10.0', '1.9.0')).toEqual(['1.9.0']);
+      localStorage.clear();
+      expect(await shownVersions('dev', '1.9.1')).toEqual(['1.9.1']);
+    });
+  });
+
   it('should update localStorage and close modal on handleClose', async () => {
     localStorage.setItem(LAST_SEEN_VERSION_KEY, '1.0.0');
     mockFetch.mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve({ version: '2.0.0' })
+      json: () => Promise.resolve({ version: '2.0.0' }),
     });
 
     const { result } = renderHook(() =>
@@ -151,7 +177,7 @@ describe('useVersionUpgradeCheck', () => {
     mockFetch.mockResolvedValue({
       ok: false,
       status: 500,
-      json: () => Promise.resolve({})
+      json: () => Promise.resolve({}),
     });
 
     const { result } = renderHook(() =>
@@ -169,7 +195,7 @@ describe('useVersionUpgradeCheck', () => {
     localStorage.setItem(LAST_SEEN_VERSION_KEY, '1.0.0');
     mockFetch.mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve({ version: '3.0.0' })
+      json: () => Promise.resolve({ version: '3.0.0' }),
     });
 
     const { result } = renderHook(() =>
@@ -190,7 +216,7 @@ describe('useVersionUpgradeCheck', () => {
     localStorage.setItem(LAST_SEEN_VERSION_KEY, '1.0.0');
     mockFetch.mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve({})
+      json: () => Promise.resolve({}),
     });
 
     const { result } = renderHook(() =>
@@ -208,7 +234,7 @@ describe('useVersionUpgradeCheck', () => {
     localStorage.setItem(LAST_SEEN_VERSION_KEY, '1.0.0');
     mockFetch.mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve({ version: '2.0.0' })
+      json: () => Promise.resolve({ version: '2.0.0' }),
     });
 
     const { result } = renderHook(() => useVersionUpgradeCheck());

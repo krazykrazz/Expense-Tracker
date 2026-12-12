@@ -2,15 +2,15 @@
   "//": "Limits for scripts/check-arch-budget.js (metrics from scripts/report-arch-metrics.js). A limit only moves down: a PR that removes a pattern runs `node scripts/check-arch-budget.js --tighten` and commits this file. Raising a limit needs a reason in the PR. Targets come from the Baseline Metrics table in specs/architecture-modernization/spec.md. Baseline measured 2026-12-11.",
   "metrics": {
     "backend.controllerMessageMatches": {
-      "max": 120,
+      "max": 119,
       "target": 0
     },
     "backend.controllerCatchBlocks": {
-      "max": 155,
+      "max": 153,
       "target": "≤ 5, documented"
     },
     "backend.controllerStatus400": {
-      "max": 280,
+      "max": 278,
       "target": 0
     },
     "backend.controllersImportingRepositories": {

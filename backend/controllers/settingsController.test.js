@@ -1,114 +1,83 @@
 /**
- * Unit tests for settingsController
- * Validates: Requirements 3.4, 3.5
+ * settingsController through its routes and the central errorHandler: the service is mocked; the HTTP status and body
+ * are what the client sees.
  */
+const request = require('supertest');
+const express = require('express');
 
 jest.mock('../services/settingsService');
+jest.mock('../config/logger', () => ({
+  info: jest.fn(),
+  warn: jest.fn(),
+  error: jest.fn(),
+  debug: jest.fn(),
+}));
+
 const settingsService = require('../services/settingsService');
-const { getTimezone, updateTimezone } = require('./settingsController');
+const settingsRoutes = require('../routes/settingsRoutes');
+const { errorHandler } = require('../middleware/errorHandler');
+const { fail } = require('../utils/httpError');
 
-const mockReq = (body = {}) => ({ body });
-const mockRes = () => {
-  const res = {};
-  res.status = jest.fn().mockReturnValue(res);
-  res.json = jest.fn().mockReturnValue(res);
-  return res;
-};
+const app = express();
+app.use(express.json());
+app.use('/api/settings/timezone', settingsRoutes);
+app.use(errorHandler);
 
-describe('settingsController', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
+describe('settings timezone routes', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('GET returns the business timezone', async () => {
+    settingsService.getBusinessTimezone.mockResolvedValue('America/Toronto');
+
+    const res = await request(app).get('/api/settings/timezone');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ timezone: 'America/Toronto' });
   });
 
-  describe('getTimezone', () => {
-    it('should return the current business timezone', async () => {
-      settingsService.getBusinessTimezone.mockResolvedValue('America/Toronto');
+  test('PUT saves a valid timezone and returns it', async () => {
+    settingsService.updateBusinessTimezone.mockResolvedValue('America/New_York');
 
-      const req = mockReq();
-      const res = mockRes();
-      await getTimezone(req, res);
+    const res = await request(app)
+      .put('/api/settings/timezone')
+      .send({ timezone: 'America/New_York' });
 
-      expect(res.json).toHaveBeenCalledWith({ timezone: 'America/Toronto' });
-    });
-
-    it('should return default America/Toronto when not set', async () => {
-      settingsService.getBusinessTimezone.mockResolvedValue('America/Toronto');
-
-      const req = mockReq();
-      const res = mockRes();
-      await getTimezone(req, res);
-
-      expect(res.json).toHaveBeenCalledWith({ timezone: 'America/Toronto' });
-      expect(res.status).not.toHaveBeenCalled();
-    });
-
-    it('should return 500 when service throws', async () => {
-      settingsService.getBusinessTimezone.mockRejectedValue(new Error('DB error'));
-
-      const req = mockReq();
-      const res = mockRes();
-      await getTimezone(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Failed to get timezone setting' });
-    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ timezone: 'America/New_York' });
+    expect(settingsService.updateBusinessTimezone).toHaveBeenCalledWith('America/New_York');
   });
 
-  describe('updateTimezone', () => {
-    it('should return 200 with saved timezone for a valid timezone', async () => {
-      settingsService.updateBusinessTimezone.mockResolvedValue('America/New_York');
+  test.each([
+    ['missing', {}],
+    ['empty', { timezone: '' }],
+  ])('PUT rejects a %s timezone with 400 before calling the service', async (_, body) => {
+    const res = await request(app).put('/api/settings/timezone').send(body);
 
-      const req = mockReq({ timezone: 'America/New_York' });
-      const res = mockRes();
-      await updateTimezone(req, res);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'timezone is required' });
+    expect(settingsService.updateBusinessTimezone).not.toHaveBeenCalled();
+  });
 
-      expect(settingsService.updateBusinessTimezone).toHaveBeenCalledWith('America/New_York');
-      expect(res.json).toHaveBeenCalledWith({ timezone: 'America/New_York' });
-    });
+  test.each([
+    [400, 'Invalid IANA timezone identifier: bad-tz'],
+    [500, 'Failed to update business timezone'],
+  ])('PUT answers a service failure with its status (%i) and message', async (status, message) => {
+    settingsService.updateBusinessTimezone.mockRejectedValue(fail(message, status));
 
-    it('should return 400 when timezone is missing from body', async () => {
-      const req = mockReq({});
-      const res = mockRes();
-      await updateTimezone(req, res);
+    const res = await request(app).put('/api/settings/timezone').send({ timezone: 'bad-tz' });
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'timezone is required' });
-      expect(settingsService.updateBusinessTimezone).not.toHaveBeenCalled();
-    });
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({ error: message });
+  });
 
-    it('should return 400 when service throws Invalid IANA timezone error', async () => {
-      settingsService.updateBusinessTimezone.mockRejectedValue(
-        new Error('Invalid IANA timezone identifier: bad-tz')
-      );
+  test('an unexpected failure is a generic 500', async () => {
+    settingsService.getBusinessTimezone.mockRejectedValue(
+      new Error('SQLITE_BUSY: database is locked')
+    );
 
-      const req = mockReq({ timezone: 'bad-tz' });
-      const res = mockRes();
-      await updateTimezone(req, res);
+    const res = await request(app).get('/api/settings/timezone');
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({
-        error: 'Invalid IANA timezone identifier: bad-tz',
-      });
-    });
-
-    it('should return 500 when service throws a non-validation error', async () => {
-      settingsService.updateBusinessTimezone.mockRejectedValue(new Error('DB failure'));
-
-      const req = mockReq({ timezone: 'America/Toronto' });
-      const res = mockRes();
-      await updateTimezone(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: 'Failed to update timezone setting' });
-    });
-
-    it('should return 400 when timezone is an empty string', async () => {
-      const req = mockReq({ timezone: '' });
-      const res = mockRes();
-      await updateTimezone(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: 'timezone is required' });
-    });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
   });
 });

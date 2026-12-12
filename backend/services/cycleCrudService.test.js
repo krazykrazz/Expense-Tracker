@@ -52,7 +52,7 @@ describe('CycleCrudService', () => {
       paymentMethodRepository.findById.mockResolvedValue(null);
 
       await expect(cycleCrudService.validatePaymentMethod(999))
-        .rejects.toMatchObject({ message: 'Payment method not found', code: 'NOT_FOUND' });
+        .rejects.toMatchObject({ message: 'Payment method not found', statusCode: 404 });
     });
 
     it('throws VALIDATION_ERROR when payment method is not a credit card', async () => {
@@ -61,7 +61,7 @@ describe('CycleCrudService', () => {
       });
 
       await expect(cycleCrudService.validatePaymentMethod(2))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+        .rejects.toMatchObject({ statusCode: 400 });
     });
 
     it('throws VALIDATION_ERROR when no billing cycle day configured', async () => {
@@ -70,7 +70,7 @@ describe('CycleCrudService', () => {
       });
 
       await expect(cycleCrudService.validatePaymentMethod(3))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+        .rejects.toMatchObject({ statusCode: 400 });
     });
   });
 
@@ -119,24 +119,24 @@ describe('CycleCrudService', () => {
 
     it('throws VALIDATION_ERROR when actual_statement_balance is missing', async () => {
       await expect(cycleCrudService.createBillingCycle(1, {}))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('Missing required field') });
+        .rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('Missing required field') });
     });
 
     it('throws VALIDATION_ERROR when actual_statement_balance is negative', async () => {
       await expect(cycleCrudService.createBillingCycle(1, { actual_statement_balance: -10 }))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+        .rejects.toMatchObject({ statusCode: 400 });
     });
 
     it('throws VALIDATION_ERROR when actual_statement_balance is not a number', async () => {
       await expect(cycleCrudService.createBillingCycle(1, { actual_statement_balance: 'abc' }))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+        .rejects.toMatchObject({ statusCode: 400 });
     });
 
     it('throws DUPLICATE_ENTRY when cycle already exists for the period', async () => {
       billingCycleRepository.findByPaymentMethodAndCycleEnd.mockResolvedValue({ id: 5 });
 
       await expect(cycleCrudService.createBillingCycle(1, createData))
-        .rejects.toMatchObject({ code: 'DUPLICATE_ENTRY' });
+        .rejects.toMatchObject({ statusCode: 409 });
     });
 
     it('logs activity event after creation', async () => {
@@ -200,7 +200,7 @@ describe('CycleCrudService', () => {
       paymentMethodRepository.findById.mockResolvedValue(null);
 
       await expect(cycleCrudService.getBillingCycleHistory(999))
-        .rejects.toMatchObject({ code: 'NOT_FOUND' });
+        .rejects.toMatchObject({ statusCode: 404 });
     });
   });
 
@@ -248,24 +248,24 @@ describe('CycleCrudService', () => {
       billingCycleRepository.findById.mockResolvedValue(null);
 
       await expect(cycleCrudService.updateBillingCycle(1, 999, { actual_statement_balance: 100 }))
-        .rejects.toMatchObject({ code: 'NOT_FOUND' });
+        .rejects.toMatchObject({ statusCode: 404 });
     });
 
     it('throws VALIDATION_ERROR when cycle belongs to different payment method', async () => {
       billingCycleRepository.findById.mockResolvedValue({ ...existingCycle, payment_method_id: 99 });
 
       await expect(cycleCrudService.updateBillingCycle(1, 10, { actual_statement_balance: 100 }))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('does not belong') });
+        .rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('does not belong') });
     });
 
     it('throws VALIDATION_ERROR when actual_statement_balance is negative', async () => {
       await expect(cycleCrudService.updateBillingCycle(1, 10, { actual_statement_balance: -5 }))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+        .rejects.toMatchObject({ statusCode: 400 });
     });
 
     it('throws VALIDATION_ERROR when actual_statement_balance is not a number', async () => {
       await expect(cycleCrudService.updateBillingCycle(1, 10, { actual_statement_balance: 'bad' }))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+        .rejects.toMatchObject({ statusCode: 400 });
     });
 
     it('passes statement_pdf_path when provided', async () => {
@@ -312,7 +312,7 @@ describe('CycleCrudService', () => {
       billingCycleRepository.update.mockResolvedValue(null);
 
       await expect(cycleCrudService.updateBillingCycle(1, 10, { actual_statement_balance: 300 }))
-        .rejects.toMatchObject({ code: 'UPDATE_FAILED' });
+        .rejects.toMatchObject({ statusCode: 500 });
     });
   });
 
@@ -343,14 +343,14 @@ describe('CycleCrudService', () => {
       billingCycleRepository.findById.mockResolvedValue(null);
 
       await expect(cycleCrudService.deleteBillingCycle(1, 999))
-        .rejects.toMatchObject({ code: 'NOT_FOUND' });
+        .rejects.toMatchObject({ statusCode: 404 });
     });
 
     it('throws VALIDATION_ERROR when cycle belongs to different payment method', async () => {
       billingCycleRepository.findById.mockResolvedValue({ ...existingCycle, payment_method_id: 99 });
 
       await expect(cycleCrudService.deleteBillingCycle(1, 10))
-        .rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('does not belong') });
+        .rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('does not belong') });
     });
 
     it('logs activity event after deletion', async () => {

@@ -1,5 +1,6 @@
 const { getDatabase } = require('../database/db');
 const billingCycleController = require('./billingCycleController');
+const { runHandler } = require('../test/runHandler');
 const activityLogRepository = require('../repositories/activityLogRepository');
 const paymentMethodRepository = require('../repositories/paymentMethodRepository');
 const billingCycleRepository = require('../repositories/billingCycleRepository');
@@ -113,7 +114,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
       );
 
       // Act
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
 
       // Assert - controller returned success
       expect(res.statusCode).toBe(201);
@@ -152,7 +153,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
         { actual_statement_balance: 200 }
       );
 
-      await billingCycleController.createBillingCycle(req, res);
+      await runHandler(billingCycleController.createBillingCycle, req, res);
       expect(res.statusCode).toBe(201);
 
       const createdCycle = res.responseBody.billingCycle;
@@ -178,7 +179,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
         { id: String(testPaymentMethod.id) },
         { actual_statement_balance: 100 }
       );
-      await billingCycleController.createBillingCycle(createReq, createRes);
+      await runHandler(billingCycleController.createBillingCycle, createReq, createRes);
       expect(createRes.statusCode).toBe(201);
       const createdCycle = createRes.responseBody.billingCycle;
 
@@ -190,7 +191,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
         { id: String(testPaymentMethod.id), cycleId: String(createdCycle.id) },
         { actual_statement_balance: 175.50 }
       );
-      await billingCycleController.updateBillingCycle(updateReq, updateRes);
+      await runHandler(billingCycleController.updateBillingCycle, updateReq, updateRes);
 
       // Assert - controller returned success
       expect(updateRes.statusCode).toBe(200);
@@ -227,7 +228,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
         { id: String(testPaymentMethod.id) },
         { actual_statement_balance: 100 }
       );
-      await billingCycleController.createBillingCycle(createReq, createRes);
+      await runHandler(billingCycleController.createBillingCycle, createReq, createRes);
       const createdCycle = createRes.responseBody.billingCycle;
 
       await cleanActivityLogs();
@@ -237,7 +238,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
         { id: String(testPaymentMethod.id), cycleId: String(createdCycle.id) },
         { actual_statement_balance: 250, minimum_payment: 25, notes: 'Updated notes' }
       );
-      await billingCycleController.updateBillingCycle(updateReq, updateRes);
+      await runHandler(billingCycleController.updateBillingCycle, updateReq, updateRes);
       expect(updateRes.statusCode).toBe(200);
 
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -263,7 +264,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
         { id: String(testPaymentMethod.id) },
         { actual_statement_balance: 300.25 }
       );
-      await billingCycleController.createBillingCycle(createReq, createRes);
+      await runHandler(billingCycleController.createBillingCycle, createReq, createRes);
       expect(createRes.statusCode).toBe(201);
       const createdCycle = createRes.responseBody.billingCycle;
 
@@ -274,7 +275,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
       const { req: deleteReq, res: deleteRes } = createMockReqRes(
         { id: String(testPaymentMethod.id), cycleId: String(createdCycle.id) }
       );
-      await billingCycleController.deleteBillingCycle(deleteReq, deleteRes);
+      await runHandler(billingCycleController.deleteBillingCycle, deleteReq, deleteRes);
 
       // Assert - controller returned success
       expect(deleteRes.statusCode).toBe(200);
@@ -310,7 +311,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
         { id: String(testPaymentMethod.id), cycleId: '999999' }
       );
 
-      await billingCycleController.deleteBillingCycle(req, res);
+      await runHandler(billingCycleController.deleteBillingCycle, req, res);
 
       // Should return 404
       expect(res.statusCode).toBe(404);
@@ -355,7 +356,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
                 { id: String(testPaymentMethod.id) },
                 { actual_statement_balance: data.balance }
               );
-              await billingCycleController.createBillingCycle(req, res);
+              await runHandler(billingCycleController.createBillingCycle, req, res);
               expect(res.statusCode).toBe(201);
               cycleId = res.responseBody.billingCycle.id;
               expectedEventType = 'billing_cycle_created';
@@ -366,7 +367,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
                 { id: String(testPaymentMethod.id) },
                 { actual_statement_balance: data.balance }
               );
-              await billingCycleController.createBillingCycle(cReq, cRes);
+              await runHandler(billingCycleController.createBillingCycle, cReq, cRes);
               expect(cRes.statusCode).toBe(201);
               cycleId = cRes.responseBody.billingCycle.id;
 
@@ -377,7 +378,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
                 { id: String(testPaymentMethod.id), cycleId: String(cycleId) },
                 { actual_statement_balance: data.updatedBalance }
               );
-              await billingCycleController.updateBillingCycle(req, res);
+              await runHandler(billingCycleController.updateBillingCycle, req, res);
               expect(res.statusCode).toBe(200);
               expectedEventType = 'billing_cycle_updated';
 
@@ -387,7 +388,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
                 { id: String(testPaymentMethod.id) },
                 { actual_statement_balance: data.balance }
               );
-              await billingCycleController.createBillingCycle(cReq, cRes);
+              await runHandler(billingCycleController.createBillingCycle, cReq, cRes);
               expect(cRes.statusCode).toBe(201);
               cycleId = cRes.responseBody.billingCycle.id;
 
@@ -397,7 +398,7 @@ describe('Billing Cycle Activity Logging - Integration Tests', () => {
               const { req, res } = createMockReqRes(
                 { id: String(testPaymentMethod.id), cycleId: String(cycleId) }
               );
-              await billingCycleController.deleteBillingCycle(req, res);
+              await runHandler(billingCycleController.deleteBillingCycle, req, res);
               expect(res.statusCode).toBe(200);
               expectedEventType = 'billing_cycle_deleted';
             }

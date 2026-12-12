@@ -194,7 +194,7 @@ jobs:
       - name: Run ESLint
         # The cap is the current warning count: a new warning fails CI. Lower it in any PR that fixes warnings, and
         # never raise it.
-        run: npm run lint -- --max-warnings=490
+        run: npm run lint -- --max-warnings=489
 
       - name: Check architecture budget
         # Counts of the patterns specs/architecture-modernization/spec.md is removing (arch-budget.json). Fails when

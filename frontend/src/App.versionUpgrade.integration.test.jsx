@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('./utils/fetchProvider', () => ({
-  getFetchFn: () => (...args) => globalThis.fetch(...args),
+  getFetchFn:
+    () =>
+    (...args) =>
+      globalThis.fetch(...args),
   authAwareFetch: (...args) => globalThis.fetch(...args),
   getNativeFetch: () => globalThis.fetch,
   setFetchFn: vi.fn(),
@@ -9,7 +12,8 @@ vi.mock('./utils/fetchProvider', () => ({
 
 // Mock changelog to include test version 2.0.0 so the upgrade modal can match it.
 // Without this, the hook defers the modal (stale-bundle protection) since no entry exists.
-vi.mock('./utils/changelog', () => ({
+vi.mock('./utils/changelog', async (importOriginal) => ({
+  ...(await importOriginal()),
   changelogEntries: [
     {
       version: '2.0.0',
@@ -65,9 +69,7 @@ describe('App - Version Upgrade Modal Integration', () => {
           ok: true,
           json: () =>
             Promise.resolve({
-              paymentMethods: [
-                { id: 1, display_name: 'Debit', type: 'debit', is_active: 1 },
-              ],
+              paymentMethods: [{ id: 1, display_name: 'Debit', type: 'debit', is_active: 1 }],
             }),
         });
       }
@@ -163,15 +165,11 @@ describe('App - Version Upgrade Modal Integration', () => {
 
     // Wait for the version fetch to complete
     await waitFor(() => {
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('/api/version')
-      );
+      expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/api/version'));
     });
 
     // Modal should NOT appear
-    expect(
-      screen.queryByRole('dialog', { name: /upgrade details/i })
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /upgrade details/i })).not.toBeInTheDocument();
 
     // localStorage should be initialized with the current version
     expect(localStorage.getItem('last_seen_version')).toBe('2.0.0');
@@ -202,9 +200,7 @@ describe('App - Version Upgrade Modal Integration', () => {
 
     // Modal should be gone
     await waitFor(() => {
-      expect(
-        screen.queryByRole('dialog', { name: /upgrade details/i })
-      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: /upgrade details/i })).not.toBeInTheDocument();
     });
 
     // localStorage should be updated
@@ -216,15 +212,11 @@ describe('App - Version Upgrade Modal Integration', () => {
 
     // Wait for version fetch again
     await waitFor(() => {
-      const versionCalls = mockFetch.mock.calls.filter((c) =>
-        c[0].includes('/api/version')
-      );
+      const versionCalls = mockFetch.mock.calls.filter((c) => c[0].includes('/api/version'));
       expect(versionCalls.length).toBeGreaterThanOrEqual(2);
     });
 
     // Modal should NOT appear on second render
-    expect(
-      screen.queryByRole('dialog', { name: /upgrade details/i })
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /upgrade details/i })).not.toBeInTheDocument();
   });
 });

@@ -1,7 +1,15 @@
 #!/usr/bin/env node
 
+/**
+ * Release files for the Release workflow: sets the version everywhere it is recorded and writes the release's notes
+ * from the change files in .changes/ (scripts/release-notes.js), which it then deletes.
+ *
+ * Usage: node scripts/update-release-files.js --version X.Y.Z --date YYYY-MM-DD
+ */
+
 const fs = require('fs');
 const path = require('path');
+const { CHANGES_DIR, CHANGELOG_DATA, readChanges, buildEntry, renderSections } = require('./release-notes');
 
 function parseArguments(args) {
   const values = {};
@@ -14,14 +22,6 @@ function parseArguments(args) {
     values[key.slice(2)] = value;
   }
   return values;
-}
-
-function normalizeDescription(description) {
-  const normalized = String(description || '').replace(/\s+/g, ' ').trim();
-  if (!normalized) {
-    throw new Error('Release description is required');
-  }
-  return normalized;
 }
 
 function validateVersion(version) {
@@ -77,7 +77,7 @@ function updateLockfileVersion(rootDir, relativePath, version) {
   writeFile(filePath, `${JSON.stringify(lockfile, null, 2)}\n`);
 }
 
-function updateChangelog(rootDir, version, date, description) {
+function updateChangelog(rootDir, version, date, entry) {
   const filePath = path.join(rootDir, 'CHANGELOG.md');
   let content = readFile(filePath);
   if (content.includes(`## [${version}]`)) {
@@ -86,36 +86,43 @@ function updateChangelog(rootDir, version, date, description) {
   if (!content.startsWith('# Changelog')) {
     throw new Error('CHANGELOG.md does not start with "# Changelog"');
   }
-  const entry = `## [${version}] - ${date}\n\n### ${description}`;
-  content = content.replace('# Changelog', `# Changelog\n\n${entry}`);
+  content = content.replace('# Changelog', `# Changelog\n\n## [${version}] - ${date}\n\n${renderSections(entry)}`);
   writeFile(filePath, content);
 }
 
-/** Releases kept in the in-app list (frontend/src/utils/changelog.json); CHANGELOG.md keeps them all. */
+/** Releases kept in the in-app list (changelog.json); CHANGELOG.md keeps them all. */
 const IN_APP_RELEASES = 10;
 
-function updateChangelogData(rootDir, version, displayDate, description) {
-  const filePath = path.join(rootDir, 'frontend', 'src', 'utils', 'changelog.json');
+function updateChangelogData(rootDir, entry) {
+  const filePath = path.join(rootDir, CHANGELOG_DATA);
   const entries = JSON.parse(readFile(filePath));
-  if (entries.some((entry) => entry.version === version)) {
-    throw new Error(`changelog.json already contains version ${version}`);
+  if (entries.some((e) => e.version === entry.version)) {
+    throw new Error(`changelog.json already contains version ${entry.version}`);
   }
-  const entry = { version, date: displayDate, added: [], changed: [description], fixed: [], removed: [] };
   writeFile(filePath, `${JSON.stringify([entry, ...entries].slice(0, IN_APP_RELEASES), null, 2)}\n`);
 }
 
-function updateReleaseFiles({ rootDir, version, date, description }) {
+/**
+ * Writes the release: versions, CHANGELOG.md and changelog.json from the change files, then deletes those files.
+ * @returns {string[]} the files written and deleted, relative to rootDir
+ * @throws {Error} if there is no change file, one is invalid, or the version is already recorded
+ */
+function updateReleaseFiles({ rootDir, version, date }) {
   validateVersion(version);
   validateDate(date);
-  const normalizedDescription = normalizeDescription(description);
-  const displayDate = formatDisplayDate(date);
+  const changes = readChanges(rootDir);
+  if (changes.length === 0) {
+    throw new Error(`Nothing to release: ${CHANGES_DIR}/ has no change files`);
+  }
+  const entry = buildEntry(version, formatDisplayDate(date), changes);
 
   updatePackageVersion(rootDir, 'backend/package.json', version);
   updatePackageVersion(rootDir, 'frontend/package.json', version);
   updateLockfileVersion(rootDir, 'backend/package-lock.json', version);
   updateLockfileVersion(rootDir, 'frontend/package-lock.json', version);
-  updateChangelog(rootDir, version, date, normalizedDescription);
-  updateChangelogData(rootDir, version, displayDate, normalizedDescription);
+  updateChangelog(rootDir, version, date, entry);
+  updateChangelogData(rootDir, entry);
+  for (const change of changes) fs.unlinkSync(path.join(rootDir, change.file));
 
   return [
     'backend/package.json',
@@ -123,19 +130,15 @@ function updateReleaseFiles({ rootDir, version, date, description }) {
     'backend/package-lock.json',
     'frontend/package-lock.json',
     'CHANGELOG.md',
-    'frontend/src/utils/changelog.json',
+    CHANGELOG_DATA.split(path.sep).join('/'),
+    ...changes.map((c) => c.file.split(path.sep).join('/')),
   ];
 }
 
 function main() {
   const args = parseArguments(process.argv.slice(2));
   const rootDir = path.resolve(args.root || path.resolve(__dirname, '..'));
-  updateReleaseFiles({
-    rootDir,
-    version: args.version,
-    date: args.date,
-    description: args.description,
-  });
+  updateReleaseFiles({ rootDir, version: args.version, date: args.date });
 }
 
 if (require.main === module) {
@@ -149,7 +152,6 @@ if (require.main === module) {
 
 module.exports = {
   parseArguments,
-  normalizeDescription,
   validateVersion,
   validateDate,
   formatDisplayDate,

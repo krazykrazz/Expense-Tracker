@@ -7,6 +7,7 @@
       "Fixes: recording a statement on a new billing cycle without a PDF; a rejected statement edit no longer deletes the attached PDF; clearer error messages for invalid billing cycle and timezone input; the backup folder setting no longer creates folders outside the data directory; faster handling of unusual upload file names; dependency security updates"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   },
   {
@@ -17,6 +18,7 @@
       "HELOC draws: link a lender deposit to the loan balance entry it explains; Financial Overview sends one bank connections request instead of three; Plaid spec archived"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   },
   {
@@ -27,6 +29,7 @@
       "Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed ($0.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand $0.00 insurance claim to its payout"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   },
   {
@@ -37,6 +40,7 @@
       "Savings accounts: show a bank account's balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   },
   {
@@ -47,6 +51,7 @@
       "Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   },
   {
@@ -57,6 +62,7 @@
       "RESP contributions: record contributions on an investment by hand or from bank transfers in the Import Inbox (two identical RESP transfers suggest one RESP each); fuller activity log entries; nightly property-test timeouts scale with the case count; project cleanup of dead code and stale docs"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   },
   {
@@ -67,6 +73,7 @@
       "Financial Overview: restores the original bank balance display (green = matches, orange = differs with a hover explanation, none = not linked); stale pills stay readable"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   },
   {
@@ -77,6 +84,7 @@
       "Calmer Financial Overview: icons and colour only where something needs attention, kids' savings collapsed, one bank-balance time per card, clearer card and account wording, fixes a wrapped bank icon and legend rounding"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   },
   {
@@ -87,6 +95,7 @@
       "Security and reliability hardening: login throttling and session revocation, single-use sync stream tickets, minimal public health output, no raw error text in 500 responses, atomic migrations, safer backup restore, faster analytics, smaller main bundle, CI security scanning"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   },
   {
@@ -97,6 +106,7 @@
       "Plaid workflow polish: card payments recorded from either side and linked automatically; Not an expense = done; Unlink from bank; stuck-bank strip; one primary action on deposits; split pending charges; Update to amount pre-ticked within 5%"
     ],
     "fixed": [],
+    "security": [],
     "removed": []
   }
 ]

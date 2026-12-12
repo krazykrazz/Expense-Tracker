@@ -3,7 +3,6 @@ const os = require('os');
 const path = require('path');
 
 const {
-  normalizeDescription,
   validateVersion,
   validateDate,
   formatDisplayDate,
@@ -44,6 +43,8 @@ function createTempReleaseDir() {
     removed: [],
   }));
   writeJson(changelogPath(rootDir), entries);
+  writeJson(path.join(rootDir, '.changes', 'tz.json'), { type: 'fixed', summary: 'Fix <headers> &  protect "quotes" {braces}' });
+  writeJson(path.join(rootDir, '.changes', 'export.json'), { type: 'added', summary: 'Export to CSV' });
   return rootDir;
 }
 
@@ -58,13 +59,8 @@ describe('update-release-files', () => {
     fs.rmSync(rootDir, { recursive: true, force: true });
   });
 
-  test('updates all release locations with safe text', () => {
-    const changed = updateReleaseFiles({
-      rootDir,
-      version: '1.2.3',
-      date: '2026-11-21',
-      description: 'Fix <headers> &  protect "quotes" {braces}',
-    });
+  test('writes the release from the change files and deletes them', () => {
+    const changed = updateReleaseFiles({ rootDir, version: '1.2.3', date: '2026-11-21' });
 
     expect(changed).toEqual([
       'backend/package.json',
@@ -73,6 +69,8 @@ describe('update-release-files', () => {
       'frontend/package-lock.json',
       'CHANGELOG.md',
       'frontend/src/utils/changelog.json',
+      '.changes/export.json',
+      '.changes/tz.json',
     ]);
 
     const backend = JSON.parse(fs.readFileSync(path.join(rootDir, 'backend', 'package.json'), 'utf8'));
@@ -85,31 +83,37 @@ describe('update-release-files', () => {
     expect(backendLock.packages[''].version).toBe('1.2.3');
 
     const changelog = fs.readFileSync(path.join(rootDir, 'CHANGELOG.md'), 'utf8');
-    expect(changelog).toContain('## [1.2.3] - 2026-11-21');
-    expect(changelog).toContain('Fix <headers> & protect "quotes"');
+    expect(changelog).toContain(
+      '## [1.2.3] - 2026-11-21\n\n### Added\n\n- Export to CSV\n\n### Fixed\n\n- Fix <headers> & protect "quotes" {braces}'
+    );
 
     // JSON keeps the text exactly as written; React escapes it when the Updates tab renders it
     expect(readChangelog(rootDir)[0]).toEqual({
       version: '1.2.3',
       date: 'November 21, 2026',
-      added: [],
-      changed: ['Fix <headers> & protect "quotes" {braces}'],
-      fixed: [],
+      added: ['Export to CSV'],
+      changed: [],
+      fixed: ['Fix <headers> & protect "quotes" {braces}'],
+      security: [],
       removed: [],
     });
+
+    expect(fs.readdirSync(path.join(rootDir, '.changes'))).toEqual([]);
+  });
+
+  test('refuses a release with no change files', () => {
+    fs.rmSync(path.join(rootDir, '.changes'), { recursive: true });
+
+    expect(() => updateReleaseFiles({ rootDir, version: '1.2.3', date: '2026-11-21' })).toThrow(/Nothing to release/);
   });
 
   test('keeps only the newest IN_APP_RELEASES entries in the in-app list', () => {
-    updateReleaseFiles({ rootDir, version: '1.2.3', date: '2026-11-21', description: 'New release' });
+    updateReleaseFiles({ rootDir, version: '1.2.3', date: '2026-11-21' });
 
     const versions = readChangelog(rootDir).map((entry) => entry.version);
     expect(versions).toHaveLength(IN_APP_RELEASES);
     expect(versions[0]).toBe('1.2.3');
     expect(versions).not.toContain('1.0.0');
-  });
-
-  test('normalizes multiline descriptions', () => {
-    expect(normalizeDescription('  Fix\n this \t release  ')).toBe('Fix this release');
   });
 
   test('rejects invalid versions and dates', () => {
@@ -122,18 +126,9 @@ describe('update-release-files', () => {
   });
 
   test('rejects a duplicate release version', () => {
-    updateReleaseFiles({
-      rootDir,
-      version: '1.2.3',
-      date: '2026-11-21',
-      description: 'First release',
-    });
+    updateReleaseFiles({ rootDir, version: '1.2.3', date: '2026-11-21' });
+    writeJson(path.join(rootDir, '.changes', 'again.json'), { type: 'fixed', summary: 'Again' });
 
-    expect(() => updateReleaseFiles({
-      rootDir,
-      version: '1.2.3',
-      date: '2026-11-22',
-      description: 'Duplicate release',
-    })).toThrow('already contains version');
+    expect(() => updateReleaseFiles({ rootDir, version: '1.2.3', date: '2026-11-22' })).toThrow('already contains version');
   });
 });

@@ -88,29 +88,6 @@
   font-family: var(--font-sans);
 }
 
-.version-upgrade-body .changelog-category {
-  font-size: var(--text-base, 14px);
-  font-weight: var(--font-semibold, 600);
-  font-family: var(--font-sans);
-  margin: var(--spacing-3, 12px) 0 var(--spacing-2, 8px) 0;
-}
-
-.version-upgrade-body .changelog-category.added {
-  color: var(--color-positive-text);
-}
-
-.version-upgrade-body .changelog-category.changed {
-  color: var(--color-primary-text);
-}
-
-.version-upgrade-body .changelog-category.fixed {
-  color: var(--color-warning-text);
-}
-
-.version-upgrade-body .changelog-category.removed {
-  color: var(--color-negative-text);
-}
-
 .version-upgrade-body .changelog-items {
   margin: 0;
   padding-left: var(--spacing-5, 20px);

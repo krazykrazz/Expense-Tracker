@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.40.2",
+    "date": "December 12, 2026",
+    "added": [],
+    "changed": [
+      "System → Updates now lists the 10 most recent releases, grouped by what changed, with a link to the full release history",
+      "After an update, the what's-new window lists every release since the version you last saw, not just the newest one"
+    ],
+    "fixed": [
+      "Release notes in the app now include security fixes"
+    ],
+    "security": [],
+    "removed": []
+  },
+  {
     "version": "1.40.1",
     "date": "December 12, 2026",
     "added": [],
@@ -93,17 +107,6 @@
     "added": [],
     "changed": [
       "Security and reliability hardening: login throttling and session revocation, single-use sync stream tickets, minimal public health output, no raw error text in 500 responses, atomic migrations, safer backup restore, faster analytics, smaller main bundle, CI security scanning"
-    ],
-    "fixed": [],
-    "security": [],
-    "removed": []
-  },
-  {
-    "version": "1.36.0",
-    "date": "November 28, 2026",
-    "added": [],
-    "changed": [
-      "Plaid workflow polish: card payments recorded from either side and linked automatically; Not an expense = done; Unlink from bank; stuck-bank strip; one primary action on deposits; split pending charges; Update to amount pre-ticked within 5%"
     ],
     "fixed": [],
     "security": [],

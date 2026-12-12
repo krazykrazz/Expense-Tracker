@@ -17,6 +17,8 @@ Self-hosted household finance app. React 19 + Vite frontend (`frontend/`), Node/
 - Never call `db.close()` on the connection from `getDatabase()` — it is a process-wide singleton.
 - Lint: `npm run lint` at the repo root (ESLint 9 flat config, pinned to v9).
 
+- Quality bar: personal app, public-product standard (robust, secure, performant, usable). Code is written to be read: clear names and structure, comments explain *why* (no narration, changelog or commented-out code), no speculative abstractions, defensive noise or duplicated helpers. Full standard: "Quality Bar" in `specs/architecture-modernization/spec.md`.
+
 ## Git and Releases
 
 - Check branch state with `git status --branch --short`.
@@ -25,6 +27,7 @@ Self-hosted household finance app. React 19 + Vite frontend (`frontend/`), Node/
 
 ## Specs and Docs
 
-- Specs: one `specs/<feature-name>/spec.md` per feature (requirements + design + tasks in one file); move finished specs to `specs/archive/`.
+- **Plan of record:** architecture, code-quality and UX-debt work is tracked only in `specs/architecture-modernization/spec.md`. Every PR there is a "slice" that must pass its Slice Quality Gate (G1–G7) and update its Progress Tracking and Slice Log. New findings go into that spec; only small, local, unrelated items go to `docs/TECH-DEBT.md`.
+- Specs: one `specs/<feature-name>/spec.md` per feature (requirements + design + tasks in one file); move finished specs to `specs/archive/`. `.gitignore` ignores `archive/`, so stage archived specs with `git add -f` or the move is recorded as a deletion only.
 - Docs index: `docs/README.md`. Feature behaviour: `docs/features/`. Deployment: `docs/deployment/DEPLOYMENT_WORKFLOW.md`. CI: `docs/development/GITHUB_ACTIONS_CICD.md`.
 - When a change alters behaviour described in `docs/`, update the doc in the same change.

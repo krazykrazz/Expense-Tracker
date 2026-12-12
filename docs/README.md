@@ -26,7 +26,8 @@ Welcome to the Expense Tracker documentation. This index helps you find the righ
 - [File Storage Infrastructure](development/FILE_STORAGE_INFRASTRUCTURE.md) - Invoice file layout, permissions and cleanup utilities
 - [Upload Security](development/UPLOAD_SECURITY_IMPLEMENTATION.md) - Upload validation and hardening for invoice PDFs
 - [Backend Scripts](../backend/scripts/README.md) - Maintenance and development scripts (seed, clean, invoice storage, Discord message preview)
-- [Tech Debt](TECH-DEBT.md) - Engineering backlog
+- [Architecture Modernization](../specs/architecture-modernization/spec.md) - Plan of record for architecture, code-quality and UX-debt work
+- [Tech Debt](TECH-DEBT.md) - Small items outside the plan of record
 
 ### Testing and CI
 - [Testing Rules](../.github/instructions/testing.instructions.md) - Test commands, choosing test types, PBT guardrails

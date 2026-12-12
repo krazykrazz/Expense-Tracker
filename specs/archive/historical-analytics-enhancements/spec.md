@@ -1,5 +1,9 @@
 # Historical Analytics Enhancements — Spec
 
+> **SUPERSEDED 2026-12-11 — archived, not started.** Parts A and B are Phase 7 and Part C is P5-A of the plan of record,
+> [architecture-modernization](../../architecture-modernization/spec.md). Phase 7 runs after P5-A (summary tables). The detailed
+> requirements and design below still apply when those slices are implemented. Do not track status here.
+
 ## Introduction
 
 With 23 years of expense data (2003–2026, 21K+ transactions), the existing analytics features are under-leveraging the historical depth. Several services contain artificial guards (hardcoded lookback caps, naive averaging across decades) that limit analytical value. This spec defines enhancements that exploit the full longitudinal dataset and removes guards that artificially constrain analysis.

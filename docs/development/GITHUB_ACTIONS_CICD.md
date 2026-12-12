@@ -26,7 +26,7 @@ The repository restricts which actions can run. Allowed: GitHub-owned actions (`
 | Lockfile Integrity | `lockfile-integrity` | Every run | `npm ci` in root, `backend/` and `frontend/` |
 | Security Audit | `security-audit` | Every run | `npm audit --audit-level=high` for backend and frontend |
 | Workflow Syntax | `workflow-validation` | Every run | Runs pinned `actionlint` against `.github/workflows/` |
-| ESLint | `lint` | Every run | Runs the repository lint script with a warning ceiling |
+| ESLint | `lint` | Every run | Runs the repository lint script with a warning ceiling, then `scripts/check-arch-budget.js`, which fails when a count in `arch-budget.json` goes up (patterns the [plan of record](../../specs/architecture-modernization/spec.md) is removing: error-text matching in controllers, hand-rolled overlays, raw hex colours, ...) |
 | Backend Unit Tests 1/2, 2/2 | `backend-unit-tests` | Backend or shared changes | Jest (non-PBT) in 2 shards; shard 1 runs enforcement-script tests |
 | Backend PBT Shard 1/3, 2/3, 3/3 | `backend-pbt-shards` | Backend or shared changes | Jest PBT in 3 shards; shard 1 also runs backup suites and PBT guardrails |
 | Backend PBT Tests | `backend-pbt-tests` | Backend or shared changes | Aggregates the shard results |

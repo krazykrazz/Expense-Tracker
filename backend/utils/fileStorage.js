@@ -82,8 +82,12 @@ class FileStorageUtils {
     // Remove multiple consecutive underscores
     sanitized = sanitized.replace(/_+/g, '_');
     
-    // Remove leading/trailing underscores and dots
-    sanitized = sanitized.replace(/^[._]+|[._]+$/g, '');
+    // Remove leading/trailing underscores and dots. The trailing side is a backwards scan, not /[._]+$/: that regex
+    // retries from every position, so a long run of dots in an uploaded name took quadratic time (CodeQL ReDoS)
+    sanitized = sanitized.replace(/^[._]+/, '');
+    let end = sanitized.length;
+    while (end > 0 && (sanitized[end - 1] === '.' || sanitized[end - 1] === '_')) end--;
+    sanitized = sanitized.slice(0, end);
     
     // Ensure it's not empty and has reasonable length
     if (!sanitized || sanitized.length === 0) {

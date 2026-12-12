@@ -42,34 +42,8 @@ async function getBackupConfig(req, res) {
  */
 async function updateBackupConfig(req, res) {
   try {
-    const newConfig = req.body;
-    
-    // Validate target path if provided
-    if (newConfig.targetPath) {
-      const targetPath = path.resolve(newConfig.targetPath);
-      
-      // Try to create directory if it doesn't exist
-      if (!fs.existsSync(targetPath)) {
-        try {
-          fs.mkdirSync(targetPath, { recursive: true });
-        } catch (error) {
-          return res.status(400).json({ 
-            error: `Cannot create backup directory: ${error.message}` 
-          });
-        }
-      }
-      
-      // Check if directory is writable
-      try {
-        fs.accessSync(targetPath, fs.constants.W_OK);
-      } catch (error) {
-        return res.status(400).json({ 
-          error: 'Backup directory is not writable' 
-        });
-      }
-    }
-    
-    const updatedConfig = backupService.updateConfig(newConfig);
+    // The service validates targetPath (inside the config directory) before creating it
+    const updatedConfig = backupService.updateConfig(req.body);
     const nextBackup = backupService.getNextBackupTime();
     
     res.status(200).json({

@@ -67,6 +67,19 @@ describe('File Storage Infrastructure', () => {
       
       expect(sanitized.length).toBeLessThanOrEqual(104); // 100 + '.pdf'
     });
+
+    test('trims leading and trailing dots and underscores', () => {
+      expect(fileStorage.sanitizeFilename('.._receipt_..')).toBe('receipt.pdf');
+      expect(fileStorage.sanitizeFilename('...')).toBe('invoice.pdf');
+    });
+
+    test('handles a long run of dots in linear time (no ReDoS)', () => {
+      const start = process.hrtime.bigint();
+      fileStorage.sanitizeFilename('x' + '.'.repeat(100000) + 'x');
+      const ms = Number(process.hrtime.bigint() - start) / 1e6;
+
+      expect(ms).toBeLessThan(500);
+    });
   });
 
   describe('File Path Generation', () => {

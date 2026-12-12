@@ -172,6 +172,9 @@ Go through every row and write N/A where a row doesn't apply. Each row lists che
   router.
 - UI slices: production build, both themes, three widths, keyboard-only pass of the main flow.
 - Phase-exit slices: staging on a copy of production data (see the phase exit gate).
+- **After the PR is open:** CI green **and** every PR review, inline comment and code-scanning (CodeQL) result read and
+  answered: fixed, or dismissed with a reason checked against the source. A slice isn't done while one is unanswered.
+  (Added 2026-12-11 after a CodeQL comment on #632 was missed.)
 
 ### G7 — Record
 

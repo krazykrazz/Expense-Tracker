@@ -16,7 +16,7 @@
 - [ ] **G3 Self-audit:** `expense-tracker-audit` checklist run over the diff, including the code standard and the public-grade check.
 - [ ] **G4 Optimize:** no regression against the baseline; dead code deleted; `npm run arch:tighten` run and `arch-budget.json` committed if counts dropped; ESLint `--max-warnings` lowered if warnings dropped.
 - [ ] **G5 Review:** code-review agent (and security-review where needed); High and Medium findings fixed after checking them against the source.
-- [ ] **G6 Verify:** commands and results below; UI changes checked on a production build in both themes at 375 / ~800 / 1280 px and keyboard-only.
+- [ ] **G6 Verify:** commands and results below; UI changes checked on a production build in both themes at 375 / ~800 / 1280 px and keyboard-only; after opening, CI green and every review comment and CodeQL result answered.
 - [ ] **G7 Record:** spec Progress Tracking and Slice Log updated; new bug patterns added to the audit skill.
 
 | Measure                                                                            | Before | After |

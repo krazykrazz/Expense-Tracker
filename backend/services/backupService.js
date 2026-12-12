@@ -91,9 +91,10 @@ class BackupService {
    * Update backup configuration
    */
   updateConfig(newConfig) {
-    // Validate targetPath if provided (SEC-004: path traversal prevention)
+    // Validate targetPath if provided (SEC-004: path traversal prevention), before anything touches the filesystem
     if (newConfig.targetPath !== undefined) {
       this._validateTargetPath(newConfig.targetPath);
+      this._ensureWritableDirectory(path.resolve(newConfig.targetPath));
     }
 
     const previous = { ...this.config };
@@ -140,6 +141,20 @@ class BackupService {
       const error = new Error('Target path must be within the configuration directory');
       error.statusCode = 400;
       throw error;
+    }
+  }
+
+  /** Creates the backup directory if needed and checks the app can write to it (400 otherwise). */
+  _ensureWritableDirectory(dirPath) {
+    try {
+      fs.mkdirSync(dirPath, { recursive: true });
+    } catch (error) {
+      throw fail(`Cannot create backup directory: ${error.message}`, 400);
+    }
+    try {
+      fs.accessSync(dirPath, fs.constants.W_OK);
+    } catch {
+      throw fail('Backup directory is not writable', 400);
     }
   }
 

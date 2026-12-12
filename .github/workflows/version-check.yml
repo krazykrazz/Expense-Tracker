@@ -6,9 +6,7 @@ on:
     paths:
       - 'frontend/package.json'
       - 'backend/package.json'
-      - 'frontend/src/components/system/BackupSettings.jsx'
-      - 'frontend/src/components/system/SystemModal.jsx'
-      - 'frontend/src/utils/changelog.js'
+      - 'frontend/src/utils/changelog.json'
       - 'CHANGELOG.md'
 
 permissions:
@@ -31,17 +29,18 @@ jobs:
       - name: Check for version changes in PR
         id: version_check
         run: |
-          # Get list of changed files
-          CHANGED_FILES=$(git diff --name-only origin/main...HEAD)
-          
-          # Check if any version files changed
+          # Compare the version each file holds at the merge base and on the branch (the newest entry for the in-app
+          # changelog), so editing a changelog entry or adding a file that lists versions isn't mistaken for a bump
+          BASE=$(git merge-base origin/main HEAD)
           VERSION_CHANGED=false
-          for file in frontend/package.json backend/package.json frontend/src/components/system/BackupSettings.jsx frontend/src/components/system/SystemModal.jsx frontend/src/utils/changelog.js; do
-            if echo "$CHANGED_FILES" | grep -q "^$file$"; then
-              if git diff origin/main...HEAD "$file" | grep -E "^\+.*\"version\":|^\+.*v[0-9]+\.[0-9]+\.[0-9]+|^\+.*version:[[:space:]]*'?[0-9]+\.[0-9]+\.[0-9]+'?"; then
-                VERSION_CHANGED=true
-                echo "Version change detected in: $file"
-              fi
+          for spec in "frontend/package.json|.version" "backend/package.json|.version" "frontend/src/utils/changelog.json|.[0].version"; do
+            file=${spec%%|*}
+            filter=${spec#*|}
+            before=$(git show "$BASE:$file" 2>/dev/null | jq -r "$filter // empty" 2>/dev/null || true)
+            after=$(jq -r "$filter // empty" "$file" 2>/dev/null || true)
+            if [ -n "$before" ] && [ "$before" != "$after" ]; then
+              VERSION_CHANGED=true
+              echo "Version change detected in $file: $before -> $after"
             fi
           done
           
@@ -90,7 +89,7 @@ jobs:
           FRONTEND_VER=$(jq -r .version frontend/package.json)
           BACKEND_LOCK_VER=$(jq -r .version backend/package-lock.json)
           FRONTEND_LOCK_VER=$(jq -r .version frontend/package-lock.json)
-          CHANGELOG_JS_VER=$(grep -oP "version: '\K[0-9]+\.[0-9]+\.[0-9]+" frontend/src/utils/changelog.js | head -1)
+          CHANGELOG_DATA_VER=$(jq -r '.[0].version' frontend/src/utils/changelog.json)
           
           ERRORS=0
 
@@ -109,26 +108,14 @@ jobs:
             ERRORS=$((ERRORS + 1))
           fi
 
-          if [ "$BACKEND_VER" != "$CHANGELOG_JS_VER" ]; then
-            echo "::error::backend/package.json ($BACKEND_VER) != changelog.js ($CHANGELOG_JS_VER)"
+          if [ "$BACKEND_VER" != "$CHANGELOG_DATA_VER" ]; then
+            echo "::error::backend/package.json ($BACKEND_VER) != newest entry in changelog.json ($CHANGELOG_DATA_VER)"
             ERRORS=$((ERRORS + 1))
           fi
 
           # Check CHANGELOG.md has an entry for this version
           if ! grep -q "\[$BACKEND_VER\]" CHANGELOG.md; then
             echo "::error::CHANGELOG.md missing entry for [$BACKEND_VER]"
-            ERRORS=$((ERRORS + 1))
-          fi
-
-          # Check BackupSettings.jsx has a changelog entry
-          if ! grep -q "v$BACKEND_VER" frontend/src/components/system/BackupSettings.jsx; then
-            echo "::error::BackupSettings.jsx missing changelog entry for v$BACKEND_VER"
-            ERRORS=$((ERRORS + 1))
-          fi
-
-          # Check SystemModal.jsx has a changelog entry
-          if ! grep -q "v$BACKEND_VER" frontend/src/components/system/SystemModal.jsx; then
-            echo "::error::SystemModal.jsx missing changelog entry for v$BACKEND_VER"
             ERRORS=$((ERRORS + 1))
           fi
 
@@ -141,13 +128,13 @@ jobs:
             echo "| frontend/package.json | $FRONTEND_VER |"
             echo "| backend/package-lock.json | $BACKEND_LOCK_VER |"
             echo "| frontend/package-lock.json | $FRONTEND_LOCK_VER |"
-            echo "| frontend/src/utils/changelog.js | $CHANGELOG_JS_VER |"
+            echo "| frontend/src/utils/changelog.json (newest entry) | $CHANGELOG_DATA_VER |"
             echo ""
 
             if [ "$ERRORS" -gt 0 ]; then
               echo "❌ **$ERRORS version inconsistencies found**"
             else
-              echo "✅ **All 8 version locations consistent: v$BACKEND_VER**"
+              echo "✅ **All 6 version locations consistent: v$BACKEND_VER**"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 

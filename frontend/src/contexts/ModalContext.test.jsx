@@ -42,7 +42,6 @@ describe('ModalContext Unit Tests', () => {
     });
 
     expect(result.current.showExpenseForm).toBe(false);
-    expect(result.current.showBackupSettings).toBe(false);
     expect(result.current.showAnnualSummary).toBe(false);
     expect(result.current.showTaxDeductible).toBe(false);
     expect(result.current.showBudgets).toBe(false);
@@ -89,7 +88,6 @@ describe('ModalContext Unit Tests', () => {
 
     // Visibility state
     expect('showExpenseForm' in result.current).toBe(true);
-    expect('showBackupSettings' in result.current).toBe(true);
     expect('showAnnualSummary' in result.current).toBe(true);
     expect('showTaxDeductible' in result.current).toBe(true);
     expect('showBudgets' in result.current).toBe(true);
@@ -108,7 +106,6 @@ describe('ModalContext Unit Tests', () => {
     });
 
     expect(typeof result.current.openExpenseForm).toBe('function');
-    expect(typeof result.current.openBackupSettings).toBe('function');
     expect(typeof result.current.openAnnualSummary).toBe('function');
     expect(typeof result.current.openTaxDeductible).toBe('function');
     expect(typeof result.current.openBudgets).toBe('function');
@@ -125,7 +122,6 @@ describe('ModalContext Unit Tests', () => {
     });
 
     expect(typeof result.current.closeExpenseForm).toBe('function');
-    expect(typeof result.current.closeBackupSettings).toBe('function');
     expect(typeof result.current.closeAnnualSummary).toBe('function');
     expect(typeof result.current.closeTaxDeductible).toBe('function');
     expect(typeof result.current.closeBudgets).toBe('function');

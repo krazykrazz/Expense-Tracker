@@ -343,6 +343,16 @@
   margin-bottom: 0;
 }
 
+/* Scoped under .settings-section so it wins over `.settings-section p` */
+.settings-section .changelog-full-history {
+  margin: var(--spacing-4) 0 0;
+  font-size: var(--text-sm);
+}
+
+.changelog-full-history a {
+  color: var(--color-primary-text);
+}
+
 /* Update Available Banner */
 .update-available-banner {
   display: flex;

@@ -28,15 +28,6 @@ vi.mock('./utils/changelog', () => ({
       removed: [],
     },
   ],
-  getChangelogEntry: (version) => {
-    const entries = [
-      { version: '2.0.0', date: 'March 1, 2026', added: ['New feature for testing'], changed: [], fixed: [], removed: [] },
-      { version: '1.0.0', date: 'February 23, 2026', added: ['Initial release'], changed: [], fixed: [], removed: [] },
-    ];
-    if (!version) return null;
-    const normalized = version.replace(/^v/, '');
-    return entries.find(e => e.version === normalized) || null;
-  },
 }));
 
 import { render, screen, waitFor } from '@testing-library/react';

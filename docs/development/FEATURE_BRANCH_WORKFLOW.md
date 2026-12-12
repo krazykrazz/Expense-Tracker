@@ -29,6 +29,15 @@ The pre-commit hook installed by `.\scripts\install-git-hooks.ps1` blocks staged
 
 All paths end in a PR; nothing can be pushed to `main` directly.
 
+## PR Description
+
+`.github/pull_request_template.md` fills the description of a PR opened on GitHub.com or with `gh pr create` without
+`--body`. The scripts below pass their own `--body`, so the template doesn't apply; edit the description afterwards
+(`gh pr edit <number> --body-file <file>`) when the PR is a slice of the
+[plan of record](../../specs/architecture-modernization/spec.md). A slice PR fills in the Slice Quality Gate (G1–G7),
+its before/after numbers, review findings and anything found but not fixed. Other PRs say "Not a plan slice" and
+delete the gate section.
+
 ## Scripts
 
 Run all scripts from the repository root in PowerShell. PR creation needs the [GitHub CLI](https://cli.github.com/) (`gh`); without it the scripts print a compare URL for creating the PR in the browser.

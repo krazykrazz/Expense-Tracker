@@ -9,13 +9,13 @@ const prettier = require('eslint-config-prettier');
 // declare an ESLint 10 peer range. Revisit once both ship v10 support.
 
 // Rules with pre-existing violations are set to 'warn' so this config can land
-// without breaking CI. Each group is ratcheted to 'error' by the requirement
-// noted against it in specs/codebase-quality-remediation/spec.md.
+// without breaking CI. Each group is ratcheted to 'error' by the item noted
+// against it in the Lint Ratchet Ledger of specs/architecture-modernization/spec.md
+// (R-numbers refer to specs/archive/codebase-quality-remediation/spec.md).
 const PREEXISTING_CORE = {
   'no-async-promise-executor': 'warn',
   'no-case-declarations': 'warn',
   'no-control-regex': 'warn',
-  'no-dupe-class-members': 'warn', // R18
   'no-misleading-character-class': 'warn',
   'no-prototype-builtins': 'warn',
   'no-regex-spaces': 'warn',

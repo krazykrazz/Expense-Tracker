@@ -65,6 +65,7 @@ jobs:
             shared:
               - 'scripts/**'
               - 'bundle-budget.json'
+              - 'arch-budget.json'
               - 'docker-compose*.yml'
               - '.github/workflows/**'
               - '.dockerignore'
@@ -193,7 +194,12 @@ jobs:
       - name: Run ESLint
         # The cap is the current warning count: a new warning fails CI. Lower it in any PR that fixes warnings, and
         # never raise it.
-        run: npm run lint -- --max-warnings=514
+        run: npm run lint -- --max-warnings=491
+
+      - name: Check architecture budget
+        # Counts of the patterns specs/architecture-modernization/spec.md is removing (arch-budget.json). Fails when
+        # one goes up. A PR that removes some runs `node scripts/check-arch-budget.js --tighten` and commits the file.
+        run: node scripts/check-arch-budget.js
 
   backend-unit-tests:
     name: Backend Unit Tests ${{ matrix.shard }}

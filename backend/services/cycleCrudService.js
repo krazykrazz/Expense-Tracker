@@ -4,6 +4,7 @@ const statementBalanceService = require('./statementBalanceService');
 const activityLogService = require('./activityLogService');
 const { calculateEffectiveBalance } = require('../utils/effectiveBalanceUtil');
 const logger = require('../config/logger');
+const { fail } = require('../utils/httpError');
 
 /**
  * CycleCrudService
@@ -57,21 +58,15 @@ async function validatePaymentMethod(paymentMethodId) {
   const paymentMethod = await paymentMethodRepository.findById(paymentMethodId);
 
   if (!paymentMethod) {
-    const error = new Error('Payment method not found');
-    error.code = 'NOT_FOUND';
-    throw error;
+    throw fail('Payment method not found', 404);
   }
 
   if (paymentMethod.type !== 'credit_card') {
-    const error = new Error('Billing cycle history only available for credit cards');
-    error.code = 'VALIDATION_ERROR';
-    throw error;
+    throw fail('Billing cycle history only available for credit cards', 400);
   }
 
   if (!paymentMethod.billing_cycle_day) {
-    const error = new Error('Billing cycle day not configured for this credit card');
-    error.code = 'VALIDATION_ERROR';
-    throw error;
+    throw fail('Billing cycle day not configured for this credit card', 400);
   }
 
   return paymentMethod;
@@ -98,15 +93,11 @@ async function createBillingCycle(paymentMethodId, data, referenceDate = new Dat
 
   // Validate actual_statement_balance
   if (data.actual_statement_balance === undefined || data.actual_statement_balance === null) {
-    const error = new Error('Missing required field: actual_statement_balance');
-    error.code = 'VALIDATION_ERROR';
-    throw error;
+    throw fail('Missing required field: actual_statement_balance', 400);
   }
 
-  if (typeof data.actual_statement_balance !== 'number' || data.actual_statement_balance < 0) {
-    const error = new Error('Actual statement balance must be a non-negative number');
-    error.code = 'VALIDATION_ERROR';
-    throw error;
+  if (!Number.isFinite(data.actual_statement_balance) || data.actual_statement_balance < 0) {
+    throw fail('Actual statement balance must be a non-negative number', 400);
   }
 
   // Calculate cycle dates and statement balance
@@ -122,9 +113,7 @@ async function createBillingCycle(paymentMethodId, data, referenceDate = new Dat
   );
 
   if (existing) {
-    const error = new Error('Billing cycle record already exists for this period');
-    error.code = 'DUPLICATE_ENTRY';
-    throw error;
+    throw fail('Billing cycle record already exists for this period', 409);
   }
 
   // Get calculated statement balance using the common formula:
@@ -247,23 +236,17 @@ async function updateBillingCycle(paymentMethodId, cycleId, data) {
   const existing = await billingCycleRepository.findById(cycleId);
 
   if (!existing) {
-    const error = new Error('Billing cycle record not found');
-    error.code = 'NOT_FOUND';
-    throw error;
+    throw fail('Billing cycle record not found', 404);
   }
 
   if (existing.payment_method_id !== paymentMethodId) {
-    const error = new Error('Billing cycle record does not belong to this payment method');
-    error.code = 'VALIDATION_ERROR';
-    throw error;
+    throw fail('Billing cycle record does not belong to this payment method', 400);
   }
 
   // Validate actual_statement_balance if provided
   if (data.actual_statement_balance !== undefined) {
-    if (typeof data.actual_statement_balance !== 'number' || data.actual_statement_balance < 0) {
-      const error = new Error('Actual statement balance must be a non-negative number');
-      error.code = 'VALIDATION_ERROR';
-      throw error;
+    if (!Number.isFinite(data.actual_statement_balance) || data.actual_statement_balance < 0) {
+      throw fail('Actual statement balance must be a non-negative number', 400);
     }
   }
 
@@ -291,9 +274,7 @@ async function updateBillingCycle(paymentMethodId, cycleId, data) {
   const updated = await billingCycleRepository.update(cycleId, updatePayload);
 
   if (!updated) {
-    const error = new Error('Failed to update billing cycle record');
-    error.code = 'UPDATE_FAILED';
-    throw error;
+    throw fail('Failed to update billing cycle record', 500);
   }
 
   // Calculate and add discrepancy
@@ -365,15 +346,11 @@ async function deleteBillingCycle(paymentMethodId, cycleId) {
   const existing = await billingCycleRepository.findById(cycleId);
 
   if (!existing) {
-    const error = new Error('Billing cycle record not found');
-    error.code = 'NOT_FOUND';
-    throw error;
+    throw fail('Billing cycle record not found', 404);
   }
 
   if (existing.payment_method_id !== paymentMethodId) {
-    const error = new Error('Billing cycle record does not belong to this payment method');
-    error.code = 'VALIDATION_ERROR';
-    throw error;
+    throw fail('Billing cycle record does not belong to this payment method', 400);
   }
 
   const deleted = await billingCycleRepository.delete(cycleId);

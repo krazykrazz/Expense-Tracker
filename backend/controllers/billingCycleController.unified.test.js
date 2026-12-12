@@ -1,4 +1,5 @@
 const billingCycleController = require('./billingCycleController');
+const { runHandler } = require('../test/runHandler');
 const billingCycleHistoryService = require('../services/billingCycleHistoryService');
 const fc = require('fast-check');
 
@@ -68,7 +69,7 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.params = { id: '4' };
       billingCycleHistoryService.getUnifiedBillingCycles.mockResolvedValue(mockResult);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(billingCycleHistoryService.getUnifiedBillingCycles).toHaveBeenCalledWith(4, {});
       expect(res.status).toHaveBeenCalledWith(200);
@@ -91,7 +92,7 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.query = { limit: '6' };
       billingCycleHistoryService.getUnifiedBillingCycles.mockResolvedValue(mockResult);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(billingCycleHistoryService.getUnifiedBillingCycles).toHaveBeenCalledWith(4, { limit: 6 });
       expect(res.status).toHaveBeenCalledWith(200);
@@ -108,7 +109,7 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.query = { include_auto_generate: 'false' };
       billingCycleHistoryService.getUnifiedBillingCycles.mockResolvedValue(mockResult);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(billingCycleHistoryService.getUnifiedBillingCycles).toHaveBeenCalledWith(4, { includeAutoGenerate: false });
       expect(res.status).toHaveBeenCalledWith(200);
@@ -125,7 +126,7 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.query = { include_auto_generate: 'true' };
       billingCycleHistoryService.getUnifiedBillingCycles.mockResolvedValue(mockResult);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(billingCycleHistoryService.getUnifiedBillingCycles).toHaveBeenCalledWith(4, { includeAutoGenerate: true });
       expect(res.status).toHaveBeenCalledWith(200);
@@ -142,7 +143,7 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.query = { include_auto_generate: '1' };
       billingCycleHistoryService.getUnifiedBillingCycles.mockResolvedValue(mockResult);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(billingCycleHistoryService.getUnifiedBillingCycles).toHaveBeenCalledWith(4, { includeAutoGenerate: true });
     });
@@ -158,7 +159,7 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.query = { include_auto_generate: '0' };
       billingCycleHistoryService.getUnifiedBillingCycles.mockResolvedValue(mockResult);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(billingCycleHistoryService.getUnifiedBillingCycles).toHaveBeenCalledWith(4, { includeAutoGenerate: false });
     });
@@ -166,11 +167,10 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
     test('should return 400 for invalid payment method ID', async () => {
       req.params = { id: 'invalid' };
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Invalid payment method ID'
       });
     });
@@ -179,11 +179,10 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.params = { id: '4' };
       req.query = { limit: '-1' };
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Limit must be a positive integer'
       });
     });
@@ -192,11 +191,10 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.params = { id: '4' };
       req.query = { limit: '0' };
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Limit must be a positive integer'
       });
     });
@@ -205,11 +203,10 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.params = { id: '4' };
       req.query = { limit: 'abc' };
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Limit must be a positive integer'
       });
     });
@@ -218,11 +215,10 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.params = { id: '4' };
       req.query = { include_auto_generate: 'yes' };
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'include_auto_generate must be a boolean (true/false)'
       });
     });
@@ -231,14 +227,13 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.params = { id: '999' };
 
       const error = new Error('Payment method not found');
-      error.code = 'NOT_FOUND';
+      error.statusCode = 404;
       billingCycleHistoryService.getUnifiedBillingCycles.mockRejectedValue(error);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Payment method not found'
       });
     });
@@ -247,14 +242,13 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.params = { id: '1' };
 
       const error = new Error('Billing cycle history only available for credit cards');
-      error.code = 'VALIDATION_ERROR';
+      error.statusCode = 400;
       billingCycleHistoryService.getUnifiedBillingCycles.mockRejectedValue(error);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Billing cycle history only available for credit cards'
       });
     });
@@ -263,14 +257,13 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       req.params = { id: '4' };
 
       const error = new Error('Billing cycle day not configured for this credit card');
-      error.code = 'VALIDATION_ERROR';
+      error.statusCode = 400;
       billingCycleHistoryService.getUnifiedBillingCycles.mockRejectedValue(error);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
         error: 'Billing cycle day not configured for this credit card'
       });
     });
@@ -281,12 +274,11 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
       const error = new Error('Database connection failed');
       billingCycleHistoryService.getUnifiedBillingCycles.mockRejectedValue(error);
 
-      await billingCycleController.getUnifiedBillingCycles(req, res);
+      await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
-        success: false,
-        error: 'Internal server error while retrieving unified billing cycles'
+        error: 'Internal server error'
       });
     });
   });
@@ -358,7 +350,7 @@ describe('BillingCycleController - Unified Endpoint Tests', () => {
             req.params = { id: '4' };
             billingCycleHistoryService.getUnifiedBillingCycles.mockResolvedValue(mockResult);
 
-            await billingCycleController.getUnifiedBillingCycles(req, res);
+            await runHandler(billingCycleController.getUnifiedBillingCycles, req, res);
 
             expect(res.status).toHaveBeenCalledWith(200);
             

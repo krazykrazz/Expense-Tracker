@@ -47,6 +47,7 @@ jest.mock('../database/db', () => ({
 const fc = require('fast-check');
 const { pbtOptions } = require('../test/pbtArbitraries');
 const billingCycleController = require('./billingCycleController');
+const { runHandler } = require('../test/runHandler');
 const paymentMethodService = require('../services/paymentMethodService');
 const creditCardPaymentRepository = require('../repositories/creditCardPaymentRepository');
 const statementBalanceService = require('../services/statementBalanceService');
@@ -118,7 +119,7 @@ const arbBillingCycle = fc.record({
 async function callEndpoint(query = {}) {
   const req = { params: { id: '1' }, query };
   const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
-  await billingCycleController.getCreditCardDetail(req, res);
+  await runHandler(billingCycleController.getCreditCardDetail, req, res);
   return { status: res.status.mock.calls[0][0], body: res.json.mock.calls[0][0] };
 }
 

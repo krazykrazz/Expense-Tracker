@@ -244,6 +244,15 @@ Past confirmed-true patterns on THIS repo:
     `USD$`-only rows) must refuse with a message that says what to do, not "isn't a transaction (date ...)".
   - Known limit left by 2.9: a file account keeps the card's last four digits from its first file and there is
     no way to change them, so a reissued card refuses its new files (documented in the spec).
+- **File replaced before the write that justifies it** (found 2026-12, P1-E billing cycles): `updateBillingCycle`
+  deleted the old statement PDF *before* the service update. A rejected update (negative balance, or a `cycleId` of
+  another card, which it had looked up without an ownership check) lost a file the database still pointed to, even
+  another card's. For any upload that replaces a file: write the new file, run the DB write, delete the old file only
+  after it succeeds, and delete the new file if it fails.
+- **`validateUploadRequest` on a route that also takes JSON** (found 2026-12, P1-E billing cycles): it rejects any
+  non-multipart `Content-Type`, so `POST /payment-methods/:id/billing-cycles` answered 400 to the client's JSON body
+  (a statement without a PDF) from 2026-02 on; only `PUT` had been fixed. Unit tests that call the controller directly
+  can't see route middleware: test such routes through the router (supertest).
 Past confirmed-false patterns (subagent hallucinations on THIS repo):
 - "`findCreditCards().connected` counts a file-only card as bank-connected" — TRUE but harmless: `connected`
   only drives a hint ("its credit links when it arrives"), and the credit does arrive via the file import

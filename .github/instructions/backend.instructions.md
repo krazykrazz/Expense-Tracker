@@ -11,6 +11,7 @@ applyTo: "backend/**/*.js"
 - When editing an existing controller, follow its existing pattern unless the change is that controller's P1-E migration. New controllers use `asyncHandler` from `backend/middleware/errorHandler.js` and let errors reach `errorHandler` (registered last in `server.js`).
 - Services throw errors with `error.statusCode` set (400 validation, 404 not found, 409 conflict): use `fail(message, statusCode)` from `backend/utils/httpError.js`. Honour `error.statusCode` instead of hard-coding 500.
 - What `errorHandler` tells the client: a 4xx always gets the specific message. A 5xx gets `Internal server error` outside development, unless the error is marked `expose: true`, which `fail()` does (use it for a 5xx the user can act on, e.g. a missing encryption key or Plaid's "log in again"). A bare `Error` or an unexpected throw is therefore a generic 500; the full error and stack are always logged.
+- SQLite constraint violations need no controller code: an error with `code: 'SQLITE_CONSTRAINT'` and no status becomes 409 (UNIQUE, or FOREIGN KEY on a `DELETE`) or 400 (FOREIGN KEY otherwise, CHECK, NOT NULL) with a generic message. When the user needs a specific message ("A person named Ann already exists"), catch it in the service and throw `fail(message, status)`. Never match `'UNIQUE constraint failed'` in a controller.
 - Never send stack traces to clients outside `NODE_ENV=development`.
 
 ```javascript

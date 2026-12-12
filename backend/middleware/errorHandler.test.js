@@ -187,6 +187,59 @@ describe('errorHandler', () => {
     });
   });
 
+  describe('SQLite constraint violations (real sqlite3 errors)', () => {
+    const sqlite3 = require('sqlite3');
+    let db;
+    const run = (sql) => new Promise((resolve) => db.run(sql, resolve));
+    /** The error the driver gives for `sql`, which must violate a constraint. */
+    const violation = async (sql) => {
+      const err = await run(sql);
+      expect(err).toMatchObject({ code: 'SQLITE_CONSTRAINT' });
+      return err;
+    };
+
+    beforeAll(async () => {
+      db = new sqlite3.Database(':memory:');
+      await run('PRAGMA foreign_keys = ON');
+      await run('CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0))');
+      await run('CREATE TABLE notes (id INTEGER PRIMARY KEY, person_id INTEGER REFERENCES people(id))');
+      // Same shape as the duplicate-link triggers in database/schema.js
+      await run(`CREATE TRIGGER one_note BEFORE INSERT ON notes WHEN NEW.id = 99
+                 BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: the note is already linked'); END`);
+      await run("INSERT INTO people VALUES (1, 'Ann', 30)");
+      await run('INSERT INTO notes VALUES (1, 1)');
+    });
+
+    afterAll(() => new Promise((resolve) => db.close(resolve)));
+
+    it.each([
+      ['a duplicate unique value', 409, 'POST', "INSERT INTO people VALUES (2, 'Ann', 1)", 'A matching record already exists.'],
+      ['a duplicate raised by a trigger', 409, 'POST', 'INSERT INTO notes VALUES (99, 1)', 'A matching record already exists.'],
+      ['a reference to a missing record', 400, 'POST', 'INSERT INTO notes VALUES (2, 42)', 'This refers to a record that does not exist.'],
+      ['deleting a record still referenced', 409, 'DELETE', 'DELETE FROM people WHERE id = 1', 'This is still used by other records, so it cannot be deleted.'],
+      ['a failed CHECK', 400, 'PUT', 'UPDATE people SET age = -1 WHERE id = 1', 'A required value is missing or out of range.'],
+      ['a missing NOT NULL value', 400, 'POST', 'INSERT INTO people VALUES (3, NULL, 1)', 'A required value is missing or out of range.'],
+    ])('answers %s with %i and a message that names no table or column', async (_, status, method, sql, message) => {
+      const err = await violation(sql);
+      errorHandler(err, { ...req, method }, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(status);
+      expect(res.json).toHaveBeenCalledWith({ error: message });
+      expect(logger.error).toHaveBeenCalledWith('Error occurred:', expect.objectContaining({ message: err.message, statusCode: status }));
+    });
+
+    it('keeps the status and message a service already chose for the violation', async () => {
+      const err = Object.assign(await violation("INSERT INTO people VALUES (4, 'Ann', 1)"), {
+        statusCode: 400,
+        message: 'A person named Ann already exists.',
+      });
+      errorHandler(err, req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: 'A person named Ann already exists.' });
+    });
+  });
+
   describe('sendServerError', () => {
     it('answers 500 with a generic message, logs the cause, and does not echo the exception text', () => {
       sendServerError(req, res, new Error('SQLITE_ERROR: no such table: expenses at C:\\data\\db.sqlite'));

@@ -204,7 +204,12 @@ Past confirmed-true patterns on THIS repo:
   - `-Number('')` is `-0` and passes `Number.isFinite`: CSV money columns must treat an empty
     cell as NaN (`amountOf` in `utils/bankFileImport.js`), or blank rows import as $0.00.
   - `if (!err.statusCode) err.statusCode = 400` around service calls labels database errors as
-    bad input; `asInputError` in `plaidInboxSupport` leaves errors with a sqlite `code` as 500.
+    bad input; `asInputError` in `plaidInboxSupport` leaves errors with a sqlite `code` unlabelled, so
+    `errorHandler` decides (constraint violation → 400/409 with a generic message, anything else 500).
+  - **SQLite constraint errors carry no kind-specific code** (found 2026-12, P1-E slice 0): node-sqlite3 reports
+    UNIQUE, FOREIGN KEY, CHECK and NOT NULL all as `code: 'SQLITE_CONSTRAINT'`; the kind is only in the message,
+    which also names tables/columns. `errorHandler` maps them centrally; flag any new `includes('UNIQUE constraint')`
+    in a controller, and any client message built from the raw text.
   - **A link that changes nothing must still use up what it claims** (found 2026-11, PR #528):
     `plaid_reimbursement_links` rows applied as "entered by hand" have `applied_amount = 0`, and the
     hand-entered pool was `original_cost − amount − Σ applied_amount`, so the first deposit never consumed

@@ -41,6 +41,11 @@ Small, local items that don't belong to any phase of the plan of record.
 
 ## CI / DevOps
 
+- **Jest's own glob/minimatch are flagged by Dependabot** (glob 13.0.7 / 10.5.0, minimatch 10.2.6 / 9.0.9, from
+  `jest@30.5.2`, the latest; alerts dismissed as tolerable risk on 2026-12-11). Dev-only: the runtime image installs with
+  `--omit=dev`, and the advisories concern glob patterns the tests themselves supply. Re-check when Jest releases a
+  version on glob ≥ 14.0.6 / minimatch ≥ 11.0.8; don't force the majors with `overrides`.
+
 - **Cache `node_modules` across jobs** (installs run 6×: 2 unit shards, 3 PBT shards, frontend). `actions/cache` keyed
   on the lockfile hash, or a setup job that uploads `node_modules` as an artifact.
 - **PR comment with test timing delta** against `main`.

@@ -91,9 +91,8 @@ class BackupService {
    * Update backup configuration
    */
   updateConfig(newConfig) {
-    // Validate targetPath if provided (SEC-004: path traversal prevention)
     if (newConfig.targetPath !== undefined) {
-      this._validateTargetPath(newConfig.targetPath);
+      this._prepareTargetDirectory(newConfig.targetPath);
     }
 
     const previous = { ...this.config };
@@ -125,21 +124,30 @@ class BackupService {
   }
 
   /**
-   * Validate that a target path is within the allowed base configuration directory.
-   * Prevents path traversal attacks (SEC-004).
-   * @param {string} targetPath - The path to validate
-   * @throws {Error} If the path resolves outside the allowed directory
+   * Checks that a requested backup directory lies inside the configuration directory (SEC-004: path traversal
+   * prevention), then creates it if needed and checks it is writable. The check sits in the same function as the
+   * filesystem calls, and before them, so nothing is created outside the configuration directory.
+   * @param {string} targetPath - The requested directory
+   * @throws {Error} 400 if it lies outside, can't be created, or isn't writable
    */
-  _validateTargetPath(targetPath) {
+  _prepareTargetDirectory(targetPath) {
     const { getConfigDir } = require('../config/paths');
-    const configDir = getConfigDir();
-    const resolvedBase = path.resolve(configDir);
+    const resolvedBase = path.resolve(getConfigDir());
     const resolvedTarget = path.resolve(targetPath);
 
     if (!resolvedTarget.startsWith(resolvedBase + path.sep) && resolvedTarget !== resolvedBase) {
-      const error = new Error('Target path must be within the configuration directory');
-      error.statusCode = 400;
-      throw error;
+      throw fail('Target path must be within the configuration directory', 400);
+    }
+
+    try {
+      fs.mkdirSync(resolvedTarget, { recursive: true });
+    } catch (error) {
+      throw fail(`Cannot create backup directory: ${error.message}`, 400);
+    }
+    try {
+      fs.accessSync(resolvedTarget, fs.constants.W_OK);
+    } catch {
+      throw fail('Backup directory is not writable', 400);
     }
   }
 

@@ -11,6 +11,14 @@
 
 const changelogEntries = [
   {
+    version: '1.40.1',
+    date: "December 12, 2026",
+    added: [],
+    changed: ["Fixes: recording a statement on a new billing cycle without a PDF; a rejected statement edit no longer deletes the attached PDF; clearer error messages for invalid billing cycle and timezone input; the backup folder setting no longer creates folders outside the data directory; faster handling of unusual upload file names; dependency security updates"],
+    fixed: [],
+    removed: [],
+  },
+  {
     version: '1.40.0',
     date: "December 11, 2026",
     added: [],

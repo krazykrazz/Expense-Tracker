@@ -452,6 +452,16 @@ const SystemModal = () => {
           <div className="changelog">
             <div className="changelog-entry">
               <div className="changelog-version">
+                v1.40.1
+                {isCurrentVersion('v1.40.1') && <span className="current-version-badge">Current Version</span>}
+              </div>
+              <div className="changelog-date">December 12, 2026</div>
+              <ul className="changelog-items">
+                <li>Fixes: recording a statement on a new billing cycle without a PDF; a rejected statement edit no longer deletes the attached PDF; clearer error messages for invalid billing cycle and timezone input; the backup folder setting no longer creates folders outside the data directory; faster handling of unusual upload file names; dependency security updates</li>
+              </ul>
+            </div>
+            <div className="changelog-entry">
+              <div className="changelog-version">
                 v1.40.0
                 {isCurrentVersion('v1.40.0') && <span className="current-version-badge">Current Version</span>}
               </div>

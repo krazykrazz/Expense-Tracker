@@ -379,8 +379,15 @@ enforce them twice and add about 2,000 warnings under the `--max-warnings` cap f
 Builds on `utils/httpError.fail(message, status, extra)` + `middleware/errorHandler.js` + `asyncHandler`. **No new error
 classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
 
-- **Slice 0 (first PR):** `errorHandler` translates SQLite constraint errors once (`SQLITE_CONSTRAINT_UNIQUE` → 409,
-  `SQLITE_CONSTRAINT_FOREIGNKEY` → 409/400 by context) so controller slices can delete their copies.
+- **Slice 0 (first PR) — ✅ built:** `errorHandler` translates a SQLite constraint violation that no service
+  translated: UNIQUE → 409, FOREIGN KEY → 409 on `DELETE` and 400 otherwise, CHECK / NOT NULL → 400, each with a fixed
+  client message (the raw one names tables and columns; it is still logged). **G1 correction:** the sqlite3 driver has
+  no extended codes such as `SQLITE_CONSTRAINT_UNIQUE`; every kind is `code: 'SQLITE_CONSTRAINT'` with the kind only in
+  the message, so the handler reads the message — in this one place. An error that already carries a status (a service
+  that translated it, e.g. `peopleService`'s duplicate name) is left alone. `sendServerError` is unchanged (it answers
+  500 by design and disappears as each controller migrates). Controller slices delete their own constraint branches
+  where the handler's generic message is good enough, and translate with `fail()` in the service where the user needs
+  a specific one (e.g. "Billing cycle record already exists for this period").
 - **Per controller (one PR each):** services throw `fail(msg, 400|404|409)` for expected failures; handlers become
   `asyncHandler(async …)` with no `try/catch`; dead message-matching branches are removed.
 - **Order:** `billingCycleController` within the first five (worst offender), then R9's list: `settingsController` →
@@ -787,7 +794,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.3 | PR template with quality gate | ✅ Built | | Branch `feature/a03-pr-template` (stacked on #626) |
 | A0.4 | Prettier (D7) | ☐ | | |
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
-| P1-E | Errors (R9: 1/24 done; + R12) | ◐ | | `peopleController` done under R9 |
+| P1-E | Errors (R9: 1/24 done; + R12) | ◐ | | `peopleController` done under R9; slice 0 (constraint translation in `errorHandler`) built on `feature/p1e-constraint-errors` |
 | P1-V | Validation (+ R14) | ☐ | | |
 | P1-T | One transaction path (R11, D8) | ☐ | | |
 | P1-M | Rounded aggregates + money math | ☐ | | |
@@ -816,7 +823,8 @@ One entry per merged slice (G7). Newest first.
 
 | Date | Slice | PR | Baseline → after | Review (H/M fixed, L accepted) | Found, not fixed → destination |
 |---|---|---|---|---|---|
-| 2026-12-11 | A0.3 (+ A0.2 re-scope) | stacked on #626 | Docs/template only: no metrics move | Self-review against the code standard: template kept to the gate steps plus evidence fields, no boilerplate prose | None |
+| 2026-12-11 | P1-E slice 0 | pending | Constraint violations reaching `errorHandler`: 500 → 409/400 with a fixed message (raw text logged only). Diff 84 lines + 1 comment. ESLint 491 → 490 (`next` → `_next`, arity kept). Arch metrics unchanged (no controller touched yet). Tests: 7 new, against real sqlite3 errors; backend unit 3,315/3,315 (a first run had 4 flaky failures that did not recur); PBT 1,087/1,091, the 4 failures all in `activityLogService.cleanup` (never loads `errorHandler`; passed in CI on #626) | code-review agent: 1 Medium fixed (stale `asInputError` comment that said database errors stay 500); verified DELETE heuristic (only `payment_method_id` FKs can block a delete; no POST route deletes payment methods), 4-arity kept, no frontend reads raw constraint text. Same stale claim corrected in the audit skill, plus a new driver-shape pattern | `activityLogService.cleanup.pbt` local timeouts → TECH-DEBT; reviewer also saw an `expenseRepository` PBT flake under load (passed alone) |
+| 2026-12-11 | A0.3 (+ A0.2 re-scope) | #627 | Docs/template only: no metrics move | Self-review against the code standard: template kept to the gate steps plus evidence fields, no boilerplate prose | None |
 | 2026-12-11 | A0.1 (+ A0.5) | #626 | New ratchet: 20 budgeted metrics at their measured values (`arch-budget.json`); ESLint cap 514 → 491; `no-dupe-class-members` warn → error. G1 corrected 5 plan numbers (see Baseline Metrics note). Script runs in ~0.4 s; 106/106 script tests pass; regression probe (an added `window.confirm`) fails the check with exit 1 | code-review agent: 0 issues. It confirmed identical counts with CRLF and LF line endings and with a CI checkout (no untracked files are counted). Accepted known approximations: a `ROUND(` on the line before its `SUM(` counts as unrounded; a `className` template with `${…}` before the overlay class isn't counted | Silent `catch` blocks have no metric yet → P2.4 should add one when it defines the error-state pattern |
 
 ## Phase Retros

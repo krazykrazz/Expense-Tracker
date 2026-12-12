@@ -24,6 +24,7 @@ Self-hosted household finance app. React 19 + Vite frontend (`frontend/`), Node/
 - Check branch state with `git status --branch --short`.
 - Work on `feature/<name>` branches; `main` is protected (PRs only, signed commits, merge commits only — no squash/rebase). Keep branches current by merging `main`, not rebasing.
 - Do not commit unless the user asks. Never bump versions outside the Release workflow (`release/vX.Y.Z` branches).
+- A PR with a change users can notice adds a change file (`.changes/<name>.json`, see `.changes/README.md`); otherwise label it `no-changelog`. Release notes are written only from change files.
 
 ## Specs and Docs
 

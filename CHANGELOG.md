@@ -2,347 +2,519 @@
 
 ## [1.40.1] - 2026-12-12
 
-### Fixes: recording a statement on a new billing cycle without a PDF; a rejected statement edit no longer deletes the attached PDF; clearer error messages for invalid billing cycle and timezone input; the backup folder setting no longer creates folders outside the data directory; faster handling of unusual upload file names; dependency security updates
+### Changed
+
+- Fixes: recording a statement on a new billing cycle without a PDF; a rejected statement edit no longer deletes the attached PDF; clearer error messages for invalid billing cycle and timezone input; the backup folder setting no longer creates folders outside the data directory; faster handling of unusual upload file names; dependency security updates
 
 ## [1.40.0] - 2026-12-11
 
-### HELOC draws: link a lender deposit to the loan balance entry it explains; Financial Overview sends one bank connections request instead of three; Plaid spec archived
+### Changed
+
+- HELOC draws: link a lender deposit to the loan balance entry it explains; Financial Overview sends one bank connections request instead of three; Plaid spec archived
 
 ## [1.39.1] - 2026-12-11
 
-### Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed ($0.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand $0.00 insurance claim to its payout
+### Changed
+
+- Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed ($0.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand $0.00 insurance claim to its payout
 
 ## [1.39.0] - 2026-12-11
 
-### Savings accounts: show a bank account's balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1
+### Changed
+
+- Savings accounts: show a bank account's balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1
 
 ## [1.38.1] - 2026-12-11
 
-### Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints
+### Changed
+
+- Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints
 
 ## [1.38.0] - 2026-12-09
 
-### RESP contributions: record contributions on an investment by hand or from bank transfers in the Import Inbox (two identical RESP transfers suggest one RESP each); fuller activity log entries; nightly property-test timeouts scale with the case count; project cleanup of dead code and stale docs
+### Changed
+
+- RESP contributions: record contributions on an investment by hand or from bank transfers in the Import Inbox (two identical RESP transfers suggest one RESP each); fuller activity log entries; nightly property-test timeouts scale with the case count; project cleanup of dead code and stale docs
 
 ## [1.37.2] - 2026-12-05
 
-### Financial Overview: restores the original bank balance display (green = matches, orange = differs with a hover explanation, none = not linked); stale pills stay readable
+### Changed
+
+- Financial Overview: restores the original bank balance display (green = matches, orange = differs with a hover explanation, none = not linked); stale pills stay readable
 
 ## [1.37.1] - 2026-12-05
 
-### Calmer Financial Overview: icons and colour only where something needs attention, kids' savings collapsed, one bank-balance time per card, clearer card and account wording, fixes a wrapped bank icon and legend rounding
+### Changed
+
+- Calmer Financial Overview: icons and colour only where something needs attention, kids' savings collapsed, one bank-balance time per card, clearer card and account wording, fixes a wrapped bank icon and legend rounding
 
 ## [1.37.0] - 2026-12-03
 
-### Security and reliability hardening: login throttling and session revocation, single-use sync stream tickets, minimal public health output, no raw error text in 500 responses, atomic migrations, safer backup restore, faster analytics, smaller main bundle, CI security scanning
+### Changed
+
+- Security and reliability hardening: login throttling and session revocation, single-use sync stream tickets, minimal public health output, no raw error text in 500 responses, atomic migrations, safer backup restore, faster analytics, smaller main bundle, CI security scanning
 
 ## [1.36.0] - 2026-11-28
 
-### Plaid workflow polish: card payments recorded from either side and linked automatically; Not an expense = done; Unlink from bank; stuck-bank strip; one primary action on deposits; split pending charges; Update to amount pre-ticked within 5%
+### Changed
+
+- Plaid workflow polish: card payments recorded from either side and linked automatically; Not an expense = done; Unlink from bank; stuck-bank strip; one primary action on deposits; split pending charges; Update to amount pre-ticked within 5%
 
 ## [1.35.0] - 2026-11-27
 
-### RRSP monthly values from the bank, loan payment prompt waits for the bank, unconfirmed loan payment notification, performance and cleanup sweep
+### Changed
+
+- RRSP monthly values from the bank, loan payment prompt waits for the bank, unconfirmed loan payment notification, performance and cleanup sweep
 
 ## [1.34.0] - 2026-11-26
 
-### UI freshness: month title and picker, calm modal headers and banners, quiet row actions, phone filters
+### Changed
+
+- UI freshness: month title and picker, calm modal headers and banners, quiet row actions, phone filters
 
 ## [1.33.0] - 2026-11-25
 
-### Bank confirmation on loan payments, Plaid and notifications audit fixes (cross-site request guard), Plaid screens UI review
+### Changed
+
+- Bank confirmation on loan payments, Plaid and notifications audit fixes (cross-site request guard), Plaid screens UI review
 
 ## [1.32.2] - 2026-11-24
 
-### Bank deposits can now be counted as a part payment against a reimbursement entered by hand
+### Changed
+
+- Bank deposits can now be counted as a part payment against a reimbursement entered by hand
 
 ## [1.32.1] - 2026-11-23
 
-### Per-type Discord notification layouts, zero-count fix, faster Financial window and Annual Summary, dependency updates
+### Changed
+
+- Per-type Discord notification layouts, zero-count fix, faster Financial window and Annual Summary, dependency updates
 
 ## [1.32.0] - 2026-11-23
 
-### Discord notifications via Notifiarr for bank problems and backups (Settings → Notifications), a wider Settings window, Plaid audit fixes, CI and release hardening
+### Changed
+
+- Discord notifications via Notifiarr for bank problems and backups (Settings → Notifications), a wider Settings window, Plaid audit fixes, CI and release hardening
 
 ## [1.31.0] - 2026-11-21
 
-### Match one bank charge to several expenses
+### Changed
+
+- Match one bank charge to several expenses
 
 ## [1.30.1] - 2026-11-20
 
-### Investment bank balance aligned to the right like a payment method
+### Changed
+
+- Investment bank balance aligned to the right like a payment method
 
 ## [1.30.0] - 2026-11-20
 
-### Refunds and repayments applied to expenses from the Import Inbox, and bank balances on linked investments
+### Changed
+
+- Refunds and repayments applied to expenses from the Import Inbox, and bank balances on linked investments
 
 ## [1.29.0] - 2026-11-18
 
-### Bank import: Match offers expenses entered a few cents off the bank amount (Match and use the bank amount) and posting-dated CIBC file rows; CIBC file rows pair with pending charges; ignored rows deleted after 2 months; one-off backfills of posted dates and Plaid details; amount changes on settled charges followed; dependency updates
+### Changed
+
+- Bank import: Match offers expenses entered a few cents off the bank amount (Match and use the bank amount) and posting-dated CIBC file rows; CIBC file rows pair with pending charges; ignored rows deleted after 2 months; one-off backfills of posted dates and Plaid details; amount changes on settled charges followed; dependency updates
 
 ## [1.28.2] - 2026-11-15
 
-### Credit card current balance includes pending charges and matches banks that count pending; card details scroll as one area
+### Changed
+
+- Credit card current balance includes pending charges and matches banks that count pending; card details scroll as one area
 
 ## [1.28.1] - 2026-11-14
 
-### Bank import Inbox: row actions on their own line so the bank description is readable
+### Changed
+
+- Bank import Inbox: row actions on their own line so the bank description is readable
 
 ## [1.28.0] - 2026-11-14
 
-### Bank import: Inbox tabs To review and Not expenses, more Plaid fields captured; insurance claims marked Paid by hand take the payout; bank balance as of Plaid fetch; estimated posted dates for Wealthsimple charges settled from the balance
+### Changed
+
+- Bank import: Inbox tabs To review and Not expenses, more Plaid fields captured; insurance claims marked Paid by hand take the payout; bank balance as of Plaid fetch; estimated posted dates for Wealthsimple charges settled from the balance
 
 ## [1.27.0] - 2026-11-13
 
-### Insurance reimbursements from the bank: apply an insurer deposit to one or more claims with per-person shares and undo; zero out-of-pocket for fully reimbursed expenses; Wealthsimple charges not yet in the card balance show as probably pending
+### Changed
+
+- Insurance reimbursements from the bank: apply an insurer deposit to one or more claims with per-person shares and undo; zero out-of-pocket for fully reimbursed expenses; Wealthsimple charges not yet in the card balance show as probably pending
 
 ## [1.26.0] - 2026-11-12
 
-### Mortgage balances rebuilt from payments with interest per payment, mortgage editing, net worth includes the house, chart and projection fixes
+### Changed
+
+- Mortgage balances rebuilt from payments with interest per payment, mortgage editing, net worth includes the house, chart and projection fixes
 
 ## [1.25.4] - 2026-11-11
 
-### Plaid 2.4 refactors R2 to R8: atomic add as expense, card balances always computed, shared helpers, smaller Plaid modules
+### Changed
+
+- Plaid 2.4 refactors R2 to R8: atomic add as expense, card balances always computed, shared helpers, smaller Plaid modules
 
 ## [1.25.3] - 2026-11-11
 
-### Receipt indicator refreshes after upload, dependency updates (plaid 51 via legacy entry point)
+### Changed
+
+- Receipt indicator refreshes after upload, dependency updates (plaid 51 via legacy entry point)
 
 ## [1.25.2] - 2026-11-10
 
-### Balance check explains recent WS charges that are probably still pending
+### Changed
+
+- Balance check explains recent WS charges that are probably still pending
 
 ## [1.25.1] - 2026-11-08
 
-### Quieter server log for bank syncs that changed nothing, plus internal Plaid inbox refactor
+### Changed
+
+- Quieter server log for bank syncs that changed nothing, plus internal Plaid inbox refactor
 
 ## [1.25.0] - 2026-11-08
 
-### Inbox count badge on the bank icon and bank balances for linked chequing accounts on the Financial page
+### Changed
+
+- Inbox count badge on the bank icon and bank balances for linked chequing accounts on the Financial page
 
 ## [1.24.7] - 2026-11-08
 
-### Balance check explains pending charges that post later in the tracker
+### Changed
+
+- Balance check explains pending charges that post later in the tracker
 
 ## [1.24.6] - 2026-11-08
 
-### Activity log shows every bank sync that brought something, including balance changes and the sync after a login
+### Changed
+
+- Activity log shows every bank sync that brought something, including balance changes and the sync after a login
 
 ## [1.24.5] - 2026-11-08
 
-### Wealthsimple pending charges settle when the card balance matches exactly
+### Changed
+
+- Wealthsimple pending charges settle when the card balance matches exactly
 
 ## [1.24.4] - 2026-11-07
 
-### Fix header and accent colours missing in production builds
+### Changed
+
+- Fix header and accent colours missing in production builds
 
 ## [1.24.3] - 2026-11-07
 
-### Light mode readability: text and buttons meet WCAG AA contrast across the app
+### Changed
+
+- Light mode readability: text and buttons meet WCAG AA contrast across the app
 
 ## [1.24.2] - 2026-11-07
 
-### Posted date now follows Plaid after a bank file import, plus Plaid spot check fixes
+### Changed
+
+- Posted date now follows Plaid after a bank file import, plus Plaid spot check fixes
 
 ## [1.24.1] - 2026-11-07
 
-### Keep an entered posted date when the bank only sends the purchase date (Wealthsimple)
+### Changed
+
+- Keep an entered posted date when the bank only sends the purchase date (Wealthsimple)
 
 ## [1.24.0] - 2026-11-07
 
-### Posted date follows the bank for card expenses, statement check against the bank, pending turnover warning
+### Changed
+
+- Posted date follows the bank for card expenses, statement check against the bank, pending turnover warning
 
 ## [1.23.0] - 2026-11-07
 
-### Record credit card payments from the Import Inbox: a payment paid from a bank account and received on the card becomes one payment, with the paying debit linked. Also fixes payment reminders not clearing after a statement is paid, the payment form defaulting to tomorrow in the evening, and bank syncs colliding with payments
+### Changed
+
+- Record credit card payments from the Import Inbox: a payment paid from a bank account and received on the card becomes one payment, with the paying debit linked. Also fixes payment reminders not clearing after a statement is paid, the payment form defaulting to tomorrow in the evening, and bank syncs colliding with payments
 
 ## [1.22.0] - 2026-11-07
 
-### Log in again asks the bank for fresh data and opens the login only when the bank needs one; the summary hides inactive payment methods with no spending that month; bank transactions keep the Plaid category
+### Changed
+
+- Log in again asks the bank for fresh data and opens the login only when the bank needs one; the summary hides inactive payment methods with no spending that month; bank transactions keep the Plaid category
 
 ## [1.21.4] - 2026-11-06
 
-### Log in again for banks that only update after a login, plus fixes from the bank import audit
+### Changed
+
+- Log in again for banks that only update after a login, plus fixes from the bank import audit
 
 ## [1.21.3] - 2026-11-06
 
-### Wealthsimple pending charges settle automatically once the card balance shows they posted
+### Changed
+
+- Wealthsimple pending charges settle automatically once the card balance shows they posted
 
 ## [1.21.2] - 2026-11-06
 
-### Dark mode now covers settings, the place name tool, budgets, tax, annual summary and the other finance screens
+### Changed
+
+- Dark mode now covers settings, the place name tool, budgets, tax, annual summary and the other finance screens
 
 ## [1.21.1] - 2026-11-06
 
-### Bank Import suggests known places for bank transactions, and the card balance check explains transactions only in a bank file
+### Changed
+
+- Bank Import suggests known places for bank transactions, and the card balance check explains transactions only in a bank file
 
 ## [1.21.0] - 2026-11-05
 
-### Bank file import: Wealthsimple and CIBC CSV exports go into the Bank Import inbox and merge with Plaid in either order, keeping the best information
+### Changed
+
+- Bank file import: Wealthsimple and CIBC CSV exports go into the Bank Import inbox and merge with Plaid in either order, keeping the best information
 
 ## [1.20.0] - 2026-11-04
 
-### Bank data freshness: flags a bank that Plaid has had no new data from for over 12 hours (amber dot, Not updating), and shows when Plaid last updated each bank and how Plaid rates it
+### Changed
+
+- Bank data freshness: flags a bank that Plaid has had no new data from for over 12 hours (amber dot, Not updating), and shows when Plaid last updated each bank and how Plaid rates it
 
 ## [1.19.2] - 2026-11-04
 
-### Financial and credit card views: balance check coloured like the expense list pill and folded into the card view, dark theme fixes, statement amount shown once paid, negative amounts as -$, banner keyboard fix, more balance-check causes
+### Changed
+
+- Financial and credit card views: balance check coloured like the expense list pill and folded into the card view, dark theme fixes, statement amount shown once paid, negative amounts as -$, banner keyboard fix, more balance-check causes
 
 ## [1.19.1] - 2026-11-03
 
-### Fix: refresh card balances after every bank sync, so the balance check works when a sync brings nothing new
+### Changed
+
+- Fix: refresh card balances after every bank sync, so the balance check works when a sync brings nothing new
 
 ## [1.19.0] - 2026-11-03
 
-### Credit card balance check: bank vs tracker balance on the Financial page and card details, with likely causes of a difference (unrecorded refunds, typos, unreviewed charges) and the bank credit limit
+### Changed
+
+- Credit card balance check: bank vs tracker balance on the Financial page and card details, with likely causes of a difference (unrecorded refunds, typos, unreviewed charges) and the bank credit limit
 
 ## [1.18.0] - 2026-11-03
 
-### Plaid: Reconnect for expired bank logins (no new Trial slot), connection-problem alerts (header dot, main-screen notification, status chips), and no duplicates when a disconnected bank is connected again
+### Changed
+
+- Plaid: Reconnect for expired bank logins (no new Trial slot), connection-problem alerts (header dot, main-screen notification, status chips), and no duplicates when a disconnected bank is connected again
 
 ## [1.17.0] - 2026-11-02
 
-### Bank import: pending transactions can be added the day you spend (yellow payment pill) and update automatically when they settle (green); dropped pending charges are flagged for review
+### Changed
+
+- Bank import: pending transactions can be added the day you spend (yellow payment pill) and update automatically when they settle (green); dropped pending charges are flagged for review
 
 ## [1.16.0] - 2026-11-02
 
-### Bank import: automatic sync (scheduled and on opening the app), bank badge on mapped payment methods, activity log for inbox decisions, mapping changes and sync failures, faster inbox loading
+### Changed
+
+- Bank import: automatic sync (scheduled and on opening the app), bank badge on mapped payment methods, activity log for inbox decisions, mapping changes and sync failures, faster inbox loading
 
 ## [1.15.0] - 2026-11-02
 
-### Bank import: confirm expected income with bank deposits (or add unplanned deposits as income); bank-confirmed payment methods are coloured green with bank details on hover
+### Changed
+
+- Bank import: confirm expected income with bank deposits (or add unplanned deposits as income); bank-confirmed payment methods are coloured green with bank details on hover
 
 ## [1.14.0] - 2026-11-02
 
-### Bank import (Plaid): connect banks and review transactions in an Import Inbox (add, match, confirm fixed expenses, ignore), with in-app setup; charged-amount matching; fixed expenses linked to payment methods
+### Changed
+
+- Bank import (Plaid): connect banks and review transactions in an Import Inbox (add, match, confirm fixed expenses, ignore), with in-app setup; charged-amount matching; fixed expenses linked to payment methods
 
 ## [1.13.1] - 2026-11-01
 
-### Fix Total Debt Trend: include paid-off loans for the months they had balances, carry active loans forward when no monthly balance is entered, and correct the Active Loans count. Make vX.Y.Z image tags immutable in CI.
+### Changed
+
+- Fix Total Debt Trend: include paid-off loans for the months they had balances, carry active loans forward when no monthly balance is entered, and correct the Active Loans count. Make vX.Y.Z image tags immutable in CI.
 
 ## [1.13.0] - 2026-10-31
 
-### Monthly budget plan with planned savings and investments, shown in Cash Flow, Annual Summary and Budget History; budget alert and carry-forward fixes; wider activity log coverage; other tabs now refresh for loans, income, investments, credit cards and people
+### Changed
+
+- Monthly budget plan with planned savings and investments, shown in Cash Flow, Annual Summary and Budget History; budget alert and carry-forward fixes; wider activity log coverage; other tabs now refresh for loans, income, investments, credit cards and people
 
 ## [1.12.0] - 2026-10-16
 
-### Refreshed look: new logo and header, clearer monthly summary, colour-coded expense list, smoother dialogs; dependency and security updates
+### Changed
+
+- Refreshed look: new logo and header, clearer monthly summary, colour-coded expense list, smoother dialogs; dependency and security updates
 
 ## [1.11.0] - 2026-10-03
 
-### Spending and Cash Flow analytics, date-grouped expense list with quick views, custom date range filter, month stepping
+### Changed
+
+- Spending and Cash Flow analytics, date-grouped expense list with quick views, custom date range filter, month stepping
 
 ## [1.10.3] - 2026-09-14
 
-### Show a recoverable error instead of a blank page when part of the app fails, and shut down cleanly on restart
+### Changed
+
+- Show a recoverable error instead of a blank page when part of the app fails, and shut down cleanly on restart
 
 ## [1.10.2] - 2026-09-14
 
-### Fix a regression where the health check could close the database connection after startup
+### Changed
+
+- Fix a regression where the health check could close the database connection after startup
 
 ## [1.10.1] - 2026-09-14
 
-### Fix a database connection leak and verify backup archives are restorable before reporting success
+### Changed
+
+- Fix a database connection leak and verify backup archives are restorable before reporting success
 
 ## [1.10.0] - 2026-07-02
 
-### Add ability to exclude fuzzy-matched names when standardizing place names; security dependency updates and removal of unused xlsx import.
+### Changed
+
+- Add ability to exclude fuzzy-matched names when standardizing place names; security dependency updates and removal of unused xlsx import.
 
 ## [1.9.7] - 2026-06-15
 
-### Security updates and smarter posting of credit card expenses
+### Changed
+
+- Security updates and smarter posting of credit card expenses
 
 ## [1.9.6] - 2026-06-10
 
-### Handle payments after balancing is anchored
+### Changed
+
+- Handle payments after balancing is anchored
 
 ## [1.9.5] - 2026-06-10
 
-### Anchor credit-card current balance to latest billing cycle to prevent historical drift
+### Changed
+
+- Anchor credit-card current balance to latest billing cycle to prevent historical drift
 
 ## [1.9.4] - 2026-06-06
 
-### Performance fixes
+### Changed
+
+- Performance fixes
 
 ## [1.9.3] - 2026-06-06
 
-### Mortgage form bug fixes, audit cleanup, performance optimizations
+### Changed
+
+- Mortgage form bug fixes, audit cleanup, performance optimizations
 
 ## [1.9.2] - 2026-06-01
 
-### Optimizations to support historical data import
+### Changed
+
+- Optimizations to support historical data import
 
 ## [1.9.1] - 2026-05-31
 
-### Fix loan historical-balance discrepancy and mortgage auto-payment balance drift
+### Changed
+
+- Fix loan historical-balance discrepancy and mortgage auto-payment balance drift
 
 ## [1.9.0] - 2026-05-31
 
-### Phase 1 UX improvements, CI optimizations, event dedup fix, LOC payment tracking
+### Changed
+
+- Phase 1 UX improvements, CI optimizations, event dedup fix, LOC payment tracking
 
 ## [1.8.0] - 2026-05-30
 
-### UI/UX improvements: code splitting, accessible confirm dialogs, keyboard autocomplete
+### Changed
+
+- UI/UX improvements: code splitting, accessible confirm dialogs, keyboard autocomplete
 
 ## [1.7.1] - 2026-05-07
 
-### Add posted indicator icon on expense rows
+### Changed
+
+- Add posted indicator icon on expense rows
 
 ## [1.7.0] - 2026-05-06
 
-### Mortgage rate edit, rate history, projection payment fix
+### Changed
+
+- Mortgage rate edit, rate history, projection payment fix
 
 ## [1.6.1] - 2026-05-02
 
-### Fix LOC payment suppression, budget alert overflow, project cleanup
+### Changed
+
+- Fix LOC payment suppression, budget alert overflow, project cleanup
 
 ## [1.6.0] - 2026-04-18
 
-### Mortgage detail view redesign: KPI strip and tabbed layout
+### Changed
+
+- Mortgage detail view redesign: KPI strip and tabbed layout
 
 ## [1.5.1] - 2026-03-22
 
-### Fix anomaly baseline to use monthly totals
+### Changed
+
+- Fix anomaly baseline to use monthly totals
 
 ## [1.5.0] - 2026-03-21
 
-### Actionable anomaly alerts with enriched detection, suppression pipeline, alert prioritization, and redesigned UX
+### Changed
+
+- Actionable anomaly alerts with enriched detection, suppression pipeline, alert prioritization, and redesigned UX
 
 ## [1.4.0] - 2026-03-14
 
-### Frontend component domain grouping
+### Changed
+
+- Frontend component domain grouping
 
 ## [1.3.3] - 2026-03-02
 
-### Fix statement balance payment calculation
+### Changed
+
+- Fix statement balance payment calculation
 
 ## [1.3.2] - 2026-03-01
 
-### Fix loan/mortgage reminder balance status check
+### Changed
+
+- Fix loan/mortgage reminder balance status check
 
 ## [1.3.1] - 2026-02-28
 
-### Fix budget copy-from-previous-month bugs
+### Changed
+
+- Fix budget copy-from-previous-month bugs
 
 ## [1.3.0] - 2026-02-28
 
-### Mortgage balance interest tracking, UI refresh fix
+### Changed
+
+- Mortgage balance interest tracking, UI refresh fix
 
 ## [1.2.4] - 2026-02-28
 
-### Anchor-based balance calculation fix for loans and financial overview
+### Changed
+
+- Anchor-based balance calculation fix for loans and financial overview
 
 ## [1.2.3] - 2026-02-28
 
-### Fix: use calculated balance as source of truth, fix PBT test cleanup
+### Changed
+
+- Fix: use calculated balance as source of truth, fix PBT test cleanup
 
 ## [1.2.2] - 2026-02-27
 
-### CI pipeline hardening, health check fixes, script cleanup
+### Changed
+
+- CI pipeline hardening, health check fixes, script cleanup
 
 ## [1.2.1] - 2026-02-27
 
-### Fix version upgrade modal stale bundle deferral
+### Changed
+
+- Fix version upgrade modal stale bundle deferral
 
 ## [1.2.0] - 2026-02-27
 
@@ -363,7 +535,9 @@
 
 ## [1.1.1] - 2026-02-26
 
-### Fix backup SQLITE_MISUSE and posted date PBT race condition
+### Changed
+
+- Fix backup SQLITE_MISUSE and posted date PBT race condition
 
 ## [1.1.0] - 2026-02-25
 

@@ -11,7 +11,8 @@ This document describes the GitHub Actions workflows used by the Expense Tracker
 |----------|------|---------|---------|
 | CI | `ci.yml` | Push / PR to `main`, `workflow_dispatch` | Tests, security audit, lockfile check; on `main` also Docker build, Trivy scan, GHCR push and deployment health check |
 | Version Consistency Check | `version-check.yml` | PRs to `main` that touch version files | Blocks version bumps outside `release/*` branches; validates version consistency on `release/*` PRs |
-| Create Release PR | `release.yml` | `workflow_dispatch` | Bumps the version, updates changelogs, opens a `release/vX.Y.Z` PR |
+| Create Release PR | `release.yml` | `workflow_dispatch` | Bumps the version and writes the release notes from `.changes/`, opens a `release/vX.Y.Z` PR |
+| Change File | `change-file.yml` | PRs (also on label changes) | `scripts/check-change-file.js`: a PR changing `backend/` or `frontend/src/` (not tests or maintenance scripts) must add a `.changes/*.json` change file or carry the `no-changelog` label; validates every change file. Release and Dependabot branches are exempt |
 | GHCR Cleanup | `ghcr-cleanup.yml` | Weekly (Sunday 00:00 UTC), `workflow_dispatch` | Deletes untagged and old GHCR image versions |
 
 Dependabot (`.github/dependabot.yml`) opens dependency PRs, which go through the same CI workflow.
@@ -569,13 +570,12 @@ GHCR is the single registry. CI pushes the SHA tag on every merge to main and th
 
 | Input | Values | Description |
 |-------|--------|-------------|
-| `bump_type` | `PATCH` / `MINOR` / `MAJOR` | Semver bump applied to `backend/package.json`'s version |
-| `description` | text | Changelog headline and PR title suffix |
+| `bump_type` | `AUTO` (default) / `PATCH` / `MINOR` / `MAJOR` | `AUTO` derives the bump from the change files: `breaking` → MAJOR, `added` → MINOR, otherwise PATCH |
 | `auto_merge` | boolean (default `true`) | Enable auto-merge once required checks pass |
 
 It:
 1. Creates `release/vX.Y.Z` from `main` and pushes it
-2. Uses `scripts/update-release-files.js` to update `backend/package.json`, `frontend/package.json`, both package lockfiles, `CHANGELOG.md` (full history) and `frontend/src/utils/changelog.json` (in-app notes, newest 10)
+2. Uses `scripts/update-release-files.js` to write `backend/package.json`, `frontend/package.json`, both package lockfiles, `CHANGELOG.md` (full history, Keep a Changelog sections) and `frontend/src/utils/changelog.json` (in-app notes, newest 10) from the change files in `.changes/`, and delete those files. It fails when there are none
 3. Builds the frontend (`npm ci && npm run build`)
 4. Commits through the GitHub API (`gh api graphql` → `createCommitOnBranch`) so the commit is signed by GitHub and shows as **Verified**, as the ruleset requires. A plain `git push` from CI would be unsigned; a third-party commit action would be blocked by the Actions allowlist
 5. Validates `RELEASE_PAT` and opens the PR with `gh pr create`. This ensures the PR is authored by the repository owner so CI starts without waiting for approval of a `github-actions[bot]` author
@@ -587,7 +587,7 @@ After the merge, CI builds and pushes the image; promote it locally with `.\scri
 
 `.github/workflows/version-check.yml` runs on PRs to `main` that touch `frontend/package.json`, `backend/package.json`, `frontend/src/utils/changelog.json` or `CHANGELOG.md`:
 
-- **Non-`release/*` branches** — `Guard Against PR Version Bumps` fails if the diff adds a version string to any of those files except `CHANGELOG.md`. Version bumps belong in the Release workflow. Lockfiles are not inspected: dependency updates add `"version"` lines to them
+- **Non-`release/*` branches** — `Guard Against PR Version Bumps` fails if the version in either `package.json`, or the newest `changelog.json` entry, differs from the merge base's (it compares values, so editing an entry or adding a file that lists versions is fine). Version bumps belong in the Release workflow. Lockfiles are not inspected: dependency updates add `"version"` lines to them
 - **`release/*` branches** — `Validate Version Consistency` checks that `backend/package.json`, `frontend/package.json`, both lockfiles and the newest `changelog.json` entry agree, and that `CHANGELOG.md` contains the version
 
 The same rule is enforced locally by the pre-commit hook (`scripts/git-hooks/pre-commit`, installed with `.\scripts\install-git-hooks.ps1`), which blocks staged version changes on `feature/*` and `hotfix/*` branches.
@@ -697,7 +697,7 @@ Vitest fails the run when it reports **Unhandled Errors** (e.g. a rejected promi
 - Workflow file is in `.github/workflows/`
 - YAML syntax is valid
 - GitHub Actions is enabled for the repository
-- For a push to `main`: changes are not exclusively documentation (`**/*.md`, `docs/**`, `specs/**`, `.github/instructions/**`, `.github/skills/**`)
+- For a push to `main`: changes are not exclusively documentation (`**/*.md`, `docs/**`, `specs/**`, `.github/instructions/**`, `.github/skills/**`, `.changes/**`)
 - A newer push to the same branch cancels the older run (`cancel-in-progress`)
 
 #### Slow CI Runs

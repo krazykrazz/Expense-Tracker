@@ -2,6 +2,14 @@
 
 <!-- What changes for the user or the codebase, and why. Link the issue or spec item. -->
 
+## Release note
+
+<!-- A change users can notice: add `.changes/<name>.json` (see .changes/README.md), e.g.
+     { "type": "fixed", "summary": "Recording a statement without a PDF works on a new billing cycle" }
+     Nothing users would notice (refactor, tests, CI, docs): add the `no-changelog` label instead. -->
+
+- [ ] Change file added, or labelled `no-changelog`
+
 ## Plan slice
 
 <!-- The specs/architecture-modernization/spec.md item this PR implements (e.g. P1-E billingCycleController),

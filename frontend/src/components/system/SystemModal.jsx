@@ -6,7 +6,8 @@ import ActivityLogTable from './ActivityLogTable';
 import PlaceNameStandardization from '../shared/PlaceNameStandardization';
 import { API_ENDPOINTS } from '../../config';
 import { formatDateTime } from '../../utils/formatters';
-import { changelogEntries, CHANGELOG_URL, CHANGELOG_SECTIONS } from '../../utils/changelog';
+import { changelogEntries, CHANGELOG_URL } from '../../utils/changelog';
+import ReleaseNotesEntry from './ReleaseNotesEntry';
 import { createLogger } from '../../utils/logger';
 import { authAwareFetch } from '../../utils/fetchProvider';
 import './SystemModal.css';
@@ -16,18 +17,18 @@ const logger = createLogger('SystemModal');
 const SystemModal = () => {
   const { closeSystemModal } = useModalContext();
   const [activeTab, setActiveTab] = useTabState('system-modal-tab', 'backup-info');
-  
+
   // Backup Information tab state
   const [backups, setBackups] = useState([]);
   const [backupMessage, setBackupMessage] = useState({ text: '', type: '' });
   const [backupLoading, setBackupLoading] = useState(false);
-  
+
   // Track timeouts for cleanup on unmount
   const backupMessageTimerRef = useRef(null);
-  
+
   // Misc tab state
   const [showPlaceNameStandardization, setShowPlaceNameStandardization] = useState(false);
-  
+
   // Activity log state (via useActivityLog hook)
   const {
     events: activityEvents,
@@ -37,9 +38,9 @@ const SystemModal = () => {
     hasMore,
     stats: activityStats,
     setDisplayLimit,
-    loadMore: handleLoadMore
+    loadMore: handleLoadMore,
   } = useActivityLog(50);
-  
+
   // About tab state
   const [versionInfo, setVersionInfo] = useState(null);
   const [dbStats, setDbStats] = useState(null);
@@ -79,7 +80,7 @@ const SystemModal = () => {
   }, [activeTab]);
 
   // ========== Version Info Functions ==========
-  
+
   const fetchVersionInfo = async () => {
     try {
       const response = await authAwareFetch(API_ENDPOINTS.VERSION);
@@ -94,7 +95,7 @@ const SystemModal = () => {
   };
 
   // ========== Database Stats Functions ==========
-  
+
   const fetchDbStats = async () => {
     try {
       const response = await authAwareFetch(API_ENDPOINTS.BACKUP_STATS);
@@ -148,7 +149,7 @@ const SystemModal = () => {
     try {
       const response = await authAwareFetch(API_ENDPOINTS.BACKUP_LIST);
       if (!response.ok) throw new Error('Failed to fetch backup list');
-      
+
       const data = await response.json();
       setBackups(data);
     } catch (error) {
@@ -159,10 +160,10 @@ const SystemModal = () => {
   const handleManualBackup = async () => {
     setBackupMessage({ text: 'Creating backup...', type: 'info' });
     setBackupLoading(true);
-    
+
     try {
       const response = await authAwareFetch(API_ENDPOINTS.BACKUP_MANUAL, {
-        method: 'POST'
+        method: 'POST',
       });
 
       if (!response.ok) {
@@ -173,9 +174,12 @@ const SystemModal = () => {
       const data = await response.json();
       setBackupMessage({ text: `Backup created: ${data.filename}`, type: 'success' });
       fetchBackupList();
-      
+
       if (backupMessageTimerRef.current) clearTimeout(backupMessageTimerRef.current);
-      backupMessageTimerRef.current = setTimeout(() => setBackupMessage({ text: '', type: '' }), 5000);
+      backupMessageTimerRef.current = setTimeout(
+        () => setBackupMessage({ text: '', type: '' }),
+        5000
+      );
     } catch (error) {
       setBackupMessage({ text: error.message, type: 'error' });
     } finally {
@@ -191,7 +195,11 @@ const SystemModal = () => {
     const file = event.target.files[0];
     if (!file) return;
 
-    if (!window.confirm('⚠️ WARNING: Restoring from backup will replace ALL current data. This cannot be undone. Are you sure?')) {
+    if (
+      !window.confirm(
+        '⚠️ WARNING: Restoring from backup will replace ALL current data. This cannot be undone. Are you sure?'
+      )
+    ) {
       event.target.value = '';
       return;
     }
@@ -204,7 +212,7 @@ const SystemModal = () => {
     try {
       const response = await authAwareFetch(API_ENDPOINTS.BACKUP_RESTORE, {
         method: 'POST',
-        body: formData
+        body: formData,
       });
 
       if (!response.ok) {
@@ -213,7 +221,7 @@ const SystemModal = () => {
       }
 
       setBackupMessage({ text: 'Backup restored successfully! Reloading...', type: 'success' });
-      
+
       setTimeout(() => {
         window.location.reload();
       }, 2000);
@@ -239,20 +247,21 @@ const SystemModal = () => {
       <>
         <div className="settings-section">
           <h3>Manual Backup</h3>
-          <p>Create a backup right now. Backups include all expenses, income sources, fixed expenses, loans, budgets, investments, invoice files, and configuration data.</p>
+          <p>
+            Create a backup right now. Backups include all expenses, income sources, fixed expenses,
+            loans, budgets, investments, invoice files, and configuration data.
+          </p>
           <div className="manual-backup-buttons">
-            <button 
-              onClick={handleManualBackup} 
-              className="backup-button"
-              disabled={backupLoading}
-            >
+            <button onClick={handleManualBackup} className="backup-button" disabled={backupLoading}>
               💾 Create Backup Now
             </button>
             <button onClick={handleDownloadBackup} className="download-button">
               📥 Download Backup
             </button>
           </div>
-          <small className="backup-hint">Download creates a .tar.gz archive with all data including invoice PDFs.</small>
+          <small className="backup-hint">
+            Download creates a .tar.gz archive with all data including invoice PDFs.
+          </small>
         </div>
 
         {backups.length > 0 && (
@@ -275,14 +284,17 @@ const SystemModal = () => {
 
         <div className="settings-section">
           <h3>Restore from Backup</h3>
-          <p className="warning-text">⚠️ WARNING: This will replace ALL current data. This action cannot be undone!</p>
+          <p className="warning-text">
+            ⚠️ WARNING: This will replace ALL current data. This action cannot be undone!
+          </p>
           <p className="restore-info">
-            Accepts <strong>.tar.gz</strong> archives (recommended - includes invoices) or legacy <strong>.db</strong> files (database only).
+            Accepts <strong>.tar.gz</strong> archives (recommended - includes invoices) or legacy{' '}
+            <strong>.db</strong> files (database only).
           </p>
           <label className="file-upload-button restore-button">
             🔄 Choose Backup File
-            <input 
-              type="file" 
+            <input
+              type="file"
               accept=".tar.gz,.tgz,.db"
               onChange={handleRestoreBackup}
               style={{ display: 'none' }}
@@ -291,9 +303,7 @@ const SystemModal = () => {
         </div>
 
         {backupMessage.text && (
-          <div className={`message ${backupMessage.type}`}>
-            {backupMessage.text}
-          </div>
+          <div className={`message ${backupMessage.type}`}>{backupMessage.text}</div>
         )}
       </>
     );
@@ -301,11 +311,7 @@ const SystemModal = () => {
 
   const renderMiscTab = () => {
     if (showPlaceNameStandardization) {
-      return (
-        <PlaceNameStandardization 
-          onClose={() => setShowPlaceNameStandardization(false)}
-        />
-      );
+      return <PlaceNameStandardization onClose={() => setShowPlaceNameStandardization(false)} />;
     }
 
     return (
@@ -313,14 +319,17 @@ const SystemModal = () => {
         <div className="settings-section">
           <h3>Data Management Tools</h3>
           <p>Miscellaneous tools for managing and cleaning up your expense data.</p>
-          
+
           <div className="misc-tools-list">
             <div className="misc-tool-item">
               <div className="misc-tool-info">
                 <h4>🏷️ Standardize Place Names</h4>
-                <p>Find and fix inconsistent place names in your expenses (e.g., "Walmart", "walmart", "Wal-Mart")</p>
+                <p>
+                  Find and fix inconsistent place names in your expenses (e.g., "Walmart",
+                  "walmart", "Wal-Mart")
+                </p>
               </div>
-              <button 
+              <button
                 className="misc-tool-button"
                 onClick={() => setShowPlaceNameStandardization(true)}
               >
@@ -367,7 +376,8 @@ const SystemModal = () => {
                     <strong>Docker Tag:</strong> {versionInfo.docker.tag}
                   </div>
                   <div className="version-item">
-                    <strong>Build Date:</strong> {new Date(versionInfo.docker.buildDate).toLocaleString()}
+                    <strong>Build Date:</strong>{' '}
+                    {new Date(versionInfo.docker.buildDate).toLocaleString()}
                   </div>
                   <div className="version-item">
                     <strong>Git Commit:</strong> {versionInfo.docker.commit}
@@ -389,13 +399,16 @@ const SystemModal = () => {
                 <strong>Total Invoices:</strong> {dbStats.invoiceCount.toLocaleString()}
               </div>
               <div className="db-stat-item">
-                <strong>Payment Methods:</strong> {(dbStats.paymentMethodCount || 0).toLocaleString()}
+                <strong>Payment Methods:</strong>{' '}
+                {(dbStats.paymentMethodCount || 0).toLocaleString()}
               </div>
               <div className="db-stat-item">
-                <strong>Credit Card Statements:</strong> {(dbStats.statementCount || 0).toLocaleString()}
+                <strong>Credit Card Statements:</strong>{' '}
+                {(dbStats.statementCount || 0).toLocaleString()}
               </div>
               <div className="db-stat-item">
-                <strong>Credit Card Payments:</strong> {(dbStats.creditCardPaymentCount || 0).toLocaleString()}
+                <strong>Credit Card Payments:</strong>{' '}
+                {(dbStats.creditCardPaymentCount || 0).toLocaleString()}
               </div>
               <div className="db-stat-item">
                 <strong>Database Size:</strong> {dbStats.databaseSizeMB} MB
@@ -404,7 +417,8 @@ const SystemModal = () => {
                 <strong>Invoice Storage:</strong> {dbStats.invoiceStorageSizeMB} MB
               </div>
               <div className="db-stat-item">
-                <strong>Backup Storage:</strong> {dbStats.totalBackupSizeMB} MB ({dbStats.backupCount} backups)
+                <strong>Backup Storage:</strong> {dbStats.totalBackupSizeMB} MB (
+                {dbStats.backupCount} backups)
               </div>
             </div>
           </div>
@@ -423,7 +437,6 @@ const SystemModal = () => {
             </div>
           </div>
         )}
-
       </>
     );
   };
@@ -452,18 +465,15 @@ const SystemModal = () => {
           <h3>Recent Updates</h3>
           <div className="changelog">
             {changelogEntries.map((entry) => (
-              <div className="changelog-entry" key={entry.version}>
-                <div className="changelog-version">
-                  {`v${entry.version}`}
-                  {isCurrentVersion(entry.version) && <span className="current-version-badge">Current Version</span>}
-                </div>
-                <div className="changelog-date">{entry.date}</div>
-                <ul className="changelog-items">
-                  {CHANGELOG_SECTIONS.flatMap((section) => entry[section] ?? []).map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </div>
+              <ReleaseNotesEntry
+                key={entry.version}
+                entry={entry}
+                badge={
+                  isCurrentVersion(entry.version) && (
+                    <span className="current-version-badge">Current Version</span>
+                  )
+                }
+              />
             ))}
           </div>
           <p className="changelog-full-history">
@@ -481,35 +491,37 @@ const SystemModal = () => {
       <div className="system-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>System Information</h2>
-          <button className="close-button" onClick={closeSystemModal}>×</button>
+          <button className="close-button" onClick={closeSystemModal}>
+            ×
+          </button>
         </div>
 
         <div className="settings-tabs">
-          <button 
+          <button
             className={`tab-button ${activeTab === 'backup-info' ? 'active' : ''}`}
             onClick={() => setActiveTab('backup-info')}
           >
             Backup Information
           </button>
-          <button 
+          <button
             className={`tab-button ${activeTab === 'activity-log' ? 'active' : ''}`}
             onClick={() => setActiveTab('activity-log')}
           >
             Activity Log
           </button>
-          <button 
+          <button
             className={`tab-button ${activeTab === 'misc' ? 'active' : ''}`}
             onClick={() => setActiveTab('misc')}
           >
             Misc
           </button>
-          <button 
+          <button
             className={`tab-button ${activeTab === 'about' ? 'active' : ''}`}
             onClick={() => setActiveTab('about')}
           >
             About
           </button>
-          <button 
+          <button
             className={`tab-button ${activeTab === 'updates' ? 'active' : ''}`}
             onClick={() => setActiveTab('updates')}
           >
@@ -518,35 +530,17 @@ const SystemModal = () => {
         </div>
 
         <div className="modal-content">
-          {activeTab === 'backup-info' && (
-            <div className="tab-panel">
-              {renderBackupInfoTab()}
-            </div>
-          )}
+          {activeTab === 'backup-info' && <div className="tab-panel">{renderBackupInfoTab()}</div>}
 
           {activeTab === 'activity-log' && (
-            <div className="tab-panel activity-log-tab">
-              {renderActivityLogTab()}
-            </div>
+            <div className="tab-panel activity-log-tab">{renderActivityLogTab()}</div>
           )}
 
-          {activeTab === 'misc' && (
-            <div className="tab-panel">
-              {renderMiscTab()}
-            </div>
-          )}
+          {activeTab === 'misc' && <div className="tab-panel">{renderMiscTab()}</div>}
 
-          {activeTab === 'about' && (
-            <div className="tab-panel">
-              {renderAboutTab()}
-            </div>
-          )}
+          {activeTab === 'about' && <div className="tab-panel">{renderAboutTab()}</div>}
 
-          {activeTab === 'updates' && (
-            <div className="tab-panel">
-              {renderUpdatesTab()}
-            </div>
-          )}
+          {activeTab === 'updates' && <div className="tab-panel">{renderUpdatesTab()}</div>}
         </div>
       </div>
     </div>

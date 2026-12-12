@@ -3,18 +3,18 @@ name: Create Release PR
 on:
   workflow_dispatch:
     inputs:
+      # The release notes come from the change files in .changes/ (see .changes/README.md), so there is no
+      # description input. AUTO derives the bump from them: added -> MINOR, breaking -> MAJOR, otherwise PATCH.
       bump_type:
-        description: 'Version bump type'
+        description: 'Version bump (AUTO derives it from the change files)'
         required: true
         type: choice
+        default: AUTO
         options:
+          - AUTO
           - PATCH
           - MINOR
           - MAJOR
-      description:
-        description: 'Release description (shown in changelog)'
-        required: true
-        type: string
       auto_merge:
         description: 'Enable auto-merge when CI passes'
         required: false
@@ -55,27 +55,25 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Calculate new version
+      - name: Plan the release from the change files
         id: version
+        env:
+          BUMP_TYPE: ${{ inputs.bump_type }}
         run: |
-          CURRENT=$(jq -r .version backend/package.json)
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
-          
-          case "${{ inputs.bump_type }}" in
-            MAJOR) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
-            MINOR) MINOR=$((MINOR + 1)); PATCH=0 ;;
-            PATCH) PATCH=$((PATCH + 1)) ;;
-          esac
-          
-          NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          # Fails when .changes/ has no change file or one is invalid: there is nothing to release
+          PLAN=$(node scripts/release-notes.js plan --bump "${BUMP_TYPE,,}")
+          CURRENT=$(jq -r .current <<< "$PLAN")
+          NEW_VERSION=$(jq -r .next <<< "$PLAN")
           {
             echo "current=$CURRENT"
             echo "new=$NEW_VERSION"
+            echo "bump=$(jq -r .bump <<< "$PLAN")"
+            echo "headline=$(jq -r .headline <<< "$PLAN")"
             echo "branch=release/v${NEW_VERSION}"
           } >> "$GITHUB_OUTPUT"
           {
             echo "## Version Bump"
-            echo "**$CURRENT** → **$NEW_VERSION** (${{ inputs.bump_type }})"
+            echo "**$CURRENT** → **$NEW_VERSION** ($(jq -r .bump <<< "$PLAN"): $(jq -r .headline <<< "$PLAN"))"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create release branch
@@ -88,13 +86,9 @@ jobs:
       - name: Update release files
         env:
           NEW_VERSION: ${{ steps.version.outputs.new }}
-          RELEASE_DESCRIPTION: ${{ inputs.description }}
         run: |
           DATE=$(date -u +%Y-%m-%d)
-          node scripts/update-release-files.js \
-            --version "$NEW_VERSION" \
-            --date "$DATE" \
-            --description "$RELEASE_DESCRIPTION"
+          node scripts/update-release-files.js --version "$NEW_VERSION" --date "$DATE"
 
       - name: Build frontend
         run: |
@@ -112,7 +106,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ steps.version.outputs.branch }}
-          MESSAGE: "v${{ steps.version.outputs.new }}: ${{ inputs.description }}"
+          MESSAGE: "v${{ steps.version.outputs.new }}: ${{ steps.version.outputs.headline }}"
         run: |
           set -euo pipefail
 
@@ -169,31 +163,28 @@ jobs:
       - name: Create Pull Request
         id: create_pr
         run: |
-          PR_BODY="## Release v${NEW_VERSION}
+          {
+            echo "## Release v${NEW_VERSION} (${BUMP})"
+            echo ""
+            node scripts/release-notes.js github-notes "$NEW_VERSION"
+            echo ""
+            echo "### Files"
+            echo "Versions in both \`package.json\` files and lockfiles, \`CHANGELOG.md\`, \`frontend/src/utils/changelog.json\` (in-app notes, newest 10); the change files in \`.changes/\` are deleted."
+            echo ""
+            echo "### Post-Merge"
+            echo "CI builds and pushes the image to GHCR. Then promote from an up-to-date main:"
+            echo '```'
+            echo '.\scripts\build-and-push.ps1 -Environment staging'
+            echo '.\scripts\build-and-push.ps1 -Environment latest -SkipDeploy'
+            echo '```'
+          } > /tmp/pr-body.md
 
-          ${DESCRIPTION}
-
-          ### Version Bump (${BUMP_TYPE})
-          - \`backend/package.json\`, \`backend/package-lock.json\`
-          - \`frontend/package.json\`, \`frontend/package-lock.json\`
-          - \`CHANGELOG.md\`
-          - \`frontend/src/utils/changelog.json\` (in-app notes, newest 10)
-          - Frontend rebuilt
-
-          ### Post-Merge
-          After merging, CI will build and push the Docker image to GHCR.
-          Then promote locally:
-          \`\`\`
-          .\scripts\build-and-push.ps1 -Environment staging
-          .\scripts\build-and-push.ps1 -Environment latest
-          \`\`\`"
-          
           PR_URL=$(gh pr create \
             --base main \
             --head "$BRANCH" \
-            --title "Release v${NEW_VERSION}: ${DESCRIPTION}" \
-            --body "$PR_BODY")
-          
+            --title "Release v${NEW_VERSION}: ${HEADLINE}" \
+            --body-file /tmp/pr-body.md)
+
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           {
             echo "## Pull Request Created"
@@ -201,9 +192,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
         env:
           NEW_VERSION: ${{ steps.version.outputs.new }}
+          BUMP: ${{ steps.version.outputs.bump }}
+          HEADLINE: ${{ steps.version.outputs.headline }}
           BRANCH: ${{ steps.version.outputs.branch }}
-          BUMP_TYPE: ${{ inputs.bump_type }}
-          DESCRIPTION: ${{ inputs.description }}
           # RELEASE_PAT attributes the PR to the repository owner so CI starts
           # without waiting for approval of a github-actions[bot] author.
           GH_TOKEN: ${{ secrets.RELEASE_PAT }}

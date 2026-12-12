@@ -13,7 +13,9 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "arch:check": "node scripts/check-arch-budget.js",
+    "arch:tighten": "node scripts/check-arch-budget.js --tighten"
   },
   "keywords": [
     "expense-tracker",

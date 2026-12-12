@@ -1,6 +1,5 @@
 export { default as SettingsModal } from './SettingsModal';
 export { default as SystemModal } from './SystemModal';
-export { default as BackupSettings } from './BackupSettings';
 export { default as ActivityLogTable } from './ActivityLogTable';
 export { default as UpdateBanner } from './UpdateBanner';
 export { default as LoginScreen } from './LoginScreen';

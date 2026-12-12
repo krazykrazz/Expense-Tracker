@@ -10,7 +10,7 @@
 
 ## [1.39.1] - 2026-12-11
 
-### Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed (\.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand \.00 insurance claim to its payout
+### Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed ($0.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand $0.00 insurance claim to its payout
 
 ## [1.39.0] - 2026-12-11
 

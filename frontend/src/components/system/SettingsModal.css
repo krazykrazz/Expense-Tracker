@@ -135,7 +135,7 @@
 /*
  * Keep every tab label on one line. Where the modal is narrower than the tabs (tablets, phones) the bar scrolls
  * sideways instead of wrapping labels into tall tabs or spilling out of the modal. Scoped to the Settings modal:
- * .settings-tabs / .tab-button are also defined by SystemModal.css and BackupSettings.css.
+ * .settings-tabs / .tab-button are also defined by SystemModal.css.
  */
 .settings-modal .settings-tabs {
   gap: var(--spacing-1, 4px);

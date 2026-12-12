@@ -27,6 +27,9 @@ Small, local items that don't belong to any phase of the plan of record.
 ## Frontend
 
 - **Login logo lacks `width`/`height`** in `LoginScreen.jsx` (minor layout shift).
+- **Duplicate billing cycle message never shows**: `BillingCycleHistoryForm.jsx` detects a duplicate by looking for
+  "duplicate" in the error message, which the 409 message ("Billing cycle record already exists for this period") has
+  never contained. Key it on the 409 status (`ApiError.status`) instead.
 
 ## Tests
 

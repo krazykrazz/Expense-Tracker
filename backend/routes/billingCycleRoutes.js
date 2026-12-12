@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const billingCycleController = require('../controllers/billingCycleController');
-const { upload, handleMulterError, validateUploadRequest } = require('../middleware/uploadMiddleware');
+const { upload, handleMulterError } = require('../middleware/uploadMiddleware');
 
 /**
  * Billing Cycle History Routes
@@ -32,9 +32,9 @@ router.get('/:id/billing-cycles/current', billingCycleController.getCurrentCycle
 router.get('/:id/billing-cycles/history', billingCycleController.getBillingCycleHistory);
 
 // POST /api/payment-methods/:id/billing-cycles - Create a billing cycle record (with optional PDF)
+// No validateUploadRequest (as on PUT): the PDF is optional, and the client sends JSON without one, which it rejects
 router.post(
   '/:id/billing-cycles',
-  validateUploadRequest,
   upload.single('statement'),
   handleMulterError,
   billingCycleController.createBillingCycle

@@ -13,7 +13,8 @@ const { nextBusinessDay } = require('../utils/businessDays');
 
 /**
  * The expense/income/payment services throw plain Errors for invalid input: those become 400. Database errors
- * (sqlite `code`) and programming errors stay 500, so the error handler doesn't present them as bad input.
+ * (sqlite `code`) and programming errors keep no status, so the error handler decides: a constraint violation becomes
+ * 400/409, anything else 500, and neither is presented as the service's bad-input message.
  */
 const asInputError = (err) => {
   if (!err.statusCode && !err.code && !(err instanceof TypeError) && !(err instanceof ReferenceError)) err.statusCode = 400;

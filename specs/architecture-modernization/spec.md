@@ -338,23 +338,26 @@ P6 open-ended. Releases go out at least at each phase exit.
   diff, so it shows up in review. "measure" rows in this spec are filled in.
 - **Tests:** counter unit tests in `scripts/__tests__/` (per ci-scripts instructions).
 
-### A0.2 Lint and Stylelint guardrails at `warn`
+### A0.2 Lint and Stylelint guardrails — re-scoped (folded into each phase)
 
-- `no-restricted-syntax` in `backend/controllers/**`: `.message` inside `includes|startsWith|===` → "use `fail()`".
-- `max-lines` warn: 400 for `frontend/src/components/**`, 600 for `backend/services/**`.
-- `no-restricted-globals` for `confirm`/`alert` in `frontend/src/**`.
-- `react/no-array-index-key` already at `warn` (ledger); keep.
-- Stylelint (new devDependency, new root `lint:css` script): `color-no-hex`, `declaration-no-important`, excluding
-  `styles/variables.css`.
-- Update the `eslint.config.js` header comment to point at this spec's [Lint Ratchet Ledger](#lint-ratchet-ledger)
-  (done at consolidation).
-- **AC:** `npm run lint` and `npm run lint:css` pass with warnings; counts recorded in the ledger.
+**Changed 2026-12-11 (during A0.3).** A0.1's budget already ratchets every pattern listed here (error-text matching,
+`max-lines`, `confirm`/`alert`, hex colours, `!important`), so adding the same checks as `warn`-level rules would
+enforce them twice and add about 2,000 warnings under the `--max-warnings` cap for no extra protection. Instead:
 
-### A0.3 PR template with the quality gate
+- Each phase adds the lint rule for its pattern **at `error`** in the slice that brings its budget metric to 0 (part of
+  the phase exit gate). Editor feedback arrives exactly when the rule can be strict.
+- **Stylelint** (`color-no-hex`, `declaration-no-important`, a root `lint:css` script) lands in **P4-A** once the
+  semantic tokens exist, scoped to `components/ui/` and to each page as P4-B migrates it.
+- The `eslint.config.js` header already points at the [Lint Ratchet Ledger](#lint-ratchet-ledger) (done at consolidation).
 
-- `.github/pull_request_template.md`: slice ID, G1–G7 checklist, baseline → after table, review results,
-  found-not-fixed list.
-- **AC:** template in use; `docs/development/` branching/PR doc links it.
+### A0.3 PR template with the quality gate — ✅ built
+
+- `.github/pull_request_template.md`: plan slice (or "Not a plan slice"), G1–G7 checklist with one line of evidence each,
+  before/after table, verification, review findings, found-not-fixed.
+- `docs/development/FEATURE_BRANCH_WORKFLOW.md` → "PR Description" explains it. `promote-feature.ps1` and
+  `create-pr-from-main.ps1` pass their own `--body` (the template doesn't apply), so a slice PR opened that way gets its
+  description edited with `gh pr edit --body-file`. Changing the scripts to read the template was not worth it: they
+  already build bodies with issue links, and the gate evidence has to be written by hand anyway.
 
 ### A0.4 Prettier decision (D7)
 
@@ -386,7 +389,7 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
 - **R12 inside the expense controller slice:** the `createExpense` catch logs the original error, keeps a 4xx
   `statusCode` and message when present, and wraps with `new Error(msg, { cause })` otherwise.
 - **AC per controller:** 0 `catch`, 0 `error.message` matches, identical status codes and bodies (zero assertion changes).
-  **End:** A0.2 rule to `error`; `backend.instructions.md` "Current state" paragraph updated.
+  **End:** add the controller `.message`-matching `no-restricted-syntax` rule at `error`; `backend.instructions.md` "Current state" paragraph updated.
 
 ### P1-V Request validation (absorbs TECH-DEBT "validators consistency" and R14)
 
@@ -527,7 +530,7 @@ styled with P4-A primitives (that page's P4-B).
 
 - `useConfirm()` (promise API over `ConfirmDialog`). Deletes of expenses, payments and budget rows get an **undo toast**
   (held client-side 5–8s, then the API call). Create/update success uses the same `Toast` (TECH-DEBT UI #14).
-- **AC:** 0 `window.confirm`/`alert`; A0.2 rule to `error`.
+- **AC:** 0 `window.confirm`/`alert`; `no-restricted-properties` for `window.confirm`/`window.alert` added at `error`.
 
 ---
 
@@ -752,10 +755,10 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | `react/no-array-index-key` | 40 | P3.1 slices (R15 sites) + P4-B |
 | `jsx-a11y/*` (7 rules) | 201 | P3.3 + P4-A |
 | `react-hooks/*` (5 rules) | 128 | P2.3 + P3.1 |
-| Controller `.message` matching (new, A0.2) | 122 (arch budget) | P1-E |
-| `max-lines` (new, A0.2) | 25 components > 400, 8 backend > 800 (arch budget) | P3.1 + P5-S |
-| `confirm`/`alert` (new, A0.2) | 11 (arch budget) | P3.C |
-| Stylelint `color-no-hex`, `declaration-no-important` (new, A0.2) | 1,741 / 72 (arch budget) | P4-B |
+| Controller `.message` matching (rule at `error` when the metric hits 0) | 122 (arch budget) | P1-E |
+| `max-lines` (rule at `error` per area when it reaches 0) | 25 components > 400, 8 backend > 800 (arch budget) | P3.1 + P5-S |
+| `confirm`/`alert` (rule at `error` in P3.C) | 11 (arch budget) | P3.C |
+| Stylelint `color-no-hex`, `declaration-no-important` (added in P4-A) | 1,741 / 72 (arch budget) | P4-B |
 | `no-unused-vars` 82, `react/no-unescaped-entities` 22, `no-control-regex` 8, `no-case-declarations` 4, `no-useless-escape` 3, `no-async-promise-executor` 1, unused disable directive 1 | 121 | Opportunistic, in any slice touching the file (G4) |
 
 ---
@@ -780,8 +783,8 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | ID | Item | Status | PR | Notes |
 |---|---|---|---|---|
 | A0.1 | Arch metrics script + budget | ✅ Built | | Branch `feature/a01-arch-metrics`; PR not opened yet. 21 metrics (20 budgeted), CI step in the ESLint job, lint cap 514 → 491 |
-| A0.2 | Lint/Stylelint guardrails at warn | ☐ | | |
-| A0.3 | PR template with quality gate | ☐ | | |
+| A0.2 | Lint/Stylelint guardrails | ➖ Re-scoped | | Duplicated A0.1; each phase adds its rule at `error` when its metric hits 0; Stylelint moves to P4-A |
+| A0.3 | PR template with quality gate | ✅ Built | | Branch `feature/a03-pr-template` (stacked on #626) |
 | A0.4 | Prettier (D7) | ☐ | | |
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
 | P1-E | Errors (R9: 1/24 done; + R12) | ◐ | | `peopleController` done under R9 |
@@ -813,7 +816,8 @@ One entry per merged slice (G7). Newest first.
 
 | Date | Slice | PR | Baseline → after | Review (H/M fixed, L accepted) | Found, not fixed → destination |
 |---|---|---|---|---|---|
-| 2026-12-11 | A0.1 (+ A0.5) | not opened | New ratchet: 20 budgeted metrics at their measured values (`arch-budget.json`); ESLint cap 514 → 491; `no-dupe-class-members` warn → error. G1 corrected 5 plan numbers (see Baseline Metrics note). Script runs in ~0.4 s; 106/106 script tests pass; regression probe (an added `window.confirm`) fails the check with exit 1 | code-review agent: 0 issues. It confirmed identical counts with CRLF and LF line endings and with a CI checkout (no untracked files are counted). Accepted known approximations: a `ROUND(` on the line before its `SUM(` counts as unrounded; a `className` template with `${…}` before the overlay class isn't counted | Silent `catch` blocks have no metric yet → P2.4 should add one when it defines the error-state pattern |
+| 2026-12-11 | A0.3 (+ A0.2 re-scope) | stacked on #626 | Docs/template only: no metrics move | Self-review against the code standard: template kept to the gate steps plus evidence fields, no boilerplate prose | None |
+| 2026-12-11 | A0.1 (+ A0.5) | #626 | New ratchet: 20 budgeted metrics at their measured values (`arch-budget.json`); ESLint cap 514 → 491; `no-dupe-class-members` warn → error. G1 corrected 5 plan numbers (see Baseline Metrics note). Script runs in ~0.4 s; 106/106 script tests pass; regression probe (an added `window.confirm`) fails the check with exit 1 | code-review agent: 0 issues. It confirmed identical counts with CRLF and LF line endings and with a CI checkout (no untracked files are counted). Accepted known approximations: a `ROUND(` on the line before its `SUM(` counts as unrounded; a `className` template with `${…}` before the overlay class isn't counted | Silent `catch` blocks have no metric yet → P2.4 should add one when it defines the error-state pattern |
 
 ## Phase Retros
 

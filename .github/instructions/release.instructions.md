@@ -30,5 +30,8 @@ gh workflow run release.yml -f bump_type=MINOR -f description="Short summary" -f
 ```
 
 - A failed release run leaves `origin/release/vX.Y.Z`; delete it before re-running.
+- In PowerShell, put the description in **single quotes** when it contains `$`: inside double quotes `"$0.00"` is the
+  (empty) variable `$0` followed by `.00`, which is how the 1.39.1 notes ended up reading "\.00". Single quotes keep
+  the text literal; double a `'` inside them (`'It''s'`).
 - `build-and-push.ps1` uses the SHA of the current checkout — run it from `main` at a commit CI has built (docs-only commits have no image).
 - Before releasing: required checks green, `cd frontend; npm run build` clean, migrations idempotent and backward-compatible (rolling back the image does not undo them).

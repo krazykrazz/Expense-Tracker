@@ -1,0 +1,24 @@
+/* Section headings of a release's notes (ReleaseNotesEntry), in System → Updates and the upgrade modal */
+.changelog-category {
+  font-size: var(--text-base);
+  font-weight: var(--font-semibold);
+  font-family: var(--font-sans);
+  margin: var(--spacing-3) 0 var(--spacing-2);
+}
+
+.changelog-category.added {
+  color: var(--color-positive-text);
+}
+
+.changelog-category.changed {
+  color: var(--color-primary-text);
+}
+
+.changelog-category.fixed {
+  color: var(--color-warning-text);
+}
+
+.changelog-category.security,
+.changelog-category.removed {
+  color: var(--color-negative-text);
+}

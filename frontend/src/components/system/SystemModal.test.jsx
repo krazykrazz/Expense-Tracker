@@ -3,7 +3,10 @@ import { render, screen, waitFor } from '@testing-library/react';
 
 // Mock fetchProvider — authAwareFetch delegates to globalThis.fetch
 vi.mock('../../utils/fetchProvider', () => ({
-  getFetchFn: () => (...args) => globalThis.fetch(...args),
+  getFetchFn:
+    () =>
+    (...args) =>
+      globalThis.fetch(...args),
   authAwareFetch: (...args) => globalThis.fetch(...args),
   getNativeFetch: () => globalThis.fetch,
   setFetchFn: vi.fn(),
@@ -14,15 +17,17 @@ const mockCloseSystemModal = vi.fn();
 vi.mock('../../contexts/ModalContext', () => ({
   ModalProvider: ({ children }) => children,
   useModalContext: () => ({
-    closeSystemModal: mockCloseSystemModal
-  })
+    closeSystemModal: mockCloseSystemModal,
+  }),
 }));
 
 // Mock useTabState - returns backup-info as default
 let mockActiveTab = 'backup-info';
-const mockSetActiveTab = vi.fn((tab) => { mockActiveTab = tab; });
+const mockSetActiveTab = vi.fn((tab) => {
+  mockActiveTab = tab;
+});
 vi.mock('../../hooks/useTabState', () => ({
-  default: () => [mockActiveTab, mockSetActiveTab]
+  default: () => [mockActiveTab, mockSetActiveTab],
 }));
 
 // Mock useActivityLog
@@ -34,30 +39,50 @@ const mockActivityLog = {
   hasMore: false,
   stats: { currentCount: 10, retentionDays: 90, maxEntries: 10000 },
   setDisplayLimit: vi.fn(),
-  loadMore: vi.fn()
+  loadMore: vi.fn(),
 };
 vi.mock('../../hooks/useActivityLog', () => ({
-  default: () => mockActivityLog
+  default: () => mockActivityLog,
 }));
 
 // Mock ActivityLogTable as a simple div
 vi.mock('./ActivityLogTable', () => ({
-  default: (props) => <div data-testid="activity-log-table">ActivityLogTable</div>
+  default: (props) => <div data-testid="activity-log-table">ActivityLogTable</div>,
 }));
 
 // Mock PlaceNameStandardization as a simple div
 vi.mock('../shared/PlaceNameStandardization', () => ({
-  default: (props) => <div data-testid="place-name-standardization">PlaceNameStandardization</div>
+  default: (props) => <div data-testid="place-name-standardization">PlaceNameStandardization</div>,
 }));
 
 // Release notes are data, so the Updates tab is tested against a fixed list rather than the real releases
 vi.mock('../../utils/changelog', () => ({
   changelogEntries: [
-    { version: '1.1.0', date: 'March 1, 2026', added: ['New report'], changed: [], fixed: ['Rounding fix'], removed: [] },
-    { version: '1.0.0', date: 'February 23, 2026', added: [], changed: ['First release'], fixed: [], removed: [] },
+    {
+      version: '1.1.0',
+      date: 'March 1, 2026',
+      added: ['New report'],
+      changed: [],
+      fixed: ['Rounding fix'],
+      removed: [],
+    },
+    {
+      version: '1.0.0',
+      date: 'February 23, 2026',
+      added: [],
+      changed: ['First release'],
+      fixed: [],
+      removed: [],
+    },
   ],
   CHANGELOG_URL: 'https://example.test/CHANGELOG.md',
-  CHANGELOG_SECTIONS: ['added', 'changed', 'fixed', 'removed'],
+  CHANGELOG_SECTIONS: [
+    { key: 'added', label: 'Added' },
+    { key: 'changed', label: 'Changed' },
+    { key: 'fixed', label: 'Fixed' },
+    { key: 'security', label: 'Security' },
+    { key: 'removed', label: 'Removed' },
+  ],
 }));
 
 // Mock config
@@ -71,9 +96,9 @@ vi.mock('../../config', () => ({
     BACKUP_DOWNLOAD: '/api/backup',
     BACKUP_RESTORE: '/api/backup/restore',
     BACKUP_CONFIG: '/api/backup/config',
-    HEALTH: '/api/health'
+    HEALTH: '/api/health',
   },
-  default: 'http://expense-tracker.test.invalid'
+  default: 'http://expense-tracker.test.invalid',
 }));
 
 // Mock logger
@@ -82,13 +107,13 @@ vi.mock('../../utils/logger', () => ({
     debug: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
-    error: vi.fn()
-  })
+    error: vi.fn(),
+  }),
 }));
 
 // Mock formatters
 vi.mock('../../utils/formatters', () => ({
-  formatDateTime: (date) => `formatted-${date}`
+  formatDateTime: (date) => `formatted-${date}`,
 }));
 
 import SystemModal from './SystemModal';
@@ -96,7 +121,7 @@ import SystemModal from './SystemModal';
 describe('SystemModal', () => {
   const mockVersionInfo = { version: '1.0.0', environment: 'production' };
   const mockBackups = [
-    { name: 'backup-2026-02-10.db', size: 1024000, created: '2026-02-10T10:00:00Z' }
+    { name: 'backup-2026-02-10.db', size: 1024000, created: '2026-02-10T10:00:00Z' },
   ];
   const mockDbStats = {
     expenseCount: 150,
@@ -107,7 +132,7 @@ describe('SystemModal', () => {
     databaseSizeMB: 2.5,
     invoiceStorageSizeMB: 1.2,
     totalBackupSizeMB: 5.0,
-    backupCount: 3
+    backupCount: 3,
   };
 
   beforeEach(() => {
@@ -139,9 +164,9 @@ describe('SystemModal', () => {
     it('should render exactly 5 tabs in correct order', async () => {
       render(<SystemModal />);
 
-      const tabButtons = screen.getAllByRole('button').filter(btn =>
-        btn.classList.contains('tab-button')
-      );
+      const tabButtons = screen
+        .getAllByRole('button')
+        .filter((btn) => btn.classList.contains('tab-button'));
       expect(tabButtons).toHaveLength(5);
       expect(tabButtons[0]).toHaveTextContent('Backup Information');
       expect(tabButtons[1]).toHaveTextContent('Activity Log');
@@ -286,7 +311,10 @@ describe('SystemModal', () => {
       render(<SystemModal />);
 
       const entry = screen.getByText('v1.1.0').closest('.changelog-entry');
-      expect([...entry.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['New report', 'Rounding fix']);
+      expect([...entry.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+        'New report',
+        'Rounding fix',
+      ]);
     });
 
     it('links to the full release history', () => {
@@ -321,12 +349,13 @@ describe('SystemModal', () => {
         if (url.includes('/version/check-update')) {
           return Promise.resolve({
             ok: true,
-            json: () => Promise.resolve({
-              updateAvailable: true,
-              currentVersion: '1.0.0',
-              latestVersion: '1.1.0',
-              checkedAt: '2026-02-15T10:00:00Z'
-            })
+            json: () =>
+              Promise.resolve({
+                updateAvailable: true,
+                currentVersion: '1.0.0',
+                latestVersion: '1.1.0',
+                checkedAt: '2026-02-15T10:00:00Z',
+              }),
           });
         }
         if (url.includes('/version')) {
@@ -354,12 +383,13 @@ describe('SystemModal', () => {
         if (url.includes('/version/check-update')) {
           return Promise.resolve({
             ok: true,
-            json: () => Promise.resolve({
-              updateAvailable: false,
-              currentVersion: '1.0.0',
-              latestVersion: '1.0.0',
-              checkedAt: '2026-02-15T10:00:00Z'
-            })
+            json: () =>
+              Promise.resolve({
+                updateAvailable: false,
+                currentVersion: '1.0.0',
+                latestVersion: '1.0.0',
+                checkedAt: '2026-02-15T10:00:00Z',
+              }),
           });
         }
         if (url.includes('/version')) {
@@ -387,13 +417,14 @@ describe('SystemModal', () => {
         if (url.includes('/version/check-update')) {
           return Promise.resolve({
             ok: true,
-            json: () => Promise.resolve({
-              updateAvailable: false,
-              currentVersion: '1.0.0',
-              latestVersion: null,
-              checkedAt: '2026-02-15T10:00:00Z',
-              error: 'GitHub API unreachable'
-            })
+            json: () =>
+              Promise.resolve({
+                updateAvailable: false,
+                currentVersion: '1.0.0',
+                latestVersion: null,
+                checkedAt: '2026-02-15T10:00:00Z',
+                error: 'GitHub API unreachable',
+              }),
           });
         }
         if (url.includes('/version')) {

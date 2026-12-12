@@ -15,10 +15,9 @@ describe('ModalContext Property-Based Tests', () => {
 
   const wrapper = createModalWrapper();
 
-  // The 7 simple modals (all except budgets which has special focus category handling)
+  // The simple modals (all except budgets, which has special focus category handling)
   const SIMPLE_MODALS = [
     'ExpenseForm',
-    'BackupSettings',
     'AnnualSummary',
     'TaxDeductible',
     'PeopleManagement',
@@ -34,7 +33,7 @@ describe('ModalContext Property-Based Tests', () => {
   /**
    * **Feature: modal-context, Property 1: Open/close round-trip for simple modals**
    *
-   * For any simple modal (expenseForm, backupSettings, annualSummary, taxDeductible,
+   * For any simple modal (expenseForm, annualSummary, taxDeductible,
    * peopleManagement, analyticsHub), calling its open handler SHALL set
    * its visibility to true, and subsequently calling its close handler SHALL set its
    * visibility back to false. The open/close cycle is a round-trip that restores the
@@ -356,7 +355,6 @@ describe('ModalContext closeAllOverlays Property Tests', () => {
   // Arbitrary for random boolean states for all modals
   const modalStatesArb = fc.record({
     showExpenseForm: fc.boolean(),
-    showBackupSettings: fc.boolean(),
     showAnnualSummary: fc.boolean(),
     showTaxDeductible: fc.boolean(),
     showBudgets: fc.boolean(),
@@ -368,7 +366,7 @@ describe('ModalContext closeAllOverlays Property Tests', () => {
    * **Feature: modal-context, Property 3: closeAllOverlays selectively closes overlay modals**
    *
    * For any combination of initial modal visibility states, calling closeAllOverlays SHALL set
-   * showTaxDeductible, showAnnualSummary, showBackupSettings to false, while leaving
+   * showTaxDeductible and showAnnualSummary to false, while leaving
    * showExpenseForm, showBudgets, showPeopleManagement, and showAnalyticsHub unchanged.
    *
    * **Validates: Requirements 3.1, 3.2**
@@ -388,7 +386,6 @@ describe('ModalContext closeAllOverlays Property Tests', () => {
             act(() => {
               if (initialStates.showTaxDeductible) result.current.openTaxDeductible();
               if (initialStates.showAnnualSummary) result.current.openAnnualSummary();
-              if (initialStates.showBackupSettings) result.current.openBackupSettings();
               if (initialStates.showExpenseForm) result.current.openExpenseForm();
               if (initialStates.showBudgets) result.current.openBudgets();
               if (initialStates.showPeopleManagement) result.current.openPeopleManagement();
@@ -403,7 +400,6 @@ describe('ModalContext closeAllOverlays Property Tests', () => {
             // Verify all overlay modals are now false
             expect(result.current.showTaxDeductible).toBe(false);
             expect(result.current.showAnnualSummary).toBe(false);
-            expect(result.current.showBackupSettings).toBe(false);
 
             cleanup();
           }
@@ -426,7 +422,6 @@ describe('ModalContext closeAllOverlays Property Tests', () => {
             act(() => {
               if (initialStates.showTaxDeductible) result.current.openTaxDeductible();
               if (initialStates.showAnnualSummary) result.current.openAnnualSummary();
-              if (initialStates.showBackupSettings) result.current.openBackupSettings();
               if (initialStates.showExpenseForm) result.current.openExpenseForm();
               if (initialStates.showBudgets) result.current.openBudgets();
               if (initialStates.showPeopleManagement) result.current.openPeopleManagement();
@@ -466,7 +461,6 @@ describe('ModalContext closeAllOverlays Property Tests', () => {
             act(() => {
               if (initialStates.showTaxDeductible) result.current.openTaxDeductible();
               if (initialStates.showAnnualSummary) result.current.openAnnualSummary();
-              if (initialStates.showBackupSettings) result.current.openBackupSettings();
               if (initialStates.showExpenseForm) result.current.openExpenseForm();
               if (initialStates.showBudgets) result.current.openBudgets();
               if (initialStates.showPeopleManagement) result.current.openPeopleManagement();
@@ -483,7 +477,6 @@ describe('ModalContext closeAllOverlays Property Tests', () => {
             // Overlay modals should be false
             expect(result.current.showTaxDeductible).toBe(false);
             expect(result.current.showAnnualSummary).toBe(false);
-            expect(result.current.showBackupSettings).toBe(false);
 
             // Non-overlay modals should be unchanged
             expect(result.current.showExpenseForm).toBe(initialStates.showExpenseForm);
@@ -673,7 +666,6 @@ describe('ModalContext FinancialOverview Property Tests', () => {
             expect(result.current.showAnalyticsHub).toBe(false);
             expect(result.current.showAnnualSummary).toBe(false);
             expect(result.current.showTaxDeductible).toBe(false);
-            expect(result.current.showBackupSettings).toBe(false);
 
             cleanup();
           }

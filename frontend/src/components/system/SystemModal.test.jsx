@@ -50,6 +50,16 @@ vi.mock('../shared/PlaceNameStandardization', () => ({
   default: (props) => <div data-testid="place-name-standardization">PlaceNameStandardization</div>
 }));
 
+// Release notes are data, so the Updates tab is tested against a fixed list rather than the real releases
+vi.mock('../../utils/changelog', () => ({
+  changelogEntries: [
+    { version: '1.1.0', date: 'March 1, 2026', added: ['New report'], changed: [], fixed: ['Rounding fix'], removed: [] },
+    { version: '1.0.0', date: 'February 23, 2026', added: [], changed: ['First release'], fixed: [], removed: [] },
+  ],
+  CHANGELOG_URL: 'https://example.test/CHANGELOG.md',
+  CHANGELOG_SECTIONS: ['added', 'changed', 'fixed', 'removed'],
+}));
+
 // Mock config
 vi.mock('../../config', () => ({
   API_ENDPOINTS: {
@@ -267,7 +277,25 @@ describe('SystemModal', () => {
       render(<SystemModal />);
 
       expect(screen.getByText('Recent Updates')).toBeInTheDocument();
+      expect(screen.getByText('v1.1.0')).toBeInTheDocument();
       expect(screen.getByText('v1.0.0')).toBeInTheDocument();
+    });
+
+    it('lists every part of an entry (added, changed, fixed, removed) as items', () => {
+      mockActiveTab = 'updates';
+      render(<SystemModal />);
+
+      const entry = screen.getByText('v1.1.0').closest('.changelog-entry');
+      expect([...entry.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['New report', 'Rounding fix']);
+    });
+
+    it('links to the full release history', () => {
+      mockActiveTab = 'updates';
+      render(<SystemModal />);
+
+      const link = screen.getByRole('link', { name: 'Full release history' });
+      expect(link).toHaveAttribute('href', 'https://example.test/CHANGELOG.md');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     });
 
     it('should show current version badge on matching entry', async () => {

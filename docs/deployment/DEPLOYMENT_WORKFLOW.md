@@ -118,7 +118,7 @@ gh workflow run release.yml -f bump_type=MINOR -f description="Short release sum
 `bump_type` is `PATCH`, `MINOR` or `MAJOR`. The workflow:
 
 1. Computes the new version from `backend/package.json` and pushes `release/vX.Y.Z` at `main`'s tip
-2. Updates the version locations listed in [release.instructions.md](../../.github/instructions/release.instructions.md): both `package.json` files, `CHANGELOG.md`, `frontend/src/utils/changelog.js`, `BackupSettings.jsx` and `SystemModal.jsx`. Each changelog entry contains only `description`.
+2. Updates the version locations listed in [release.instructions.md](../../.github/instructions/release.instructions.md): both `package.json` files and lockfiles, `CHANGELOG.md` (full history) and `frontend/src/utils/changelog.json` (the in-app notes, trimmed to the newest 10). Each changelog entry contains only `description`.
 3. Runs a frontend build as a sanity check (`frontend/dist` is gitignored; the shipped bundle is built inside the Docker image)
 4. Commits through the GitHub API (`gh api graphql` → `createCommitOnBranch`), so the commit is signed by GitHub and shows as Verified
 5. Opens the PR `Release vX.Y.Z: <description>` with the `RELEASE_PAT` secret, so it is authored by the owner. Opened as `github-actions[bot]`, the repo's "require approval for all external contributors" setting would hold its checks until someone clicks **Approve and run**.
@@ -191,14 +191,14 @@ Install once after cloning:
 .\scripts\install-git-hooks.ps1
 ```
 
-This copies `scripts/git-hooks/pre-commit` to `.git/hooks/pre-commit`. On `feature/*` and `hotfix/*` branches it blocks a commit when the staged diff adds a version string to `frontend/package.json`, `backend/package.json`, `frontend/src/components/system/BackupSettings.jsx`, `frontend/src/components/system/SystemModal.jsx` or `frontend/src/utils/changelog.js`. It does not check `CHANGELOG.md`, and it skips merge commits (merging `main` into a branch brings `main`'s released version along). Bypass with `git commit --no-verify` (not recommended). If the hook does not run, check `Test-Path .git/hooks/pre-commit` and re-run the installer (on Linux/macOS it also needs to be executable).
+This copies `scripts/git-hooks/pre-commit` to `.git/hooks/pre-commit`. On `feature/*` and `hotfix/*` branches it blocks a commit that changes the version in `frontend/package.json` or `backend/package.json`, or the newest entry in `frontend/src/utils/changelog.json` (it compares the staged version with `HEAD`'s, so editing an entry is allowed). It does not check `CHANGELOG.md`, and it skips merge commits (merging `main` into a branch brings `main`'s released version along). Bypass with `git commit --no-verify` (not recommended). If the hook does not run, check `Test-Path .git/hooks/pre-commit` and re-run the installer (on Linux/macOS it also needs to be executable).
 
 ### Version Consistency Check workflow
 
 `.github/workflows/version-check.yml` runs on PRs to `main` that touch those files or `CHANGELOG.md`:
 
 - **Non-`release/*` branches** — `Guard Against PR Version Bumps` fails if any added line in those files contains a version string (`"version":`, `vN.N.N`, or `version: 'N.N.N'`). Legitimate edits that mention a version can trip it.
-- **`release/*` branches** — `Validate Version Consistency` checks that both `package.json` versions and the first `changelog.js` entry match, and that `CHANGELOG.md`, `BackupSettings.jsx` and `SystemModal.jsx` mention the version.
+- **`release/*` branches** — `Validate Version Consistency` checks that both `package.json` versions and the newest `changelog.json` entry match, and that `CHANGELOG.md` mentions the version.
 
 Neither job is a required status check, so a failure is visible on the PR but does not by itself block the merge.
 

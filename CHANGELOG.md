@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.40.2] - 2026-12-12
+
+### Changed
+
+- System → Updates now lists the 10 most recent releases, grouped by what changed, with a link to the full release history
+- After an update, the what's-new window lists every release since the version you last saw, not just the newest one
+
+### Fixed
+
+- Release notes in the app now include security fixes
+
 ## [1.40.1] - 2026-12-12
 
 ### Changed

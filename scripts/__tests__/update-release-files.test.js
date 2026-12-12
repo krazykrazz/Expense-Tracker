@@ -8,7 +8,11 @@ const {
   validateDate,
   formatDisplayDate,
   updateReleaseFiles,
+  IN_APP_RELEASES,
 } = require('../update-release-files');
+
+const changelogPath = (rootDir) => path.join(rootDir, 'frontend', 'src', 'utils', 'changelog.json');
+const readChangelog = (rootDir) => JSON.parse(fs.readFileSync(changelogPath(rootDir), 'utf8'));
 
 function writeJson(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -30,21 +34,16 @@ function createTempReleaseDir() {
     packages: { '': { name: 'frontend', version: '1.0.0' } },
   });
   fs.writeFileSync(path.join(rootDir, 'CHANGELOG.md'), '# Changelog\n\n## [1.0.0] - 2026-01-01\n');
-  fs.mkdirSync(path.join(rootDir, 'frontend', 'src', 'utils'), { recursive: true });
-  fs.writeFileSync(
-    path.join(rootDir, 'frontend', 'src', 'utils', 'changelog.js'),
-    "const changelogEntries = [\n];\n\nexport { changelogEntries };"
-  );
-  const componentDir = path.join(rootDir, 'frontend', 'src', 'components', 'system');
-  fs.mkdirSync(componentDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(componentDir, 'BackupSettings.jsx'),
-    '<div className="changelog">\n</div>'
-  );
-  fs.writeFileSync(
-    path.join(componentDir, 'SystemModal.jsx'),
-    '<div className="changelog">\n</div>\n'
-  );
+  // A full in-app list: versions 1.0.<IN_APP_RELEASES - 1> (newest) down to 1.0.0
+  const entries = Array.from({ length: IN_APP_RELEASES }, (_, i) => ({
+    version: `1.0.${IN_APP_RELEASES - 1 - i}`,
+    date: 'January 1, 2026',
+    added: [],
+    changed: ['Earlier release'],
+    fixed: [],
+    removed: [],
+  }));
+  writeJson(changelogPath(rootDir), entries);
   return rootDir;
 }
 
@@ -67,7 +66,14 @@ describe('update-release-files', () => {
       description: 'Fix <headers> &  protect "quotes" {braces}',
     });
 
-    expect(changed).toHaveLength(8);
+    expect(changed).toEqual([
+      'backend/package.json',
+      'frontend/package.json',
+      'backend/package-lock.json',
+      'frontend/package-lock.json',
+      'CHANGELOG.md',
+      'frontend/src/utils/changelog.json',
+    ]);
 
     const backend = JSON.parse(fs.readFileSync(path.join(rootDir, 'backend', 'package.json'), 'utf8'));
     const frontend = JSON.parse(fs.readFileSync(path.join(rootDir, 'frontend', 'package.json'), 'utf8'));
@@ -82,24 +88,24 @@ describe('update-release-files', () => {
     expect(changelog).toContain('## [1.2.3] - 2026-11-21');
     expect(changelog).toContain('Fix <headers> & protect "quotes"');
 
-    const changelogModule = fs.readFileSync(
-      path.join(rootDir, 'frontend', 'src', 'utils', 'changelog.js'),
-      'utf8'
-    );
-    expect(changelogModule).toContain("version: '1.2.3'");
-    expect(changelogModule).toContain('Fix <headers> & protect \\"quotes\\"');
+    // JSON keeps the text exactly as written; React escapes it when the Updates tab renders it
+    expect(readChangelog(rootDir)[0]).toEqual({
+      version: '1.2.3',
+      date: 'November 21, 2026',
+      added: [],
+      changed: ['Fix <headers> & protect "quotes" {braces}'],
+      fixed: [],
+      removed: [],
+    });
+  });
 
-    const backup = fs.readFileSync(
-      path.join(rootDir, 'frontend', 'src', 'components', 'system', 'BackupSettings.jsx'),
-      'utf8'
-    );
-    expect(backup).toContain('Fix &lt;headers&gt; &amp; protect &quot;quotes&quot; &#123;braces&#125;');
+  test('keeps only the newest IN_APP_RELEASES entries in the in-app list', () => {
+    updateReleaseFiles({ rootDir, version: '1.2.3', date: '2026-11-21', description: 'New release' });
 
-    const modal = fs.readFileSync(
-      path.join(rootDir, 'frontend', 'src', 'components', 'system', 'SystemModal.jsx'),
-      'utf8'
-    );
-    expect(modal).toContain('Fix &lt;headers&gt; &amp; protect &quot;quotes&quot; &#123;braces&#125;');
+    const versions = readChangelog(rootDir).map((entry) => entry.version);
+    expect(versions).toHaveLength(IN_APP_RELEASES);
+    expect(versions[0]).toBe('1.2.3');
+    expect(versions).not.toContain('1.0.0');
   });
 
   test('normalizes multiline descriptions', () => {

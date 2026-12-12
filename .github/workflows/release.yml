@@ -177,9 +177,7 @@ jobs:
           - \`backend/package.json\`, \`backend/package-lock.json\`
           - \`frontend/package.json\`, \`frontend/package-lock.json\`
           - \`CHANGELOG.md\`
-          - \`frontend/src/utils/changelog.js\`
-          - \`frontend/src/components/system/BackupSettings.jsx\`
-          - \`frontend/src/components/system/SystemModal.jsx\`
+          - \`frontend/src/utils/changelog.json\` (in-app notes, newest 10)
           - Frontend rebuilt
 
           ### Post-Merge

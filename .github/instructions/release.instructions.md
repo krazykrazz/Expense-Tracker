@@ -1,6 +1,6 @@
 ---
 description: "Use when releasing, bumping versions, editing changelogs, or promoting/deploying images to staging or production."
-applyTo: "**/package.json,CHANGELOG.md,**/changelog.js,**/BackupSettings.jsx,**/SystemModal.jsx,.github/workflows/release.yml"
+applyTo: "**/package.json,CHANGELOG.md,**/changelog.json,**/changelog.js,.github/workflows/release.yml,.github/workflows/version-check.yml"
 ---
 # Versioning and Release
 
@@ -14,10 +14,8 @@ Full process: `docs/deployment/DEPLOYMENT_WORKFLOW.md`.
   2. `backend/package.json` (source of `/api/version` and the `vX.Y.Z` image tag)
   3. `frontend/package-lock.json`
   4. `backend/package-lock.json`
-  5. `frontend/src/components/system/BackupSettings.jsx` (in-app changelog)
-  6. `frontend/src/components/system/SystemModal.jsx` (Updates tab changelog)
-  7. `CHANGELOG.md` (new `## [X.Y.Z] - YYYY-MM-DD` + `### description` under `# Changelog`)
-  8. `frontend/src/utils/changelog.js` (`changelogEntries`, used by the upgrade modal)
+  5. `CHANGELOG.md` (new `## [X.Y.Z] - YYYY-MM-DD` + `### description` under `# Changelog`): the full history
+  6. `frontend/src/utils/changelog.json`: the in-app release notes (System → Updates tab and the upgrade modal). The script prepends the release and keeps the newest 10 (`IN_APP_RELEASES`); the Updates tab links to `CHANGELOG.md` for the rest. Never hand-write release notes into a component.
 - Release file updates are performed by `scripts/update-release-files.js`, not fragile inline `sed` commands.
 - `RELEASE_PAT` is required for release PR creation and PAT-based auto-merge.
 - Semver: MAJOR breaking, MINOR features, PATCH fixes.

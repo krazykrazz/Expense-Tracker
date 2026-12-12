@@ -49,17 +49,6 @@ function formatDisplayDate(date) {
   }).format(new Date(`${date}T00:00:00Z`));
 }
 
-function escapeJsxText(text) {
-  return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-    .replace(/\{/g, '&#123;')
-    .replace(/\}/g, '&#125;');
-}
-
 function readFile(filePath) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`Required file not found: ${filePath}`);
@@ -102,77 +91,17 @@ function updateChangelog(rootDir, version, date, description) {
   writeFile(filePath, content);
 }
 
-function updateChangelogModule(rootDir, version, displayDate, description) {
-  const filePath = path.join(rootDir, 'frontend', 'src', 'utils', 'changelog.js');
-  let content = readFile(filePath);
-  const marker = 'const changelogEntries = [';
-  if (content.includes(`version: '${version}'`)) {
-    throw new Error(`changelog.js already contains version ${version}`);
-  }
-  if (!content.includes(marker)) {
-    throw new Error('changelog.js does not contain the changelogEntries declaration');
-  }
-  const entry = [
-    '  {',
-    `    version: '${version}',`,
-    `    date: ${JSON.stringify(displayDate)},`,
-    '    added: [],',
-    `    changed: [${JSON.stringify(description)}],`,
-    '    fixed: [],',
-    '    removed: [],',
-    '  },',
-  ].join('\n');
-  content = content.replace(marker, `${marker}\n${entry}`);
-  writeFile(filePath, content);
-}
+/** Releases kept in the in-app list (frontend/src/utils/changelog.json); CHANGELOG.md keeps them all. */
+const IN_APP_RELEASES = 10;
 
-function updateBackupSettings(rootDir, version, displayDate, description) {
-  const filePath = path.join(rootDir, 'frontend', 'src', 'components', 'system', 'BackupSettings.jsx');
-  let content = readFile(filePath);
-  const marker = '<div className="changelog">';
-  if (content.includes(`>v${version}<`)) {
-    throw new Error(`BackupSettings.jsx already contains version ${version}`);
+function updateChangelogData(rootDir, version, displayDate, description) {
+  const filePath = path.join(rootDir, 'frontend', 'src', 'utils', 'changelog.json');
+  const entries = JSON.parse(readFile(filePath));
+  if (entries.some((entry) => entry.version === version)) {
+    throw new Error(`changelog.json already contains version ${version}`);
   }
-  if (!content.includes(marker)) {
-    throw new Error('BackupSettings.jsx does not contain the changelog marker');
-  }
-  const entry = [
-    '              <div className="changelog-entry">',
-    `                <div className="changelog-version">v${version}</div>`,
-    `                <div className="changelog-date">${displayDate}</div>`,
-    '                <ul className="changelog-items">',
-    `                  <li>${escapeJsxText(description)}</li>`,
-    '                </ul>',
-    '              </div>',
-  ].join('\n');
-  content = content.replace(marker, `${marker}\n${entry}`);
-  writeFile(filePath, content);
-}
-
-function updateSystemModal(rootDir, version, displayDate, description) {
-  const filePath = path.join(rootDir, 'frontend', 'src', 'components', 'system', 'SystemModal.jsx');
-  let content = readFile(filePath);
-  const marker = '<div className="changelog">';
-  if (content.includes(`v${version}`)) {
-    throw new Error(`SystemModal.jsx already contains version ${version}`);
-  }
-  if (!content.includes(marker)) {
-    throw new Error('SystemModal.jsx does not contain the changelog marker');
-  }
-  const entry = [
-    '            <div className="changelog-entry">',
-    '              <div className="changelog-version">',
-    `                v${version}`,
-    `                {isCurrentVersion('v${version}') && <span className="current-version-badge">Current Version</span>}`,
-    '              </div>',
-    `              <div className="changelog-date">${displayDate}</div>`,
-    '              <ul className="changelog-items">',
-    `                <li>${escapeJsxText(description)}</li>`,
-    '              </ul>',
-    '            </div>',
-  ].join('\n');
-  content = content.replace(marker, `${marker}\n${entry}`);
-  writeFile(filePath, content);
+  const entry = { version, date: displayDate, added: [], changed: [description], fixed: [], removed: [] };
+  writeFile(filePath, `${JSON.stringify([entry, ...entries].slice(0, IN_APP_RELEASES), null, 2)}\n`);
 }
 
 function updateReleaseFiles({ rootDir, version, date, description }) {
@@ -186,9 +115,7 @@ function updateReleaseFiles({ rootDir, version, date, description }) {
   updateLockfileVersion(rootDir, 'backend/package-lock.json', version);
   updateLockfileVersion(rootDir, 'frontend/package-lock.json', version);
   updateChangelog(rootDir, version, date, normalizedDescription);
-  updateChangelogModule(rootDir, version, displayDate, normalizedDescription);
-  updateBackupSettings(rootDir, version, displayDate, normalizedDescription);
-  updateSystemModal(rootDir, version, displayDate, normalizedDescription);
+  updateChangelogData(rootDir, version, displayDate, normalizedDescription);
 
   return [
     'backend/package.json',
@@ -196,9 +123,7 @@ function updateReleaseFiles({ rootDir, version, date, description }) {
     'backend/package-lock.json',
     'frontend/package-lock.json',
     'CHANGELOG.md',
-    'frontend/src/utils/changelog.js',
-    'frontend/src/components/system/BackupSettings.jsx',
-    'frontend/src/components/system/SystemModal.jsx',
+    'frontend/src/utils/changelog.json',
   ];
 }
 
@@ -229,4 +154,5 @@ module.exports = {
   validateDate,
   formatDisplayDate,
   updateReleaseFiles,
+  IN_APP_RELEASES,
 };

@@ -5,7 +5,6 @@ const ModalContext = createContext(null);
 // --- Initial State ---
 const initialState = {
   showExpenseForm: false,
-  showBackupSettings: false,
   showSettingsModal: false,
   showSystemModal: false,
   showAnnualSummary: false,
@@ -23,7 +22,6 @@ const initialState = {
 const overlayDefaults = {
   showTaxDeductible: false,
   showAnnualSummary: false,
-  showBackupSettings: false,
   showSettingsModal: false,
   showSystemModal: false,
 };
@@ -54,9 +52,6 @@ export function ModalProvider({ children }) {
   // --- Open/Close Handlers ---
   const openExpenseForm = useCallback(() => dispatch({ type: 'OPEN', modal: 'showExpenseForm' }), []);
   const closeExpenseForm = useCallback(() => dispatch({ type: 'CLOSE', modal: 'showExpenseForm' }), []);
-
-  const openBackupSettings = useCallback(() => dispatch({ type: 'OPEN', modal: 'showBackupSettings' }), []);
-  const closeBackupSettings = useCallback(() => dispatch({ type: 'CLOSE', modal: 'showBackupSettings' }), []);
 
   const openSettingsModal = useCallback(() => dispatch({ type: 'OPEN', modal: 'showSettingsModal' }), []);
   const closeSettingsModal = useCallback(() => dispatch({ type: 'CLOSE', modal: 'showSettingsModal' }), []);
@@ -147,7 +142,6 @@ export function ModalProvider({ children }) {
 
     // Open/close handlers
     openExpenseForm, closeExpenseForm,
-    openBackupSettings, closeBackupSettings,
     openSettingsModal, closeSettingsModal,
     openSystemModal, closeSystemModal,
     openAnnualSummary, closeAnnualSummary,
@@ -164,7 +158,6 @@ export function ModalProvider({ children }) {
     state,
     creditCardDetailState,
     openExpenseForm, closeExpenseForm,
-    openBackupSettings, closeBackupSettings,
     openSettingsModal, closeSettingsModal,
     openSystemModal, closeSystemModal,
     openAnnualSummary, closeAnnualSummary,

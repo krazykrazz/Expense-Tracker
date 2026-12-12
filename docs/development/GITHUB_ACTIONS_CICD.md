@@ -575,7 +575,7 @@ GHCR is the single registry. CI pushes the SHA tag on every merge to main and th
 
 It:
 1. Creates `release/vX.Y.Z` from `main` and pushes it
-2. Uses `scripts/update-release-files.js` to update `backend/package.json`, `frontend/package.json`, both package lockfiles, `CHANGELOG.md`, `frontend/src/utils/changelog.js`, `frontend/src/components/system/BackupSettings.jsx`, and `frontend/src/components/system/SystemModal.jsx`
+2. Uses `scripts/update-release-files.js` to update `backend/package.json`, `frontend/package.json`, both package lockfiles, `CHANGELOG.md` (full history) and `frontend/src/utils/changelog.json` (in-app notes, newest 10)
 3. Builds the frontend (`npm ci && npm run build`)
 4. Commits through the GitHub API (`gh api graphql` → `createCommitOnBranch`) so the commit is signed by GitHub and shows as **Verified**, as the ruleset requires. A plain `git push` from CI would be unsigned; a third-party commit action would be blocked by the Actions allowlist
 5. Validates `RELEASE_PAT` and opens the PR with `gh pr create`. This ensures the PR is authored by the repository owner so CI starts without waiting for approval of a `github-actions[bot]` author
@@ -585,10 +585,10 @@ After the merge, CI builds and pushes the image; promote it locally with `.\scri
 
 ## Version Consistency Check
 
-`.github/workflows/version-check.yml` runs on PRs to `main` that touch `frontend/package.json`, `backend/package.json`, `BackupSettings.jsx`, `SystemModal.jsx`, `frontend/src/utils/changelog.js` or `CHANGELOG.md`:
+`.github/workflows/version-check.yml` runs on PRs to `main` that touch `frontend/package.json`, `backend/package.json`, `frontend/src/utils/changelog.json` or `CHANGELOG.md`:
 
 - **Non-`release/*` branches** — `Guard Against PR Version Bumps` fails if the diff adds a version string to any of those files except `CHANGELOG.md`. Version bumps belong in the Release workflow. Lockfiles are not inspected: dependency updates add `"version"` lines to them
-- **`release/*` branches** — `Validate Version Consistency` checks that `backend/package.json`, `frontend/package.json`, both lockfiles and `changelog.js` agree, and that `CHANGELOG.md`, `BackupSettings.jsx` and `SystemModal.jsx` contain the version
+- **`release/*` branches** — `Validate Version Consistency` checks that `backend/package.json`, `frontend/package.json`, both lockfiles and the newest `changelog.json` entry agree, and that `CHANGELOG.md` contains the version
 
 The same rule is enforced locally by the pre-commit hook (`scripts/git-hooks/pre-commit`, installed with `.\scripts\install-git-hooks.ps1`), which blocks staged version changes on `feature/*` and `hotfix/*` branches.
 

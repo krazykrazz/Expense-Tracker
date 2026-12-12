@@ -1,5 +1,9 @@
 # Codebase Quality Remediation
 
+> **SUPERSEDED 2026-12-11 — archived.** Open items (R5, R7–R9, R11–R18) and the lint ratchet ledger moved to the plan
+> of record, [architecture-modernization](../../architecture-modernization/spec.md) (see its Traceability Matrix). This file is
+> kept for history and the detailed evidence behind each item. Do not track status here.
+
 > **Spec format:** Single-document spec (requirements + design + tasks combined). One file per feature.
 > **Source:** Full-codebase audit performed 2026-09-04 using the `expense-tracker-audit` skill.
 > **Status (2026-09-14):** Phase 0, **Phase 0.5**, and the first two Phase 1 items are
@@ -540,7 +544,7 @@ actually be faster, so the command matches its name.
 2. **The variable is dead code on *every* platform.** `FAST_CHECK_NUM_RUNS` appears
    **only** in those two script lines — nothing in `frontend/` ever reads it. Frontend PBT
    run counts are driven by `isCI` in
-   [pbtOptions](../../frontend/src/test/pbtArbitraries.js#L166), and the majority of PBT tests
+   [pbtOptions](../../../frontend/src/test/pbtArbitraries.js#L166), and the majority of PBT tests
    bypass that helper entirely by passing `{ numRuns: 100 }` inline to `fc.assert`.
    So even on Linux, `test:fast` is **identical to `test`** — it is not fast.
 
@@ -618,19 +622,19 @@ PBT suites correctly keeps its explicit override — consistent with AC3.
 
 ### Current Behavior
 
-[.github/workflows/ci.yml](../../.github/workflows/ci.yml) guards **12 jobs** with
+[.github/workflows/ci.yml](../../../.github/workflows/ci.yml) guards **12 jobs** with
 `github.actor != 'dependabot[bot]'`, including both required checks:
 
 | Job | Line |
 |---|---|
-| Detect Changed Paths | [39](../../.github/workflows/ci.yml#L39) |
-| Lockfile Integrity | [97](../../.github/workflows/ci.yml#L97) |
-| Backend Unit Tests | [125](../../.github/workflows/ci.yml#L125) |
-| Backend PBT Shard | [174](../../.github/workflows/ci.yml#L174) |
-| Backend PBT Tests | [231](../../.github/workflows/ci.yml#L231) |
-| **Backend Tests Status** (required) | [322](../../.github/workflows/ci.yml#L322) |
-| Frontend Tests | [274](../../.github/workflows/ci.yml#L274) |
-| **Frontend Tests Status** (required) | [414](../../.github/workflows/ci.yml#L414) |
+| Detect Changed Paths | [39](../../../.github/workflows/ci.yml#L39) |
+| Lockfile Integrity | [97](../../../.github/workflows/ci.yml#L97) |
+| Backend Unit Tests | [125](../../../.github/workflows/ci.yml#L125) |
+| Backend PBT Shard | [174](../../../.github/workflows/ci.yml#L174) |
+| Backend PBT Tests | [231](../../../.github/workflows/ci.yml#L231) |
+| **Backend Tests Status** (required) | [322](../../../.github/workflows/ci.yml#L322) |
+| Frontend Tests | [274](../../../.github/workflows/ci.yml#L274) |
+| **Frontend Tests Status** (required) | [414](../../../.github/workflows/ci.yml#L414) |
 | Security Audit, Test Health Report, Build/Push GHCR, Deployment Health Check | 249, 344, 436, 616 |
 
 GitHub treats a **skipped** required check as satisfied, so every dependabot PR reports
@@ -736,7 +740,7 @@ These are recorded here because they are the practical output of R21's absence.
 ### Resolution (2026-09-11, PR #365)
 
 Removed `github.actor != 'dependabot[bot]'` from all ten test and quality jobs in
-[.github/workflows/ci.yml](../../.github/workflows/ci.yml): `path-filter`, `lockfile-integrity`,
+[.github/workflows/ci.yml](../../../.github/workflows/ci.yml): `path-filter`, `lockfile-integrity`,
 `backend-unit-tests`, `backend-pbt-shards`, `backend-pbt-tests`, `backend-tests-status`,
 `frontend-tests`, `frontend-tests-status`, `security-audit`, `test-health-report`.
 
@@ -924,7 +928,7 @@ vulnerability finding, so I don't chase a security alert that isn't one.
 
 ### Current Behavior
 
-[.github/workflows/ci.yml#L509](../../.github/workflows/ci.yml#L509):
+[.github/workflows/ci.yml#L509](../../../.github/workflows/ci.yml#L509):
 
 ```bash
 docker run --rm ... aquasec/trivy:0.57.1 image --exit-code 1 --severity CRITICAL ... \
@@ -944,7 +948,7 @@ reported **"Trivy found CRITICAL vulnerabilities"** and turned `main` red. That 
 security alert caused by a transient upstream registry problem.
 
 A second, quieter defect: the informational scan at
-[L500](../../.github/workflows/ci.yml#L500) ends in `| tee trivy-results.txt`, and the step does
+[L500](../../../.github/workflows/ci.yml#L500) ends in `| tee trivy-results.txt`, and the step does
 not set `pipefail`. A fatal error there is masked by `tee`'s exit code, so the first scan
 silently produced an empty/garbage report.
 
@@ -1801,7 +1805,7 @@ So every `docker stop`, restart, and redeploy tears down ~95 open connections an
 WAL with **no `PRAGMA wal_checkpoint`**, and Docker escalates to `SIGKILL` after one second.
 
 The codebase already knows this is dangerous. `closeDatabase()` in
-[db.js](../../backend/database/db.js) documents exactly this hazard:
+[db.js](../../../backend/database/db.js) documents exactly this hazard:
 
 > *"This flushes all WAL contents into the main DB file and releases file locks, which is
 > critical before overwriting the DB file during backup restore. Without this, stale WAL
@@ -1858,7 +1862,7 @@ shutdown hook can now close the real thing. R28 is the payoff R26 enabled.
 
 ### Resolution (2026-09-14)
 
-The handler lives in [gracefulShutdown.js](../../backend/utils/gracefulShutdown.js) rather than
+The handler lives in [gracefulShutdown.js](../../../backend/utils/gracefulShutdown.js) rather than
 inline in `server.js`, so the ordering, idempotency and timeout behaviour can be unit tested
 without booting a server. `server.js` captures `httpServer`, the `cron` task handles and the
 initial billing-cycle timer, then registers `SIGTERM` / `SIGINT`.
@@ -1932,7 +1936,7 @@ planning reflects what actually happens.
 
 ### Current Behavior
 
-The repo's [docker-compose.yml](../../docker-compose.yml) declares:
+The repo's [docker-compose.yml](../../../docker-compose.yml) declares:
 
 ```yaml
 deploy:
@@ -2003,7 +2007,7 @@ host RAM: `heap_size_limit` was **2096 MB** against a 512 MiB cgroup. That remai
 | 2 | `NODE_OPTIONS=--max-old-space-size=384` added to **both** services (~75% of 512) |
 | 3 | Sized against measured 88 MiB steady / 100.5 MB peak → 512 MiB is ~5× headroom |
 | 4 | Staging now carries `security_opt: no-new-privileges` and `cap_drop: ALL` |
-| 5 | Recorded in [DEPLOYMENT_WORKFLOW.md](../../docs/deployment/DEPLOYMENT_WORKFLOW.md) |
+| 5 | Recorded in [DEPLOYMENT_WORKFLOW.md](../../../docs/deployment/DEPLOYMENT_WORKFLOW.md) |
 
 **Verified on the running staging container** after recreation:
 
@@ -2075,7 +2079,7 @@ moving a hook in this component cannot silently corrupt React's hook state.
 ### Current Behavior (before fix)
 
 `react-hooks/rules-of-hooks` reported four violations in
-[frontend/src/components/expenses/InsuranceStatusIndicator.jsx](../../frontend/src/components/expenses/InsuranceStatusIndicator.jsx):
+[frontend/src/components/expenses/InsuranceStatusIndicator.jsx](../../../frontend/src/components/expenses/InsuranceStatusIndicator.jsx):
 an early `if (!insuranceEligible) return null;` sat **above** all four `useCallback` calls
 (`getStatusConfig`, `handleClick`, `handleKeyDown`, `getTooltipText`).
 
@@ -2961,8 +2965,8 @@ first.
 
 | File | First def | Duplicate def | Bodies identical? |
 |---|---|---|---|
-| [backend/repositories/incomeRepository.js](../../backend/repositories/incomeRepository.js#L9) | L9 | L56 | Yes — byte-identical |
-| [backend/repositories/investmentValueRepository.js](../../backend/repositories/investmentValueRepository.js#L9) | L9 | L67 | Yes — byte-identical |
+| [backend/repositories/incomeRepository.js](../../../backend/repositories/incomeRepository.js#L9) | L9 | L56 | Yes — byte-identical |
+| [backend/repositories/investmentValueRepository.js](../../../backend/repositories/investmentValueRepository.js#L9) | L9 | L67 | Yes — byte-identical |
 
 Because the bodies are identical, there is **no behavioral defect today** — this is dead
 code plus a latent hazard: any future edit to the first definition would be silently

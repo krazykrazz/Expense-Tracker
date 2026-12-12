@@ -1,0 +1,820 @@
+# Architecture Modernization — Plan of Record
+
+> **Spec format:** Single-document spec (requirements + design + tasks combined). One file per feature.
+> **Status:** **Plan of record** (accepted 2026-12-11). Decisions D1–D4 and D6 accepted; nothing implemented yet.
+> **Source:** Critical architecture + UI review, 2026-12-11. All counts measured from non-test source files on that date.
+> **Supersedes** (moved to `specs/archive/`, kept for history and detailed evidence):
+> [codebase-quality-remediation](../archive/codebase-quality-remediation/spec.md) (open items R5, R7–R9, R11–R18),
+> [expense-form-ux-improvements](../archive/expense-form-ux-improvements/spec.md) (open Req 2, 3, 7, 8, 9),
+> [historical-analytics-enhancements](../archive/historical-analytics-enhancements/spec.md) (not started), and every
+> cross-cutting item in [TECH-DEBT.md](../../docs/TECH-DEBT.md). The loose ends of
+> [codebase-audit-2026-12](../archive/codebase-audit-2026-12/spec.md) are absorbed too.
+> Each source item has a destination in the [Traceability Matrix](#traceability-matrix).
+
+## How to Use This Spec
+
+- **Single source of truth.** Architecture, code-quality, UX-debt and the feature tracks listed here are tracked
+  **only** in this file. Status changes go in [Progress Tracking](#progress-tracking) and the [Slice Log](#slice-log).
+- **New findings** are added to [Findings](#findings) and assigned to a phase. An item that is small (one PR or less),
+  local and unrelated to any phase goes to `docs/TECH-DEBT.md` instead.
+- **New feature specs** can still be written for work not listed here, but must state which phase they depend on and
+  follow the [Slice Quality Gate](#slice-quality-gate-production-grade).
+- **Every PR is a "slice"**: one row of one phase. A slice is not done until it passes the quality gate.
+- Implement on `feature/<slice-id>-<short-name>` branches (for example `feature/p1e-billing-cycle-errors`).
+
+## Introduction
+
+The app outgrew its shape. It began as a monthly expense list and is now a personal-finance suite (Plaid bank import,
+credit card cycles, loans and mortgages, investments, tax, anomaly detection), but it is still:
+
+- **Frontend:** one page with 13 `*Modal.jsx` overlays (25 overlay sites) and a boolean-flag "router" in `ModalContext`,
+  hand-rolled server state (refresh-trigger counters, 20 window `CustomEvent`s, `isMounted` flags), and components of
+  1,300–1,900 lines with 20–44 `useState`s each.
+- **Backend:** 87 service files in one flat folder (21 of them `plaid*`), a 3,311-line service, a 1,021-line controller,
+  error handling by string-matching `error.message`, validation spread across controllers and services, three
+  transaction mechanisms, and money stored as `REAL` and summed unrounded in SQL.
+- **UI:** 40,610 lines of global CSS in 97 files, 1,663 hard-coded hex colours next to the token system, 96 distinct
+  font sizes, 67 per-file dark-mode override blocks, and 8+ kinds of reminder banner competing for a 400px sidebar.
+
+The program is staged so that **every PR ships on its own and production keeps working throughout**. There is no
+big-bang rewrite.
+
+### Quality Bar (overarching goal)
+
+This is a personal, self-hosted expense tracker and will probably stay one. **It is held to the standard of software
+sold to the public anyway.** "Only one household uses it" is never a reason to accept lower quality in any of these
+areas:
+
+| Dimension | What it means here |
+|---|---|
+| **Robust** | No data loss or partial writes, ever: atomic multi-step writes, safe backup/restore, graceful shutdown. Every failure produces a clear state the user can recover from, never a blank panel or a silent wrong number. Bad input is rejected at the edge. |
+| **Secure** | Secure by default even on a LAN: the password gate, auth on every route, no secrets in logs or URLs, hardened uploads and file paths, least-privilege container, dependencies kept patched. The threat model assumes the app could one day be reachable from outside the LAN. |
+| **Performant** | Fast on 20+ years of real data, not on test fixtures: interactive views under ~200 ms, analytics under 500 ms, a small up-front bundle. Measured on a copy of production data, never assumed. |
+| **Usable** | Clear navigation, consistent components, keyboard and screen-reader accessible, works on a phone, light and dark themes both finished. Destructive actions can be undone, and errors say what happened and what to do. |
+| **Maintainable** | Code a competent engineer new to the repo can read, change and trust (see the code standard below). |
+
+#### Code standard (no "AI slop")
+
+Code is written to be read. A slice fails review (G3/G5) on any of these:
+
+- **Logical structure.** One responsibility per function and file. Names say what things are and do, in the domain's
+  words (`statementBalance`, not `data2`). Control flow reads top to bottom; early returns instead of deep nesting.
+- **Comments explain *why*, not *what*.** Comment non-obvious intent, constraints, invariants, workarounds and the bug
+  a line prevents. Don't narrate the code (`// increment counter`), restate the function name, leave changelog
+  comments (`// changed for issue 123`, `// new:`), or leave commented-out code. Public functions in shared modules get a
+  short JSDoc covering purpose, units (dollars or cents, local or UTC) and what they throw.
+- **No speculative code.** No unused parameters, options, abstraction layers or "future-proof" hooks; no wrapper that
+  only forwards a call; no helper used once that is harder to read than the inline code. Delete dead code rather than
+  keeping it "just in case".
+- **No defensive noise.** Don't add `try/catch`, null checks or fallbacks for states that can't happen. Validate at the
+  edge (P1-V) and trust the types inside. Never swallow an error to make something "not crash".
+- **No duplication.** Search for an existing helper (`utils/`, `shared/`, primitives) before writing a new one. Two
+  copies of a rule are a bug waiting to happen.
+- **Consistent with the repo.** Follow the established pattern for the layer (`asyncHandler` + `fail()`, query hooks,
+  primitives, tokens). A new pattern needs a reason in the PR and a plan to migrate the old one.
+- **Tests that test behaviour.** Assert outcomes a user or caller relies on, not implementation details or mocks
+  returning what they were told to return. No snapshot dumps, no tests that restate constants.
+- **Proportionate.** The diff is as small as the change allows. Verbose boilerplate, repeated explanations, and
+  generated-looking uniform blocks get simplified before review.
+
+### Goals
+
+1. Money is correct by construction, not by convention.
+2. One way to fail a request, one way to validate it, one way to run a transaction.
+3. Server state lives in one cache that SSE invalidates. There are no hand-rolled refresh triggers.
+4. Every area of the app has a URL. Back, refresh and bookmarks work.
+5. One design system: semantic tokens, shared primitives, scoped CSS. Dark mode comes free with the tokens.
+6. Backend domains with enforced boundaries; side effects (audit log, SSE, notifications) decoupled from mutations.
+7. Every slice leaves its area at the [Quality Bar](#quality-bar-overarching-goal) (enforced by the quality gate), and
+   CI ratchets prevent regression.
+
+### Non-goals
+
+- No new infrastructure: SQLite stays, the single Docker image stays, no queues and no microservices.
+- No feature work hidden inside refactors. A behaviour change and a refactor never share a PR. (Feature-track
+  slices in Phase 7 and the UX requirements named in P3 slices are behaviour changes and ship as their own PRs.)
+- No full TypeScript rewrite. Types arrive gradually (Phase 6) and are optional.
+
+---
+
+## Slice Quality Gate (production grade)
+
+Every slice runs G1–G7 in order. The PR description records the evidence (A0.3 adds a PR template with this checklist).
+A slice that can't meet a step is split or stays blocked. **The gate is never waived to make a slice fit.**
+
+### G1 — Scope and baseline (before writing code)
+
+1. Read every file the slice touches **in full**, plus its siblings in the same flow (manager → banner → modal;
+   route → controller → service → repository). List the callers of everything that will change (grep the symbol).
+2. Check that existing tests cover the behaviour being preserved. Where they don't, add **characterization tests
+   first, in their own commit**, and confirm they pass before the change.
+3. Record the baseline numbers that apply to this slice:
+
+   | Slice touches | Baseline to record |
+   |---|---|
+   | Anything | `report-arch-metrics` output and lint warnings for the touched files |
+   | Backend read path | p50/p95 latency and query count on a **copy of production data** (audit skill §2a setup) |
+   | Backend write path | Rows written, activity-log/domain events emitted, SSE broadcasts |
+   | Frontend page/component | `vite build` chunk sizes (`check-bundle-size`), React Profiler commits for the main interaction, request count on open |
+   | CSS | Lines and hex/`!important`/dark-block counts for the touched files |
+
+### G2 — Implement
+
+- Only the slice's tasks. Anything else found goes into the Slice Log under **Found, not fixed** with a destination
+  (an item ID in this spec, or TECH-DEBT). The PR is never widened to absorb it.
+- Refactor slices: **zero assertion changes** to existing tests. Behaviour slices: tests change only where the
+  behaviour is meant to change, and the PR says which.
+
+### G3 — Self-audit (run the `expense-tracker-audit` skill on the diff and its siblings)
+
+Go through every row and write N/A where a row doesn't apply. Each row lists checks this repo has actually missed.
+
+| Area | Checks |
+|---|---|
+| Correctness | Money via `toCents`/`round2`/`ROUND(…,2)`; `parseFloat(null)` and `-Number('')` guards; dates built with `+ 'T00:00:00'` and day clamped to month length; calendar-valid dates (not only `DATE_RE`); carried-forward rows without `id` |
+| Errors | `asyncHandler` + `fail()`; no `error.message` matching; no controller `catch`; DB constraint errors through `errorHandler`; no internal text leaked in 5xx |
+| Data and DB | Parameterized SQL only; multi-step writes in the canonical transaction (P1-T); conditional state moves check their result (`UPDATE … WHERE status=…` returned a row) and undo on failure; schema changes touch migration + `schema.js` + test DB |
+| Security | Auth applies to new routes (`PUBLIC_ENDPOINTS` untouched unless intended); body limit in `config/requestLimits.js` for large payloads; file paths through `utils/fileStorage`; no secrets in logs; `security-review` agent for auth, upload, file, SQL, Plaid, backup changes |
+| Performance | No unbounded `findAll()`; no `strftime` in `WHERE`; no N+1 or per-item full-table reload; independent awaits run in parallel; frontend: no duplicate requests for one resource, no O(n×m) loops in render, memoization only where measured |
+| Frontend state | Form state resets when the entity changes; queries keyed by every input; mutations invalidate **every** affected key; no stale closure (real deps array read) |
+| Events and sync | Every mutation emits its domain event (activity log + SSE); no double logging (controller **and** service); new entity types routed in `useDataSync`; a second tab refreshes (checked by hand) |
+| Accessibility | Keyboard parity for every clickable element (`e.target !== e.currentTarget` guard on nested interactive rows); accessible names on icon buttons; `aria-invalid`/`aria-describedby` on fields; tab roles; status not shown by colour alone; focus moves into dialogs and comes back when they close |
+| UI and theme | Tokens only (no raw hex); both themes on a **production build** (`vite build` + `vite preview`; the `light-dark()` pitfall); dark audit script finds 0 elements with r, g, b > 200; layout checked at 375, ~800 and 1280px and at the real container widths (audit skill §2a); no global class-name collisions |
+| Observability | `backend/config/logger.js` / frontend `createLogger` only; errors logged with context once, not at every layer |
+| Code standard | Re-read the whole diff against the [code standard](#code-standard-no-ai-slop): names, structure, comments explain *why* (no narration, changelog or commented-out code), no speculative or defensive noise, no duplicated helpers, tests assert behaviour. Rewrite anything a reviewer would have to puzzle over |
+| Public-grade check | Would this be acceptable in a product sold to the public? Check the five [Quality Bar](#quality-bar-overarching-goal) dimensions the slice touches, and record any gap as a finding rather than shipping it silently |
+| Docs | `docs/features/*`, `API_DOCUMENTATION.md` endpoint table, `DATABASE_SCHEMA.md`, user guide, and this spec's progress |
+
+### G4 — Optimize and simplify
+
+1. Compare against the G1 baseline. **No regression** in latency, query count, bundle size, re-renders or request count
+   without a written justification in the PR. Improvements are recorded.
+2. Delete what the slice made dead: exports, endpoints, CSS selectors, `ModalContext` flags, shims past their release,
+   tests of deleted code. Check with grep (and the build for CSS) instead of assuming.
+3. The touched area should end up **smaller or simpler**. If it grew, the PR explains why.
+4. Lower `arch-budget.json` and the lint ratchet by what the slice removed.
+
+### G5 — Independent review
+
+- Ask the reviewer to check the code standard explicitly (readability, comments, speculative or duplicated code), not
+  only bugs. A readability finding is a Medium.
+- Run the `code-review` agent on the branch diff, and `security-review` where G3 says so. Fix every High and Medium
+  finding. Record Low findings as accepted (with a reason) or logged (with a destination).
+- **Verify each finding by reading the source before acting** (audit skill §2: reviewers produce false positives on this
+  repo).
+
+### G6 — Verify
+
+- The narrow test suite for the touched area, then `.\scripts\run-test-summary.ps1` when shared code changed
+  (`shared/`, contexts, `db.js`, `errorHandler`, primitives).
+- `npm run lint`: zero new warnings; ratchet values lowered where the slice cleared them.
+- New or changed routes are tested **through `server.js`** (real middleware, body limits, auth), not only through the
+  router.
+- UI slices: production build, both themes, three widths, keyboard-only pass of the main flow.
+- Phase-exit slices: staging on a copy of production data (see the phase exit gate).
+
+### G7 — Record
+
+- PR description: gate checklist, baseline → after numbers, review results, and found-not-fixed items.
+- This spec: Progress Tracking row, a Slice Log entry, and the Baseline Metrics table if a metric moved.
+- If the slice confirmed a new bug pattern or disproved a reviewer claim, add it to the audit skill
+  (`.github/skills/expense-tracker-audit/SKILL.md`) so the next slice's G3 checks for it.
+
+### Phase exit gate
+
+A phase is done only when:
+
+1. Its end-state ACs hold and its lint rules / Stylelint rules / budget metrics are at their target and set to `error`.
+2. A **full** `expense-tracker-audit` run over the phase's area (not diff-scoped) finds no High/Critical issues.
+3. A release is cut and deployed to **staging on a copy of production data**, and the key flows of that area are checked
+   by hand in a real browser (both themes, mobile width).
+4. Production is promoted, and the nightly checks are green for 2 consecutive nights.
+5. A short retro goes into this spec: what the gate caught, what it missed, and whether a G3 row should be added.
+
+---
+
+## Findings
+
+Severity is about impact on correctness and on the cost of change, not on style.
+
+| ID | Finding | Severity | Evidence | Phase |
+|---|---|---|---|---|
+| F1 | Money is `REAL`, and SQL aggregates are unrounded | **High** | 37 money-like `REAL` columns in `backend/database/schema.js` (e.g. L28); 72 SQL `SUM(` in repositories and services not wrapped in `ROUND`; `utils/money.js` is opt-in | P1-M |
+| F2 | HTTP status decided by error text | **High** | 119 `error.message` matches and 314 `res.status(400)` in controllers; `billingCycleController.js` L209 maps `UNIQUE constraint failed` | P1-E |
+| F3 | No request validation layer | **High** | No validator dependency; `utils/validators.js` has 4 helpers; checks duplicated across controllers and services | P1-V |
+| F4 | Three transaction mechanisms, not serialized with each other | **High** | `db.withTransaction`, `dbHelper.runInTransaction` (serialized since 2026-11-07), raw `BEGIN` in `expensePeopleRepository` and `placeNameRepository`; `_createSingleExpense` not atomic | P1-T |
+| F5 | Server state managed by hand | **High** | 23 API modules, 26 hooks, 20 `CustomEvent`s, refresh-trigger counters (`App.jsx` L55), `/api/plaid/status` fetched by 4 hooks, "stale until reopened" screens | P2 |
+| F6 | Silent fetch failures | **High** | `catch` blocks that log (now through `createLogger`) but set no error state, so panels go empty or stale (SummaryPanel, TaxDeductible, SharedDataContext, analytics views; R7 list). Only 1 raw `console.*` remains | P2.4 |
+| F7 | No routing; `ModalContext` is a boolean-flag router | **High** | `ModalContext.jsx` L6–L20; `initialTab` payloads instead of URL params; no deep links; every modal toggle re-renders all consumers | P3 |
+| F8 | Mega-components | **High** | `BackupSettings` 1,861 lines / 27 `useState`; `LoanDetailView` 1,732 / 24; `ExpenseForm` 1,643 / 21; `TaxDeductible` 1,597; `ExpenseList` 1,401; `FinancialOverviewModal` 1,374 / 44; `FixedExpensesModal` 1,010 / 28 | P3 |
+| F9 | Design system not enforced | **High** | 1,663 hex vs 9,801 `var(--`; 96 font sizes; 49 radii; ~441 button-like classes; 71 `!important`; z-index up to 10000; 281 kB global CSS with dead selectors | P4 |
+| F10 | Dark mode bolted on per file | Medium | 67 `[data-theme='dark']` blocks; palettes shipped without dark values | P4 |
+| F11 | Responsive rules copy-pasted | Medium | 268 `@media` over ≥10 ad-hoc breakpoints; mobile overflow < 360px (`MonthSelector`) and on portrait tablets (expense table) | P4 |
+| F12 | Information architecture: alerts, no overview | Medium | Month list + sidebar cards + 8 banner types; 10 destinations behind header buttons | P3 |
+| F13 | Accessibility gaps outside modals | Medium | Icon-only buttons named by `title`; form errors not linked to inputs; tabs without roles; colour-only budget status; inconsistent loading and success feedback | P4-A / P3 |
+| F14 | Index-based list keys | Medium | 20 `key={index}` in 13 files, 8 high-risk (mutable, reorderable) sites | P3/P4-B |
+| F15 | Blocking browser dialogs, no undo | Medium | 11 `window.confirm` (backup restore ×2, Plaid/bank ×5, investments ×2, loan payments, notifications) | P3.C |
+| F16 | Flat service layer, no boundaries; repository boilerplate | Medium | 87 services in one folder; 5 controllers import repositories; 10 services run raw SQL; ~40 repositories repeat the callback→Promise wrapper | P5-D |
+| F17 | Logic in controllers and mega-services | Medium | `billingCycleController` 1,021; `anomalyDetectionService` 3,311; `expenseService.createExpense` mixes validation, future months, balances and logging; `expenseRepository` 1,299 | P5-S |
+| F18 | Cross-tab sync coupled to the audit log | Medium | `activityLogService.logEvent` is the only SSE trigger; mixed awaited and un-awaited calls; repeated missing/duplicate-event findings | P5-B |
+| F19 | Analytics computed in the request path | Medium | Anomaly baseline loads every expense once per run (cold 1.25 s after the 2026-12 fix); cache cleared on every write | P5-A |
+| F20 | Analytics capped below the data | Low | `analyticsController.js` L151 (months ≤ 60) and L243 (lookback ≤ 365) against 23 years of data | P7-HA |
+| F21 | No types | Low | 0 `.ts`; API shapes shared by convention | P6 |
+| F22 | Inline styles | Low | 62 `style={{…}}` | P4-B (opportunistic) |
+
+### Already healthy (keep, do not "fix")
+
+Test discipline (348 backend + 278 frontend test files, fast-check on both layers), ESLint 9 + ratchet ledger, schema +
+append-only migrations, `fail()` + central `errorHandler`, the `Modal` shell + `useModalBehavior`, `ErrorBoundary`,
+`ConfirmDialog`, the raw-fetch guard, the SSE ticket flow, DB pragmas (WAL, `busy_timeout`), graceful shutdown, container
+hardening, the security baseline, and the single image. Rejected findings from earlier audits stay rejected (see the
+archived specs' "Rejected Findings" sections and the audit skill).
+
+---
+
+## Decisions
+
+| ID | Decision | Outcome | Date |
+|---|---|---|---|
+| D1 | Validation library | **zod** (CommonJS-friendly, infers types for P6) | Accepted 2026-12-11 |
+| D2 | Server-state library | **TanStack Query v5** | Accepted 2026-12-11 |
+| D3 | Router | **React Router v7** (library/data mode) | Accepted 2026-12-11 |
+| D4 | Scoped CSS | **CSS Modules** (built into Vite; no Tailwind) | Accepted 2026-12-11 |
+| D5 | Cents migration | **Deferred** to the P1-M2 go/no-go gate | Accepted 2026-12-11 |
+| D6 | Mobile navigation | **Bottom tab bar** (Home, Expenses, Accounts, Bank, More) | Accepted 2026-12-11 |
+| D7 | Prettier (open since codebase-audit-2026-12 R19) | Proposed: **format on touch**, `prettier --check` on changed files in CI; no mass reformat of 1,195 files | Decide in A0.4 |
+| D8 | Canonical transaction helper | Proposed: one **serialized** helper that joins nested calls, built from `runInTransaction`'s queue and taking `withTransaction`'s real-handle shape; confirm in P1-T slice 1 after reading both | Decide in P1-T.1 |
+| D9 | Default API access path | **`apiClient`** for JSON; `authAwareFetch` only for uploads, blobs and the SSE ticket; `fetchWithRetry` folded into query retries (P2) | Accepted with D2 |
+
+---
+
+## Baseline Metrics
+
+Measured by `scripts/report-arch-metrics.js` (A0.1) on 2026-12-11 over non-test source files; CI enforces the limits in
+`arch-budget.json` through `scripts/check-arch-budget.js` (`npm run arch:check`). Counts are occurrences, not lines.
+Rows marked *manual* aren't automated: their phase checks them in its acceptance criteria.
+
+| Metric (`arch-budget.json` key) | Baseline | Target | Phase |
+|---|---|---|---|
+| Controller error-text matches (`backend.controllerMessageMatches`) | 122 | 0 | P1-E |
+| Controller `catch` blocks (`backend.controllerCatchBlocks`) | 170 | ≤ 5, documented | P1-E |
+| Controller `res.status(400)` (`backend.controllerStatus400`) | 314 | 0 | P1-E/V |
+| Raw `BEGIN` outside the helpers and migrations (`backend.rawTransactionStatements`) | 3 (`expensePeopleRepository` ×2, `placeNameRepository`) | 0 | P1-T |
+| SQL `SUM(` not in `ROUND(` (`backend.sqlSumWithoutRound`; `arch:not-money` marks count sums) | 72 | 0 | P1-M |
+| Backend files > 800 lines (`backend.filesOver800Lines`) | 8 | 0 | P5-S |
+| Controllers importing repositories / `db` (`backend.controllersImporting*`) | 5 / 1 | 0 / 0 | P5-D |
+| `new CustomEvent(` (`frontend.windowCustomEvents`) | 20 | 0 | P2 |
+| `console.*` outside the logger (`frontend.consoleCalls`) | 1 (`utils/errorHandler.js`) | 0 | P2.4 |
+| `window.confirm`/`alert` (`frontend.browserDialogs`) | 11 | 0 | P3.C |
+| Index keys (`frontend.arrayIndexKeys`) | 39 | 0 | P3.1/P4-B |
+| Hand-rolled overlays (`frontend.handRolledOverlays`) | 39 | 0 | P3.3 |
+| Component files > 400 lines (`frontend.componentFilesOver400Lines`) | 25 | 0 | P3.1 |
+| Inline `style={{}}` (`frontend.inlineStyles`) | 62 | dynamic values only | P4-B |
+| Hex colours outside `variables.css` (`css.hexColors`) | 1,741 | 0 | P4-B |
+| `!important` (`css.importantDeclarations`) | 72 | ≤ 5, documented | P4-B |
+| `[data-theme='dark']` outside `variables.css` (`css.darkThemeOverrides`) | 66 | 0 | P4-B |
+| Distinct font sizes (`css.distinctFontSizes`) | 93 | ≤ 8 tokens | P4-A |
+| `@media` rules (`css.mediaQueries`) | 268 | 3 breakpoint tokens + container queries | P4-B |
+| CSS lines (`css.lines`, reported only: features add CSS) | 40,610 (281 kB up-front) | < 15k (estimate) | P4-B |
+| ESLint warnings (CI `--max-warnings`) | 491 (cap lowered from 514 in A0.1) | per [ledger](#lint-ratchet-ledger) | all |
+| `useEffect`-driven fetches in components | *manual* | 0 outside query hooks | P2.3 |
+| Cross-domain deep imports | *manual* until P5-D adds the boundaries rule | 0 | P5-D |
+| Mutating routes without a domain event | *manual* until P5-B's route-walk test | 0 | P5-B |
+| Cold `/api/analytics/anomalies` (prod copy) | 1.25 s | < 500 ms | P5-A |
+
+> **Corrections found by A0.1's G1 step** (the review's PowerShell counts were line-based or used loose patterns):
+> frontend `console.*` is **1**, not 70 (the logger migration part of R7 is essentially done; P2.4's remaining work is the
+> silent `catch` blocks); browser dialogs are **11**, not 13; overlays are **39**, not 25; backend files over 800 lines are
+> **8**, not 9; R18's duplicate `findById` methods were already removed (only the lint rule was left at `warn`).
+
+---
+## Phases and Sequencing
+
+```mermaid
+flowchart LR
+  P0[P0 Ratchets, PR template, quick wins] --> P1E[P1-E Errors]
+  P0 --> P1T[P1-T Transactions]
+  P0 --> P1M[P1-M Money]
+  P1E --> P1V[P1-V Validation]
+  P0 --> P2[P2 Query cache, SSE invalidation, error states]
+  P0 --> P4A[P4-A Tokens + primitives]
+  P2 --> P3[P3 Router, pages, IA]
+  P4A --> P3
+  P3 --> P4B[P4-B CSS per page, rides with P3]
+  P1E --> P5[P5 Domains, events, analytics]
+  P1V --> P5
+  P1T --> P5
+  P5 --> P7[P7 Historical analytics features]
+  P5 --> P6[P6 Types, optional]
+  P1M -. gate .-> P1M2[P1-M2 Cents go/no-go]
+```
+
+**Why this order:**
+
+1. **P0 first.** Ratchets and the PR template make the quality gate mechanical; without them, slices regress.
+2. **P1 (backend correctness) and P2 (frontend data layer) run in parallel.** They don't touch each other, and both
+   lower the bug rate before the large structural moves.
+3. **P3 waits for P2 and P4-A.** A mega-modal is split at the moment it becomes a page. With query hooks and primitives
+   already available, the pages come out thin. Without them, the same plumbing gets copied and ripped out later.
+4. **P4-B rides along with P3.** Each page is restyled as it moves, so no file is touched twice.
+5. **P5 comes after P1.** Moving domains is mechanical once every controller uses `asyncHandler` + validation + one
+   transaction helper.
+6. **P7 comes after P5-A.** Removing the analytics caps without summary tables reintroduces full-history scans.
+7. **P6 last and optional.**
+
+**Rough size (solo maintainer, part-time):** P0 ≈ 5 PRs; P1 ≈ 30; P2 ≈ 12; P3 ≈ 15; P4 ≈ 15; P5 ≈ 15; P7 ≈ 14;
+P6 open-ended. Releases go out at least at each phase exit.
+
+---
+
+## Phase 0 — Ratchets, Template and Quick Wins
+
+### A0.1 Architecture metrics script and budget
+
+- `scripts/report-arch-metrics.js` prints the [Baseline Metrics](#baseline-metrics) as JSON (non-test files only).
+- `arch-budget.json` holds the current maxima (same pattern as `test-budget.json` / `bundle-budget.json`).
+  `scripts/check-arch-budget.js` fails CI when a metric goes **up**.
+- **AC:** an "Architecture budget" CI job runs on every PR. Raising a value means editing `arch-budget.json` in the
+  diff, so it shows up in review. "measure" rows in this spec are filled in.
+- **Tests:** counter unit tests in `scripts/__tests__/` (per ci-scripts instructions).
+
+### A0.2 Lint and Stylelint guardrails at `warn`
+
+- `no-restricted-syntax` in `backend/controllers/**`: `.message` inside `includes|startsWith|===` → "use `fail()`".
+- `max-lines` warn: 400 for `frontend/src/components/**`, 600 for `backend/services/**`.
+- `no-restricted-globals` for `confirm`/`alert` in `frontend/src/**`.
+- `react/no-array-index-key` already at `warn` (ledger); keep.
+- Stylelint (new devDependency, new root `lint:css` script): `color-no-hex`, `declaration-no-important`, excluding
+  `styles/variables.css`.
+- Update the `eslint.config.js` header comment to point at this spec's [Lint Ratchet Ledger](#lint-ratchet-ledger)
+  (done at consolidation).
+- **AC:** `npm run lint` and `npm run lint:css` pass with warnings; counts recorded in the ledger.
+
+### A0.3 PR template with the quality gate
+
+- `.github/pull_request_template.md`: slice ID, G1–G7 checklist, baseline → after table, review results,
+  found-not-fixed list.
+- **AC:** template in use; `docs/development/` branching/PR doc links it.
+
+### A0.4 Prettier decision (D7)
+
+- Implement the accepted option: a CI step running `prettier --check` on the PR's changed files only, or remove the
+  unused Prettier setup.
+
+### A0.5 Quick wins carried from the remediation spec — ✅ done (in the A0.1 PR)
+
+- **R18:** the duplicate `findById` methods in `incomeRepository` and `investmentValueRepository` had already been
+  removed (one each, verified 2026-12-11; `no-dupe-class-members` had 0 warnings). `no-dupe-class-members` is now
+  `error` (removed from the `PREEXISTING_CORE` warn list in `eslint.config.js`).
+
+---
+
+## Phase 1 — Backend Correctness
+
+### P1-E Errors (continues R9; absorbs R12 and TECH-DEBT "asyncHandler + typed errors")
+
+Builds on `utils/httpError.fail(message, status, extra)` + `middleware/errorHandler.js` + `asyncHandler`. **No new error
+classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
+
+- **Slice 0 (first PR):** `errorHandler` translates SQLite constraint errors once (`SQLITE_CONSTRAINT_UNIQUE` → 409,
+  `SQLITE_CONSTRAINT_FOREIGNKEY` → 409/400 by context) so controller slices can delete their copies.
+- **Per controller (one PR each):** services throw `fail(msg, 400|404|409)` for expected failures; handlers become
+  `asyncHandler(async …)` with no `try/catch`; dead message-matching branches are removed.
+- **Order:** `billingCycleController` within the first five (worst offender), then R9's list: `settingsController` →
+  `placeNameController` → `investmentController` → `reminderController` → … (`peopleController` done;
+  `categoryController` has nothing to migrate).
+- **R12 inside the expense controller slice:** the `createExpense` catch logs the original error, keeps a 4xx
+  `statusCode` and message when present, and wraps with `new Error(msg, { cause })` otherwise.
+- **AC per controller:** 0 `catch`, 0 `error.message` matches, identical status codes and bodies (zero assertion changes).
+  **End:** A0.2 rule to `error`; `backend.instructions.md` "Current state" paragraph updated.
+
+### P1-V Request validation (absorbs TECH-DEBT "validators consistency" and R14)
+
+- `validate({ params, query, body })` middleware on zod (D1). Parsed values replace `req.body`/`req.query`: numbers
+  coerced, empty strings → `null`, dates checked against the calendar.
+- Shared schemas in `backend/schemas/common.js`: `money` (finite, ≤ 2 decimals via `hasAtMostTwoDecimals`), `isoDate`
+  (calendar-valid), `yearMonth`, `id`, `paymentMethodId`, `months(1..60)`.
+- **Slices:** one route file per PR, paired with that controller's P1-E slice where possible.
+- **R14 in the merchant-analytics slice:** `expenseRepository` L885/L902 bind a JS-computed cutoff instead of
+  interpolating `${months}`; the repository rejects non-integer or out-of-range `months`; results are identical for
+  1, 2, 12 and 60 (including month-end days); `EXPLAIN QUERY PLAN` uses the `expenses(date)` index. `strftime` in
+  `GROUP BY` stays.
+- **AC:** malformed input → `400 { error, details[] }` before the controller runs, and the duplicate controller checks
+  are deleted. Business rules stay in services. **Tests:** a table-driven test per route file; PBT for `money` and
+  `isoDate` with invariant comments.
+
+### P1-T One transaction path (absorbs R11 and TECH-DEBT "transactions")
+
+- **Slice 1 (decides D8):** read `db.withTransaction`, `dbHelper.runInTransaction`, `dbHelper.transaction`, and the raw
+  `BEGIN` in `expensePeopleRepository` and `placeNameRepository`. Pick one canonical helper that (a) serializes
+  transactions on the shared connection, (b) lets a call made inside a running transaction join it instead of nesting,
+  and (c) passes a real db handle. Document it in `database.instructions.md`.
+- **Slice 2:** migrate the adopters (`expenseService` ×2, `creditCardPaymentService`, Plaid sync/inbox, both
+  repositories); delete the other helpers.
+- **Slice 3:** `expenseService._createSingleExpense` (insert + balance update + people allocations) runs atomically when
+  not given a connection.
+- **AC:** one helper; tests that force a mid-sequence failure leave no partial rows (single expense, people allocation,
+  card payment); a concurrency test shows two overlapping transactions serialize. Full backend suite runs.
+- **Known limit to document:** plain reads from other requests still see an open transaction on the shared
+  connection. A connection per transaction is out of scope unless measurement shows a problem.
+
+### P1-M Money: make the float convention safe (no schema change)
+
+- **M1.1:** `roundMoney(sqlExpr)` → `ROUND(expr, 2)` helper; wrap every money `SUM`/`AVG`/arithmetic in repositories
+  (one repository per PR).
+- **M1.2:** service money math (`+=`, accumulation, subtraction) goes through `toCents`/`round2`.
+- **M1.3:** `frontend/src/utils/money.js` mirrors the backend helpers; client-side totals use them.
+- **AC:** a PBT per aggregate (N random 2-decimal amounts → exact cent sum); unrounded-`SUM` metric 0.
+
+### P1-M2 Cents migration go/no-go (D5)
+
+Decide after M1. **Go** only if M1's property tests or a production data check (`SUM(amount)` vs
+`SUM(ROUND(amount*100))/100.0` per table) show drift that rounding at the boundary can't fix, or if P6 makes a `Cents`
+type cheap. If go: one table per release (expenses first). Add an `_cents INTEGER` column and backfill it (migration +
+`schema.js` + test DB), switch reads, then writes, then drop the `REAL` column by table rebuild in a later release.
+
+---
+
+## Phase 2 — Frontend Data Layer
+
+Absorbs R7, and TECH-DEBT "shared `useFetchData`", "error-state UI", "split `SharedDataContext`", "API-calling pattern"
+and "console → logger". TanStack Query replaces the planned `useFetchData` hook.
+
+### P2.1 TanStack Query foundation
+
+- `QueryClientProvider` at the root; query functions wrap the existing `services/*Api.js` (raw-fetch guard and
+  `authAwareFetch` stay intact); query keys centralized in `frontend/src/queries/keys.js`; test-utils get a
+  `QueryClient` wrapper.
+- Defaults: `staleTime` 30s, retry 2 for GETs (replaces `fetchWithRetry` for queries), no retry for mutations.
+- **AC:** the first resource (`plaid.status`, fetched by 4 hooks) issues one request per invalidation.
+
+### P2.2 SSE → query invalidation
+
+- `useDataSync` maps the SSE `entity_type` (through `ENTITY_TYPE_ALIASES`) to `invalidateQueries`. `useSyncEvent` and the
+  window `syncEvent` are deleted once their consumers have migrated.
+- **AC:** every "stale until reopened" screen refreshes live (loan, investment and credit-card detail views,
+  Income/Fixed Expenses editors, Budgets tabs, Annual Summary, Analytics Hub); one SSE → refetch test per domain.
+
+### P2.3 Resource migrations (one domain per PR)
+
+Order: payment methods (removes `paymentMethodsRefreshTrigger` and `SharedDataBridge`) → expenses (server half of
+`ExpenseContext`) → people / budgets (rest of `SharedDataContext`) → cards → loans/investments → income/fixed →
+analytics → system.
+
+- **AC per PR:** no `useEffect` fetches, `isMounted` flags or refresh counters in that domain; mutations use
+  `useMutation` + invalidation. **End:** `SharedDataContext` and the server half of `ExpenseContext` are deleted;
+  contexts hold UI state only; `CustomEvent` metric 0; `apiClient` is the only JSON path (D9).
+
+### P2.4 Error states and logging (R7)
+
+- `ErrorState` (P4-A primitive; land a minimal version here if P4-A isn't merged yet) renders on any query error with a
+  retry; raw exception text never reaches the DOM; mutation errors show an inline transient message.
+- **Per-section** error state: one failed section (e.g. a `SummaryPanel` card) doesn't blank its siblings.
+- All production `console.*` → `createLogger`. `FilterContext` validation warnings → `logger.warn` (not shown to users).
+- **Order** (R7): `SharedDataContext` → `App.jsx` → `SummaryPanel` → analytics views → `TaxDeductible` → rest. Each
+  usually rides with that domain's P2.3 PR.
+- **AC:** `no-console` → `error` for `frontend/src/**`; a test per file: rejected fetch renders `ErrorState`, retry refetches.
+
+---
+
+## Phase 3 — Router, Pages and Information Architecture
+
+### P3.0 Router foundation and shell
+
+- React Router v7 (D3). The Express SPA fallback already exists (`backend/server.js` L285).
+- Shell: header + left nav (bottom tab bar on mobile, D6) + `<Outlet>`; lazy pages.
+- `?year=&month=` in the URL replaces `FilterContext`'s selected month. The search filters become URL params,
+  which removes the `SearchBar` prop drilling (TECH-DEBT).
+- Fix the mobile overflow (TECH-DEBT UI #18: `MonthSelector` < 360px, expense table on portrait tablets) in the new shell.
+- **AC:** `/` behaves exactly as today; Back and refresh keep the page and month.
+
+### P3.1 Pages (one per PR, in this order)
+
+Each page slice does three things in the same PR: the modal becomes a page split into **≤ 400-line** sections that own
+their queries and `ErrorState`; its `ModalContext` flag and opener are deleted (callers navigate instead); and it is
+styled with P4-A primitives (that page's P4-B).
+
+| # | Route | Replaces | Also closes |
+|---|---|---|---|
+| 1 | `/settings/:section?` | `SettingsModal`, `SystemModal`, `BackupSettings`, `PeopleManagementModal` | R17c (`BackupSettings` 27 `useState`); R15 keys (`BackupSettings` L740, `SystemModal` L262); icon-button names in People (TECH-DEBT UI #7) |
+| 2 | `/reports/annual` · `/reports/tax` · `/reports/analytics` | `AnnualSummary`, `TaxDeductible`, `AnalyticsHubModal` | R17e; TECH-DEBT UI #6 (pre-bucket `TaxDeductible` by month in `useMemo`); tab roles (UI #10); `AnnualSummary` keys |
+| 3 | `/accounts` · `/accounts/cards/:id` · `/accounts/loans/:id` · `/accounts/investments/:id` | `FinancialOverviewModal`, `CreditCardDetailView`, `LoanDetailView`, `InvestmentDetailView` | R17a (4 sections), R17d; R15 keys (`LoanDetailView` L1098, `InvestmentDetailView` L619, `MortgageTabbedContent`, `MigrationUtility`); tab roles on cards (UI #10); **EFUX Req 3**: statement entry inline in the cycle list (removes the L2/L3 modal layers) |
+| 4 | `/budgets/:tab?` | `BudgetsModal` | R15 key (L583); colour-only status gets text + icon (UI #12); `progress` rounds down for threshold labels |
+| 5 | `/bank` · `/bank/inbox` · `/bank/connections` | `BankImportModal` | the Plaid-script-on-render wrapper stays intact (audit skill) |
+| 6 | `/income` · `/fixed-expenses` | `IncomeManagementModal`, `FixedExpensesModal` | `FixedExpensesModal` 28 `useState` |
+| 7 | `/expenses` | current main screen | `ExpenseList` decomposition (`ExpenseRow` memo, filters, pagination; TECH-DEBT); R16 (**measure first**: close as "not needed" if pagination caps rows; otherwise virtualize above 200 rows, then `ActivityLogTable`, `LoanPaymentHistory`); R15 key (L222); `ExpenseForm` stays a **dialog** and is split: **EFUX Req 7** (`MedicalExpenseFields`, `InvoiceSection`, `AdvancedOptions`; R17f), **EFUX Req 2** (chip/checkbox people picker replaces the multi-select and `PersonAllocationModal`, its own PR), R15 keys (L944, L1421), `MoneyInput`/`DateInput` adoption |
+| 8 | `/` Home | (new) | net worth, cash flow this month, budget status, Needs Attention (P3.2) |
+
+- **AC per page:** deep link works; Back returns to where the user was; no file > 400 lines in the moved area; tests are
+  rewritten only where they opened the modal. **End:** `ModalContext` holds true dialogs only (expense form, confirm,
+  PDF viewer, version upgrade), which also ends its re-render fan-out (TECH-DEBT UI #11).
+
+### P3.2 Needs Attention inbox (replaces 8 banner types)
+
+- A single `GET /api/reminders` feed aggregated in `reminderService` (route + controller + `API_ENDPOINTS` + API doc row).
+  `NeedsAttention` renders on Home plus a header bell with a count. One shared row component with a primary action and
+  dismiss/snooze, and keyboard handling written once.
+- **AC:** every current reminder type appears; dismiss and snooze persist; keyboard test for the row once; the 8 banner
+  components are deleted; reminder docs and user guide updated.
+
+### P3.3 Remaining dialogs on the `Modal` shell (R5 re-scoped; EFUX Req 9)
+
+- Only dialogs that remain dialogs after P3.1 migrate to `Modal`/`useModalBehavior`, which must satisfy the
+  UxConsistency PBT guardrails (overlay, width, z-index). R5's 7 batches are replaced by this list.
+- **AC:** 0 hand-rolled overlays; `jsx-a11y` rules flipped to `error` (ledger).
+
+### P3.C Confirm and undo
+
+- `useConfirm()` (promise API over `ConfirmDialog`). Deletes of expenses, payments and budget rows get an **undo toast**
+  (held client-side 5–8s, then the API call). Create/update success uses the same `Toast` (TECH-DEBT UI #14).
+- **AC:** 0 `window.confirm`/`alert`; A0.2 rule to `error`.
+
+---
+
+## Phase 4 — Design System
+
+### P4-A Tokens and primitives (before P3.1 slice 1)
+
+1. **Semantic tokens** in `variables.css`: `--surface-{1,2,3}`, `--text-{primary,muted,inverse}`,
+   `--border-{subtle,strong}`, `--accent`, `--positive`, `--negative`, `--warning`; scales `--font-{xs…2xl}` (≤ 8),
+   `--radius-{sm,md,lg,full}`, `--space-*`, `--z-{dropdown,sticky,modal,toast}`; breakpoints 480/768/1024 documented
+   (TECH-DEBT UI #17). Each token has one light and one dark value in `variables.css` only; `color-scheme` stays declared
+   in CSS.
+2. **Primitives** in `frontend/src/components/ui/` with CSS Modules:
+   - `Button`, `IconButton` (requires `aria-label`, closes UI #7), `Card`, `Section`, `Stat`, `Badge`
+   - `Table` (sticky header, numeric alignment, empty/loading/error states)
+   - `Field` (label + hint + error, with `aria-invalid`/`aria-describedby` and a polite live region; closes UI #8)
+   - `MoneyInput` and `DateInput` (**EFUX Req 8**: replace the 3 amount inputs and the duplicated date + error blocks)
+   - `Money` and `DateText` (one formatter path, `en-CA`; closes UI #15)
+   - `Tabs` (`tablist`/`tab`/`aria-selected`/`aria-controls`; closes UI #10)
+   - `Dialog` (over `Modal`), `Toast`, `EmptyState`, `ErrorState`, `LoadingState`/`Skeleton` (closes UI #13)
+3. **Content guide** in `docs/development/`: button verbs and labels (TECH-DEBT UI #16), money/date display rules.
+4. **AC:** a dev-only `/dev/ui` route renders every primitive in both themes; Stylelint clean in `components/ui/`;
+   behaviour tests (focus, keyboard, disabled, aria wiring), not styling tests.
+
+### P4-B Page-by-page CSS migration (rides with each P3.1 slice)
+
+- The page's CSS becomes `*.module.css`: hex → semantic tokens, ad-hoc buttons/cards → primitives, `[data-theme='dark']`
+  blocks deleted, **dead selectors deleted** (closes the codebase-audit-2026-12 dead-CSS item; confirmed with grep and
+  the build, not blind). Components that render at varying widths use container queries; page layout uses only the
+  three breakpoints. Inline `style={{}}` removed where a primitive or class covers it.
+- **AC per page:** Stylelint clean for that page; dark audit finds 0 elements; production build checked; metrics lowered.
+  **End:** Stylelint rules to `error`; `App.css` keeps only shell layout.
+
+---
+
+## Phase 5 — Backend Domains, Events and Analytics
+
+### P5-D Domain modules (absorbs TECH-DEBT "BaseRepository" and codebase-audit-2026-12 R14)
+
+```
+backend/domains/
+  expenses/  budgets/  cards/  loans/  bank/  income/  analytics/  system/
+    each: routes, controller, services, repositories, schemas, index.js (public API)
+backend/shared/  db, logger, money, dates, httpError, asyncHandler, validate, repo (run/get/all helper)
+```
+
+- **Slice 0:** `shared/repo` helper (`run/get/all` returning Promises) — adopted per domain as it moves (not a
+  `BaseRepository` class; SQL stays explicit).
+- **Per domain (one PR):** `git mv` files, adopt the repo helper, keep re-export shims at old paths for one release, then
+  delete them. Order: system → income → budgets → expenses → loans → cards → analytics → bank.
+- **Rule:** cross-domain imports only through `index.js` (`no-restricted-imports`/`eslint-plugin-boundaries`, ratcheted).
+- **AC:** 0 controller → repository imports; 0 cross-domain deep imports; one router per domain in `server.js`.
+
+### P5-S Split oversized files (absorbs R17b and TECH-DEBT "split `createExpense`")
+
+- `anomalyDetectionService` → `analytics/anomaly/{baseline,strategies,grouping,formatting}.js` along its private-method groups.
+- `billingCycleController` → thin; logic into `cards/` services.
+- `expenseService.createExpense` → orchestration over pure helpers (validation, future months, balances), then side
+  effects; `expenseRepository`, `backupService`, `invoiceService` split by concern.
+- **AC:** no backend file > 800 lines; public surfaces unchanged; zero assertion changes.
+
+### P5-B Domain events (absorbs R13 and TECH-DEBT "activity-log hardening")
+
+- `shared/domainEvents` (`emit(type, payload)`, subscribers). The activity log, SSE broadcast and notifications become
+  subscribers; services `emit` instead of calling `logEvent`. Subscribers never throw to the emitter and log their own
+  failures, so the awaited/un-awaited question goes away.
+- **Safety net:** an integration test walks every POST/PUT/PATCH/DELETE route in `server.js` and asserts at least one
+  event; a second test asserts no route emits the same event type twice (the old controller + service duplication).
+- **AC:** `logEvent` is called only by its subscriber; mutating-routes-without-event metric 0; `unhandledRejection` hook
+  records nothing in a full backend run.
+
+### P5-A Analytics off the request path (absorbs R8 residual and HA Part C)
+
+- `monthly_category_totals` (year, month, category, method, total, count) maintained by a domain-event subscriber,
+  plus a rebuild script/migration. Anomaly baselines, trends, predictions and seasonal read it.
+- Cache completed years indefinitely, the current year with a 1h TTL, invalidated by events (HA C2).
+- **AC:** characterization tests **before** the switch; cold `/api/analytics/anomalies` < 500 ms and every full-history
+  endpoint < 500 ms on a production copy (HA C1); no `findAll()` in `analytics/`.
+
+---
+
+## Phase 6 — Types (optional)
+
+1. `// @ts-check` + JSDoc on `shared/` and `frontend/src/utils/`; `tsc --noEmit` job over those files.
+2. DTO types inferred from the zod schemas (D1), shared with the frontend query functions.
+3. `.js` → `.ts` per domain only after P5. Not required for this spec to be complete.
+
+---
+
+## Phase 7 — Historical Analytics (feature track; from historical-analytics-enhancements)
+
+Behaviour changes, built on P5-A. One requirement per PR; the full quality gate applies. Detailed requirement text and
+design (AD-1…AD-5) are in the [archived spec](../archive/historical-analytics-enhancements/spec.md); the summaries below
+are the plan of record.
+
+| ID | Requirement | Key acceptance |
+|---|---|---|
+| HA-A1 | Remove the 60-month seasonal cap | `?months=all` accepted (`analyticsController.js` L151); default unchanged |
+| HA-A2 | Remove the 365-day anomaly lookback cap | Raised cap (L243); default unchanged; latency < 500 ms |
+| HA-A3 | Weighted historical average in predictions | Exponential decay (24-month half-life) over SQL monthly totals |
+| HA-A4 | Configurable trends window | Optional `?historyMonths=N`; default 6 |
+| HA-B1 | Annual summary (multi-year) | **Check against the existing `/api/expenses/annual-summary` first**; extend, don't duplicate |
+| HA-B2 | Category evolution (decade heatmap) | year × category totals from summary table |
+| HA-B3 | Merchant loyalty timeline | first/last seen; active < 90 d, inactive 90–365 d, churned > 365 d |
+| HA-B4 | Spending velocity and acceleration | first/second differences of monthly totals |
+| HA-B5 | "This month in history" | same month across all years |
+| HA-B6 | Lifestyle phase detection | changepoint analysis over monthly totals |
+| HA-B7 | Long-term seasonal model | multi-year seasonal indices |
+| HA-B8 | Annual net position trend | income − (variable + fixed) per year |
+| HA-B9 | Lifetime spend per payment method | totals and first/last use per method |
+
+Frontend views live under `/reports/history` (P3.1 slice 2 creates `/reports`). Each new endpoint needs a route,
+controller, service, `API_ENDPOINTS` entry and an API doc row.
+
+---
+
+## Traceability Matrix
+
+Every open item from the superseded sources, and where it now lives. "Done" items are listed only where a reader might
+otherwise look for them.
+
+### codebase-quality-remediation (archived)
+
+| Item | State at consolidation | Destination |
+|---|---|---|
+| R1–R4, R6, R19–R31 | Done | — |
+| R5 Migrate modals to shell | Not started | **P3.3** (re-scoped: dialogs only) |
+| R7 Logging + error states | Not started | **P2.4** |
+| R8 Bound analytics queries | Done by codebase-audit-2026-12 PR 6 (prediction bounded; anomaly once per run, 1.25 s) | Residual → **P5-A** |
+| R9 `asyncHandler` | 1 of 24 | **P1-E** |
+| R10 Stop leaking `error.message` | Built 2026-11-29 | — |
+| R11 Consolidate transactions | Not started | **P1-T** |
+| R12 `createExpense` error masking | Not started | **P1-E** (expense controller slice) |
+| R13 Activity-log fire-and-forget | Not started (`logEvent` never throws, per audit 2026-12 R4) | **P5-B** |
+| R14 Parameterize `${months}` | Not started | **P1-V** (merchant-analytics slice) |
+| R15 Index keys | Not started | **P3.1** slices 1, 2, 3, 4, 7 (sites listed there) |
+| R16 Virtualize long lists | Not started | **P3.1** slice 7 (measure first) |
+| R17 Mega-components | Not started | **P3.1** (17a, c, d, e, f), **P5-S** (17b) |
+| R18 Duplicate `findById` | Not started | **A0.5** |
+| Lint ratchet ledger | Active | [Lint Ratchet Ledger](#lint-ratchet-ledger) |
+
+### expense-form-ux-improvements (archived)
+
+| Item | State | Destination |
+|---|---|---|
+| Req 1, 4, 5, 6 | Done | — |
+| Req 2 Chip people picker | Not started | **P3.1** slice 7 (own PR) |
+| Req 3 Inline statement entry | Not started | **P3.1** slice 3 |
+| Req 7 Split `ExpenseForm` | Not started | **P3.1** slice 7 |
+| Req 8 `MoneyInput` / `DateInput` | Not started | **P4-A** |
+| Req 9 Shared `Modal` | Shell built (R4); adoption pending | **P3.3** |
+
+### historical-analytics-enhancements (archived)
+
+| Item | State | Destination |
+|---|---|---|
+| A1–A4 | Not started (caps verified present) | **P7** HA-A1…A4 |
+| B1–B9 | Not started | **P7** HA-B1…B9 |
+| C1 Query performance | Not started | **P5-A** |
+| C2 Caching | Not started | **P5-A** |
+
+### codebase-audit-2026-12 (archived, closed) — items it left open
+
+| Item | Destination |
+|---|---|
+| R15 dead-CSS cleanup | **P4-B** |
+| R19 Prettier `format:check` | **A0.4** (D7) |
+| R14 repository helper | **P5-D** slice 0 |
+| R18 mega-components | **P3.1** / **P5-S** |
+| R20 SHA-pin `dorny/paths-filter`; R13 restore sync fs calls; Dependency Review first real run | TECH-DEBT |
+
+### docs/TECH-DEBT.md
+
+| Item | Destination |
+|---|---|
+| Backend: `asyncHandler` + typed errors | P1-E |
+| Backend: transactions + serialization (2026-11-07 note) | P1-T |
+| Backend: `BaseRepository` | P5-D (repo helper) |
+| Backend: split `createExpense` | P5-S |
+| Backend: parallelize serial awaits | Done for `_validatePeopleExist`; the rest via gate G3/G4 |
+| Backend: validators consistency | P1-V |
+| Backend: activity-log hardening | P5-B |
+| Backend: magic numbers; log redaction | **Stays in TECH-DEBT** |
+| Frontend: mega-components (`ExpenseForm`, `FinancialOverviewModal`, `ExpenseList`) | P3.1 slices 3, 7 |
+| Frontend: shared `useFetchData` | P2 (TanStack Query replaces it) |
+| Frontend: error-state UI | P2.4 |
+| Frontend: split/selectorize `SharedDataContext` | P2.3 (deleted) |
+| Frontend: API-calling standardization | P2 + D9 |
+| Frontend: `SearchBar` prop drilling | P3.0 (URL filters) |
+| Frontend: memoize per-render work | Gate G3/G4, measured |
+| Frontend: `console.*` → logger | P2.4 |
+| Frontend: list virtualization | P3.1 slice 7 (R16) |
+| UI #6 `TaxDeductible` render cost | P3.1 slice 2 |
+| UI #7 icon-button names | P4-A `IconButton` + G3 |
+| UI #8 form error wiring | P4-A `Field` |
+| UI #9 modal semantics | P3.3 |
+| UI #10 tab roles | P4-A `Tabs` |
+| UI #11 `ModalContext` fan-out | P3.1 end state |
+| UI #12 colour-only budget status | P3.1 slice 4 |
+| UI #13 loading UI | P4-A `LoadingState`/`Skeleton` |
+| UI #14 success feedback | P3.C `Toast` |
+| UI #15 duplicate formatters | P4-A `Money`/`DateText` |
+| UI #16 labels/terminology | P4-A content guide |
+| UI #17 units/breakpoints | P4-A tokens |
+| UI #18 mobile overflow | P3.0 |
+| UI #19 login logo dimensions | **Stays in TECH-DEBT** |
+| CI: `node_modules` caching, timing delta, SHA pin, PBT caching, SARIF | **Stays in TECH-DEBT** |
+| Backup controller restore test timeout | **Stays in TECH-DEBT** |
+| Doc/config drift (versioning, port defaults) | **Stays in TECH-DEBT** |
+
+---
+
+## Lint Ratchet Ledger
+
+Rules held at `warn` until the item that clears them, which flips them to `error`. Counts re-measured 2026-12-11
+(`npx eslint . -f json`, grouped by rule); CI caps the total with `--max-warnings` (491), lowered whenever warnings are fixed.
+
+| Rule | Warnings | Clears with |
+|---|---|---|
+| ~~`no-dupe-class-members`~~ | ~~2~~ → **0, now `error`** | ✅ A0.5 |
+| `no-console` (frontend) | 1 (`utils/errorHandler.js`) | P2.4 |
+| `react/no-array-index-key` | 40 | P3.1 slices (R15 sites) + P4-B |
+| `jsx-a11y/*` (7 rules) | 201 | P3.3 + P4-A |
+| `react-hooks/*` (5 rules) | 128 | P2.3 + P3.1 |
+| Controller `.message` matching (new, A0.2) | 122 (arch budget) | P1-E |
+| `max-lines` (new, A0.2) | 25 components > 400, 8 backend > 800 (arch budget) | P3.1 + P5-S |
+| `confirm`/`alert` (new, A0.2) | 11 (arch budget) | P3.C |
+| Stylelint `color-no-hex`, `declaration-no-important` (new, A0.2) | 1,741 / 72 (arch budget) | P4-B |
+| `no-unused-vars` 82, `react/no-unescaped-entities` 22, `no-control-regex` 8, `no-case-declarations` 4, `no-useless-escape` 3, `no-async-promise-executor` 1, unused disable directive 1 | 121 | Opportunistic, in any slice touching the file (G4) |
+
+---
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Long migrations stall halfway with two patterns live | Ratchets; each phase ends with the old path deleted and rules at `error` (phase exit gate) |
+| The gate slows delivery so much that slices stop | Slices stay small; G1 baselines are copied from the metrics script; G5 uses the review agents; the gate is never waived, but a slice can be split |
+| Router migration breaks muscle memory | P3.0 keeps `/` identical; Home lands last; changelog + user guide per slice |
+| Query cache shows stale data in new ways | `staleTime` 30s; SSE invalidation is the main freshness path; P2.2 tests |
+| Transaction serialization adds latency under load | P1-T concurrency test + G1/G4 latency comparison on a production copy |
+| Domain move creates huge diffs | `git mv` + shims; no logic in move PRs |
+| CSS regressions that screenshots miss | Production build + computed-style dark audit + real-width checks per page |
+| Analytics caps removed before summary tables exist | P7 depends on P5-A (enforced by sequencing) |
+
+---
+
+## Progress Tracking
+
+| ID | Item | Status | PR | Notes |
+|---|---|---|---|---|
+| A0.1 | Arch metrics script + budget | ✅ Built | | Branch `feature/a01-arch-metrics`; PR not opened yet. 21 metrics (20 budgeted), CI step in the ESLint job, lint cap 514 → 491 |
+| A0.2 | Lint/Stylelint guardrails at warn | ☐ | | |
+| A0.3 | PR template with quality gate | ☐ | | |
+| A0.4 | Prettier (D7) | ☐ | | |
+| A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
+| P1-E | Errors (R9: 1/24 done; + R12) | ◐ | | `peopleController` done under R9 |
+| P1-V | Validation (+ R14) | ☐ | | |
+| P1-T | One transaction path (R11, D8) | ☐ | | |
+| P1-M | Rounded aggregates + money math | ☐ | | |
+| P1-M2 | Cents go/no-go | ☐ | | |
+| P2.1 | TanStack Query + `plaid.status` | ☐ | | |
+| P2.2 | SSE → invalidation | ☐ | | |
+| P2.3 | Resource migrations (8) | ☐ | | |
+| P2.4 | Error states + logger (R7) | ☐ | | |
+| P3.0 | Router + shell + URL filters | ☐ | | |
+| P3.1 | Pages (8) | ☐ | | |
+| P3.2 | Needs Attention inbox | ☐ | | |
+| P3.3 | Remaining dialogs on shell (R5) | ☐ | | |
+| P3.C | Confirm/undo/toast | ☐ | | |
+| P4-A | Tokens + primitives (+ EFUX Req 8) | ☐ | | |
+| P4-B | Per-page CSS migration | ☐ | | Tracks P3.1 |
+| P5-D | Domain modules (8) + repo helper | ☐ | | |
+| P5-S | Split oversized files | ☐ | | |
+| P5-B | Domain events (R13) | ☐ | | |
+| P5-A | Analytics summary tables (HA-C) | ☐ | | |
+| P6 | Types | ☐ | | Optional |
+| P7 | Historical analytics (13 reqs) | ☐ | | After P5-A |
+
+## Slice Log
+
+One entry per merged slice (G7). Newest first.
+
+| Date | Slice | PR | Baseline → after | Review (H/M fixed, L accepted) | Found, not fixed → destination |
+|---|---|---|---|---|---|
+| 2026-12-11 | A0.1 (+ A0.5) | not opened | New ratchet: 20 budgeted metrics at their measured values (`arch-budget.json`); ESLint cap 514 → 491; `no-dupe-class-members` warn → error. G1 corrected 5 plan numbers (see Baseline Metrics note). Script runs in ~0.4 s; 106/106 script tests pass; regression probe (an added `window.confirm`) fails the check with exit 1 | code-review agent: 0 issues. It confirmed identical counts with CRLF and LF line endings and with a CI checkout (no untracked files are counted). Accepted known approximations: a `ROUND(` on the line before its `SUM(` counts as unrounded; a `className` template with `${…}` before the overlay class isn't counted | Silent `catch` blocks have no metric yet → P2.4 should add one when it defines the error-state pattern |
+
+## Phase Retros
+
+Added at each phase exit (phase exit gate step 5).

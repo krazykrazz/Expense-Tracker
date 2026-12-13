@@ -49,6 +49,16 @@ After deploying the application via Docker, access it at http://localhost:2424 i
 3. The form remembers your last used payment method
 4. For credit card expenses, optionally enter a **Posted Date** (under **Advanced Options**) if different from the transaction date. If the card is connected to Bank Import, the bank's posted date replaces it when the expense is linked to the settled transaction. In the list, hover the card's pill to see it; a small **→ Nov 2** next to the pill means the expense posts on the *next* statement (it needs the card's billing cycle day)
 
+### Splitting a Receipt Across Categories
+
+When one receipt covers several categories (groceries, pet food and household items on the same Costco receipt), click **Split across categories** at the top of the Add Expense form. What you already typed carries over.
+
+1. Enter the date, place and payment method once, and the **Receipt total**
+2. Give each category its amount (and an optional note). **+ Add another category** adds a row; at least two are kept
+3. The form shows how much is left to allocate. **Add N Expenses** is enabled when the parts add up to the receipt total
+
+Each part is saved as its own expense with the shared date, place and payment method, and is independent afterwards: edit or delete one without touching the others. Splitting doesn't offer reimbursement, insurance, people or invoice details; add those by editing a saved expense. If the charge is already in the Bank Import Inbox, use **Add → Split across categories** there instead: it adds the parts and links them to the bank charge in one step. Parts entered here are matched to a bank charge later with the Inbox's **Match several expenses…**.
+
 ### Editing and Deleting
 
 - **Edit**: Click the pencil button on the expense's row
@@ -189,7 +199,7 @@ Click the bank icon → **Inbox**. It has three filters:
 
 **Not an expense** on a To review row finishes it the same way as Done. If a bank hasn't sent anything new for a while (or needs a login), a strip at the top says so with a **Log in again** / **Reconnect** button, so a missing payment isn't overlooked. Deposits show their most likely action, with the rest under **More…**. Each row is one bank transaction:
 
-- **Add**: creates an expense, with the place, date and a suggested category filled in. The place is the one you used before for the same bank description, or an existing place it starts with (e.g. "Sobeys" for "SOBEYS #4123").
+- **Add**: creates an expense, with the place, date and a suggested category filled in. The place is the one you used before for the same bank description, or an existing place it starts with (e.g. "Sobeys" for "SOBEYS #4123"). For a receipt that covered several categories, use **Split across categories** in the same form: give each category its amount, and when the parts add up to the bank's charge, one expense per category is added and all of them are linked to the charge.
 - **Match**: links it to an expense you already logged, a planned **fixed expense** (records when it actually landed; for a fixed expense linked to a loan you also choose whether the payment is the one already logged for the loan, or is recorded as a new loan payment at the bank's date and amount) or expected **income** (for deposits). A loan payment the bank confirmed shows a bank icon in the loan's Payment History. An expense you entered a few cents off the bank's amount is still offered (after exact ones); **Match & use $25.50** also fixes its amount.
 - **Add income**: records an unplanned deposit as income.
 - **Apply to insurance** (on a deposit): an insurer paying medical claims. Tick the claims it pays (an exact match is pre-selected), check the amounts add up to the deposit, and apply: the claims become Paid with their out-of-pocket and each person's share updated. The expense shows the reimbursement, with **Undo** in its edit form.

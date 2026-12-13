@@ -5,7 +5,7 @@ import { CATEGORIES } from '../../../utils/constants';
  * Add a bank transaction as an expense: place, category, date and notes, pre-filled from the bank and history.
  * @param {{txn: object, onSubmit: Function, onCancel: Function, busy: boolean, warnCardPayment?: boolean}} props
  */
-const AddExpenseForm = ({ txn, onSubmit, onCancel, busy, warnCardPayment = false }) => {
+const AddExpenseForm = ({ txn, onSubmit, onSplit, onCancel, busy, warnCardPayment = false }) => {
   const [fields, setFields] = useState({
     place: txn.place,
     type: txn.suggestedCategory || '',
@@ -38,6 +38,11 @@ const AddExpenseForm = ({ txn, onSubmit, onCancel, busy, warnCardPayment = false
       <div className="inbox-form-actions">
         <button type="submit" className="bank-import-primary" disabled={busy || !fields.type}>Add expense</button>
         <button type="button" className="bank-import-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+        {onSplit && (
+          <button type="button" className="bank-import-link" onClick={onSplit} disabled={busy} title="The receipt covered several categories: add one expense for each">
+            Split across categories
+          </button>
+        )}
       </div>
     </form>
   );

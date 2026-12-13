@@ -6,6 +6,7 @@ import * as plaidApi from '../../services/plaidApi';
 vi.mock('../../services/plaidApi', () => ({
   getInbox: vi.fn(),
   addInboxTransaction: vi.fn(),
+  addInboxTransactionAsSplit: vi.fn(),
   matchInboxTransaction: vi.fn(),
   matchInboxTransactionToFixed: vi.fn(),
   matchInboxTransactionToIncome: vi.fn(),
@@ -581,6 +582,68 @@ describe('ImportInbox', () => {
       fireEvent.click(within(rows[0]).getByRole('button', { name: 'Match' }));
       expect(within(screen.getByTestId('split-offer')).getByRole('button', { name: 'Match several expenses…' })).toHaveClass('bank-import-secondary');
       expect(within(rows[1]).queryByRole('button', { name: 'Match' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('adding a charge as one expense per category', () => {
+    const receipt = (overrides = {}) => txn({ amount: 100, place: 'Costco', suggestedCategory: 'Groceries', ...overrides });
+    const openSplit = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Split across categories' }));
+    };
+
+    it('adds the parts once they add up to the charge, with the bank place and date, and refreshes expenses', async () => {
+      const onExpensesChanged = vi.fn();
+      plaidApi.getInbox
+        .mockResolvedValueOnce({ transactions: [receipt()], hiddenUnmapped: 0 })
+        .mockResolvedValue({ transactions: [], hiddenUnmapped: 0 });
+      plaidApi.addInboxTransactionAsSplit.mockResolvedValue({ transaction: {}, expenses: [{ id: 1 }, { id: 2 }] });
+
+      renderInbox({ onExpensesChanged });
+      await openSplit();
+      const add = screen.getByRole('button', { name: 'Add 2 expenses' });
+      expect(add).toBeDisabled();
+      expect(screen.getByRole('status')).toHaveTextContent('$100.00 left to allocate');
+
+      fireEvent.change(screen.getAllByLabelText(/^Amount/)[0], { target: { value: '70.25' } });
+      fireEvent.change(screen.getByLabelText('Category 2 *'), { target: { value: 'Pet Care' } });
+      fireEvent.change(screen.getAllByLabelText(/^Amount/)[1], { target: { value: '29.75' } });
+      expect(add).toBeEnabled();
+      fireEvent.click(add);
+
+      await waitFor(() => expect(plaidApi.addInboxTransactionAsSplit).toHaveBeenCalledWith(1, {
+        place: 'Costco',
+        date: '2026-10-10',
+        parts: [{ type: 'Groceries', amount: 70.25, notes: '' }, { type: 'Pet Care', amount: 29.75, notes: '' }]
+      }));
+      await waitFor(() => expect(screen.queryByText('Costco')).not.toBeInTheDocument());
+      expect(onExpensesChanged).toHaveBeenCalled();
+    });
+
+    it('does not add parts that are over or short of the charge', async () => {
+      plaidApi.getInbox.mockResolvedValue({ transactions: [receipt()], hiddenUnmapped: 0 });
+
+      renderInbox();
+      await openSplit();
+      fireEvent.change(screen.getAllByLabelText(/^Amount/)[0], { target: { value: '70' } });
+      fireEvent.change(screen.getAllByLabelText(/^Amount/)[1], { target: { value: '31' } });
+
+      expect(screen.getByRole('status')).toHaveTextContent('$1.00 over the total');
+      expect(screen.getByRole('button', { name: 'Add 2 expenses' })).toBeDisabled();
+    });
+
+    it('keeps the form open and shows the reason when the server refuses', async () => {
+      plaidApi.getInbox.mockResolvedValue({ transactions: [receipt()], hiddenUnmapped: 0 });
+      plaidApi.addInboxTransactionAsSplit.mockRejectedValue(new Error('This bank transaction changed meanwhile.'));
+
+      renderInbox();
+      await openSplit();
+      fireEvent.change(screen.getAllByLabelText(/^Amount/)[0], { target: { value: '60' } });
+      fireEvent.change(screen.getAllByLabelText(/^Amount/)[1], { target: { value: '40' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add 2 expenses' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('This bank transaction changed meanwhile.');
+      expect(screen.getByTestId('add-split-form')).toBeInTheDocument();
     });
   });
 

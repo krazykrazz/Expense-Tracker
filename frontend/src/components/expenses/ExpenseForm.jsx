@@ -62,7 +62,7 @@ const FUTURE_MONTHS_OPTIONS = [
   { value: 12, label: "12" }
 ];
 
-const ExpenseForm = ({ onExpenseAdded, onClose, people: propPeople, expense = null }) => {
+const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, expense = null }) => {
   const isEditing = !!expense;
   const { openFinancialOverview } = useModalContext();
   
@@ -904,6 +904,11 @@ const ExpenseForm = ({ onExpenseAdded, onClose, people: propPeople, expense = nu
   return (
     <div className="expense-form-container">
       <h2>{isEditing ? 'Edit Expense' : 'Add New Expense'}</h2>
+      {onSplit && !isEditing && (
+        <button type="button" className="split-expense-link split-expense-entry" onClick={() => onSplit(formData)}>
+          Split across categories
+        </button>
+      )}
       {isEditing && <BankSplit expense={expense} disabled={isSubmitting} onChanged={onClose} />}
       {isEditing && expense?.bankLink && ['added', 'matched'].includes(expense.bankLink.status) && !expense.bankLink.split && !expense.bankLink.removed && (
         <UnlinkFromBank

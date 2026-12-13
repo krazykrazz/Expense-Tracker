@@ -17,6 +17,8 @@ const expenseAggregationService = require('./expenseAggregationService');
 const expenseCategoryService = require('./expenseCategoryService');
 const activityLogService = require('./activityLogService');
 const { getDatabase, withTransaction } = require('../database/db');
+const dbHelper = require('../utils/dbHelper');
+const { fail } = require('../utils/httpError');
 
 /**
  * ExpenseService Facade
@@ -381,6 +383,45 @@ class ExpenseService {
     } catch (error) {
       throw Object.assign(new Error('Failed to create future expenses. Please try again.'), { statusCode: 500, expose: true });
     }
+  }
+
+  /**
+   * Create one expense per category from a single receipt. The parts share the date, place and payment method;
+   * each becomes an independent expense, and all are created or none.
+   * @param {{date: string, posted_date?: string, place?: string, payment_method_id?: number, method?: string}} shared
+   * @param {Array<{type: string, amount: number|string, notes?: string}>} parts at least two
+   * @returns {Promise<object[]>} the created expenses, in the order of the parts
+   * @throws {Error} 400 when the split or any of its expenses is invalid
+   */
+  async createSplitExpenses(shared, parts) {
+    if (!Array.isArray(parts) || parts.length < 2 || parts.some(part => !part || typeof part !== 'object')) {
+      throw fail('A split needs at least two parts', 400);
+    }
+
+    const { date, posted_date, place, payment_method_id, method } = shared;
+    const expensesData = parts.map(({ type, amount, notes }) => ({ date, posted_date, place, payment_method_id, method, type, amount, notes }));
+
+    try {
+      expensesData.forEach(expenseData => this.validateExpense(expenseData));
+      this.validatePostedDate(expensesData[0]);
+      await this._resolvePaymentMethod(expensesData[0]);
+    } catch (error) {
+      throw fail(error.message, 400);
+    }
+
+    const db = await getDatabase();
+    const created = await dbHelper.runInTransaction(async () => {
+      const expenses = [];
+      for (const expenseData of expensesData) {
+        expenses.push(await this._createSingleExpense(expenseData, null, { dbConnection: db, skipSideEffects: true }));
+      }
+      return expenses;
+    });
+
+    for (const expense of created) {
+      await this._logExpenseAdded(expense, expense.method);
+    }
+    return created;
   }
 
   /**

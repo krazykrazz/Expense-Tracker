@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.41.0] - 2026-12-13
+
+### Added
+
+- In the Bank Import Inbox, Add → Split across categories adds a charge as one expense per category and links them all to the bank charge, so a mixed receipt no longer has to be entered by hand first
+- Split one receipt across several categories: Add Expense has a Split across categories option that saves a separate expense for each category, and only saves when the parts add up to the receipt total
+
+### Changed
+
+- The floating Add Expense button is back on desktop, so adding an expense to a long list no longer means scrolling up to the header
+
 ## [1.40.2] - 2026-12-12
 
 ### Changed

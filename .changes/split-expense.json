@@ -1,1 +1,0 @@
-{ "type": "added", "summary": "Split one receipt across several categories: Add Expense has a Split across categories option that saves a separate expense for each category, and only saves when the parts add up to the receipt total" }

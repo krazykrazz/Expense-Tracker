@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.41.0",
+    "date": "December 13, 2026",
+    "added": [
+      "In the Bank Import Inbox, Add → Split across categories adds a charge as one expense per category and links them all to the bank charge, so a mixed receipt no longer has to be entered by hand first",
+      "Split one receipt across several categories: Add Expense has a Split across categories option that saves a separate expense for each category, and only saves when the parts add up to the receipt total"
+    ],
+    "changed": [
+      "The floating Add Expense button is back on desktop, so adding an expense to a long list no longer means scrolling up to the header"
+    ],
+    "fixed": [],
+    "security": [],
+    "removed": []
+  },
+  {
     "version": "1.40.2",
     "date": "December 12, 2026",
     "added": [],
@@ -96,17 +110,6 @@
     "added": [],
     "changed": [
       "Calmer Financial Overview: icons and colour only where something needs attention, kids' savings collapsed, one bank-balance time per card, clearer card and account wording, fixes a wrapped bank icon and legend rounding"
-    ],
-    "fixed": [],
-    "security": [],
-    "removed": []
-  },
-  {
-    "version": "1.37.0",
-    "date": "December 3, 2026",
-    "added": [],
-    "changed": [
-      "Security and reliability hardening: login throttling and session revocation, single-use sync stream tickets, minimal public health output, no raw error text in 500 responses, atomic migrations, safer backup restore, faster analytics, smaller main bundle, CI security scanning"
     ],
     "fixed": [],
     "security": [],

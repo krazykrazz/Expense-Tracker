@@ -222,6 +222,14 @@ const addAsExpense = asyncHandler(async (req, res) => {
 });
 
 /**
+ * POST /api/plaid/inbox/:id/add-split
+ * Body: { parts: [{ type, amount, notes? }] (at least two, adding up to the charge), place?, date? }
+ */
+const addAsSplit = asyncHandler(async (req, res) => {
+  res.status(201).json(await plaidSplitService.addAsSplit(idParam(req), req.body || {}, tabIdOf(req)));
+});
+
+/**
  * POST /api/plaid/inbox/:id/match
  * Body: { expenseId, updateAmount? } (updateAmount: also set a plain expense's amount to the bank's)
  */
@@ -423,6 +431,7 @@ module.exports = {
   saveSyncSettings,
   getInbox,
   addAsExpense,
+  addAsSplit,
   matchToExpense,
   matchToFixedExpense,
   matchToIncome,

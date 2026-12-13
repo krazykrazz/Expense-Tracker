@@ -4,10 +4,13 @@ const expenseRepository = require('../repositories/expenseRepository');
 const expenseService = require('./expenseService');
 const dbHelper = require('../utils/dbHelper');
 const logger = require('../config/logger');
+const { getDatabase } = require('../database/db');
 const { toCents, round2 } = require('../utils/money');
 const { transactionDate, expenseDateWindow, dayDiff } = require('../utils/plaidMatching');
 const { chargedCents, suggestParts } = require('../utils/splitCharge');
-const { fail, money, describeTxn, exclusive, logReview, postedDateFor } = require('./plaidInboxSupport');
+const {
+  fail, asInputError, money, defaultPlace, describeTxn, exclusive, requireNew, logReview, postedDateOnAdd, postedDateFor
+} = require('./plaidInboxSupport');
 
 const CHANGED = 'This bank transaction changed meanwhile. Refresh the Inbox and try again.';
 const LIST_LIMIT = 40;
@@ -118,6 +121,68 @@ class PlaidSplitService {
       result.set(row.id, { suggested: suggestParts(fits, bankCents, 2) !== null });
     }
     return result;
+  }
+
+  /**
+   * Add a charge still to review as several new expenses, one per category, when the user knows what the receipt
+   * covered. The parts must add up to the charge to the cent. They share the date and place; the largest is the bank
+   * row's main expense, as in a split matched from the Inbox. The expenses and the bank links commit together or not at all.
+   * @param {number} id bank transaction id
+   * @param {{place?: string, date?: string, parts: Array<{type: string, amount: number, notes?: string}>}} input
+   * @returns {Promise<{transaction: object, expenses: object[]}>} the expenses in the order of the parts
+   */
+  async addAsSplit(id, input = {}, tabId = null) {
+    return exclusive(id, async () => {
+      const txn = await requireNew(id);
+      if (!(txn.amount > 0)) throw fail('Refunds and credits cannot be added as expenses', 400);
+      if (!txn.paymentMethodId) throw fail('Map this bank account to a payment method first', 400);
+
+      const { parts } = input;
+      if (!Array.isArray(parts) || parts.length < 2) throw fail('A split needs at least two parts', 400);
+      if (parts.some(part => !part || typeof part !== 'object' || !Number.isFinite(Number(part.amount)))) {
+        throw fail('Each part needs a category and an amount', 400);
+      }
+      const partsCents = parts.reduce((sum, part) => sum + toCents(part.amount), 0);
+      if (partsCents !== toCents(txn.amount)) {
+        throw fail(`The parts add up to ${money(partsCents / 100)} but the charge is ${money(txn.amount)}`, 400);
+      }
+
+      const date = input.date || transactionDate(txn);
+      const place = typeof input.place === 'string' ? input.place.trim() : defaultPlace(txn);
+      const postedDate = postedDateOnAdd(txn, date);
+
+      const added = await dbHelper.runInTransaction(async (tx) => {
+        const created = [];
+        try {
+          for (const part of parts) {
+            created.push(await expenseService.createExpenseInTransaction({
+              date,
+              posted_date: postedDate,
+              place: place || null,
+              notes: typeof part.notes === 'string' && part.notes.trim() ? part.notes.trim() : null,
+              amount: part.amount,
+              type: part.type,
+              payment_method_id: txn.paymentMethodId
+            }, await getDatabase(), tabId));
+          }
+        } catch (err) {
+          throw asInputError(err);
+        }
+        const [primary, ...others] = [...created].sort((a, b) => b.expense.amount - a.expense.amount || a.expense.id - b.expense.id);
+        if (!(await plaidRepository.resolveTransaction(id, 'added', primary.expense.id, tx))) throw fail(CHANGED, 409);
+        await plaidSplitRepository.insertParts(tx, id, others.map(({ expense }) => expense.id));
+        return { created, primaryExpenseId: primary.expense.id };
+      });
+
+      for (const { logCreated } of added.created) await logCreated();
+      const expenses = added.created.map(({ expense }) => expense);
+      await logReview(
+        txn, 'add_split',
+        `Added bank transaction ${describeTxn(txn)} as ${expenses.length} expenses, one per category`,
+        { expenseIds: expenses.map(expense => expense.id), primaryExpenseId: added.primaryExpenseId, total: txn.amount }
+      );
+      return { transaction: await plaidRepository.findTransactionById(id), expenses };
+    });
   }
 
   /** Validate the request: positive, distinct integer ids. */

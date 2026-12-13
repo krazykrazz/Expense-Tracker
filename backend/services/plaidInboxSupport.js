@@ -63,7 +63,7 @@ async function requireNew(id, { settled = false } = {}) {
 /**
  * Activity log for an inbox decision. Entity `plaid_transaction` is routed as `plaid`, so open inboxes in
  * other tabs refresh. Side effects (expense_added, fixed_expense_updated, ...) are logged by their services.
- * @param {'add'|'match'|'match_split'|'split_added'|'split_removed'|'match_fixed'|'match_income'|'add_income'|'card_payment'|'insurance'|'insurance_undone'|'reimbursement'|'reimbursement_undone'|'loan_balance'|'loan_balance_undone'|'bucket'|'ignore'|'unignore'|'settled'|'pending_changed'|'amount_changed'|'posted_date'|'cancelled_keep'|'cancelled_delete'|'settle_failed'} action
+ * @param {'add'|'add_split'|'match'|'match_split'|'split_added'|'split_removed'|'match_fixed'|'match_income'|'add_income'|'card_payment'|'insurance'|'insurance_undone'|'reimbursement'|'reimbursement_undone'|'loan_balance'|'loan_balance_undone'|'bucket'|'ignore'|'unignore'|'settled'|'pending_changed'|'amount_changed'|'posted_date'|'cancelled_keep'|'cancelled_delete'|'settle_failed'} action
  */
 async function logReview(txn, action, description, extra = {}) {
   await activityLogService.logEvent('plaid_transaction_updated', 'plaid_transaction', txn.id, description, {
@@ -99,6 +99,14 @@ async function postedDateFor(expense, bankPostedDate, plaidAccountId) {
 }
 
 /**
+ * The posted date an expense added from a staged transaction gets: a settled credit card charge keeps the bank's
+ * posting date when it differs from the purchase date. A pending charge has no posting date yet; it is set when it settles.
+ * @returns {(string|null)}
+ */
+const postedDateOnAdd = (txn, purchaseDate) =>
+  (!txn.pending && txn.paymentMethodType === 'credit_card' && txn.date > purchaseDate ? txn.date : null);
+
+/**
  * Posted date for a card charge that settled without one from the bank (Wealthsimple, settled from the balance):
  * the expense form's estimate (next business day after the purchase), but not after `today`, when the settlement
  * was seen. A posted date already on the expense is kept.
@@ -112,5 +120,5 @@ function estimatedPostedDate(expense, today) {
 
 module.exports = {
   fail, asInputError, round2, defaultPlace, incomeDescription, money, describeTxn, exclusive, requireNew, logReview,
-  postedDateChange, postedDateFor, estimatedPostedDate
+  postedDateChange, postedDateOnAdd, postedDateFor, estimatedPostedDate
 };

@@ -4,6 +4,7 @@ import { INBOX_ACTIONS } from './inboxActions';
 
 vi.mock('../../../services/plaidApi', () => ({
   addInboxTransaction: vi.fn(),
+  addInboxTransactionAsSplit: vi.fn(),
   matchInboxTransaction: vi.fn(),
   matchInboxTransactionToFixed: vi.fn(),
   matchInboxTransactionToIncome: vi.fn(),
@@ -24,6 +25,7 @@ describe('INBOX_ACTIONS', () => {
 
   it.each([
     ['add', 'addInboxTransaction', { type: 'Groceries' }],
+    ['add-split', 'addInboxTransactionAsSplit', { parts: [{ type: 'Groceries', amount: 60 }, { type: 'Gifts', amount: 40 }] }],
     ['match', 'matchInboxTransaction', 42],
     ['match-fixed', 'matchInboxTransactionToFixed', 9],
     ['match-income', 'matchInboxTransactionToIncome', { incomeSourceId: 3, updateAmount: true }],
@@ -75,7 +77,7 @@ describe('INBOX_ACTIONS', () => {
 
   it('has exactly the actions the Inbox row offers', () => {
     expect(Object.keys(INBOX_ACTIONS).sort()).toEqual(
-      ['add', 'add-income', 'bucket', 'card-payment', 'contribution', 'ignore', 'insurance', 'loanBalance', 'match', 'match-fixed', 'match-income', 'reimbursement', 'split', 'unignore']
+      ['add', 'add-income', 'add-split', 'bucket', 'card-payment', 'contribution', 'ignore', 'insurance', 'loanBalance', 'match', 'match-fixed', 'match-income', 'reimbursement', 'split', 'unignore']
     );
   });
 });

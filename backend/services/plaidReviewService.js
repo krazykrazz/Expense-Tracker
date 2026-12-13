@@ -15,7 +15,7 @@ const { toCents, transactionDate, isFixedCandidate, isDeposit, isIncomeCandidate
 const { INCOME_CATEGORIES } = require('../utils/constants');
 const { BUCKETS } = require('../utils/plaidClassification');
 const {
-  fail, asInputError, round2, money, defaultPlace, describeTxn, exclusive, requireNew, logReview, postedDateFor, incomeDescription
+  fail, asInputError, round2, money, defaultPlace, describeTxn, exclusive, requireNew, logReview, postedDateOnAdd, postedDateFor, incomeDescription
 } = require('./plaidInboxSupport');
 
 /**
@@ -41,9 +41,7 @@ class PlaidReviewService {
 
       const date = input.date || transactionDate(txn);
       const place = typeof input.place === 'string' ? input.place.trim() : defaultPlace(txn);
-      // Credit card expenses keep the bank's posting date when it differs from the purchase date (a pending
-      // charge has no posting date yet; it is set when it settles)
-      const postedDate = !txn.pending && txn.paymentMethodType === 'credit_card' && txn.date > date ? txn.date : null;
+      const postedDate = postedDateOnAdd(txn, date);
 
       // The expense and its bank link commit together: if a sync changed the row meanwhile, the expense
       // (and its card balance update) rolls back, so no expense exists without its bank row

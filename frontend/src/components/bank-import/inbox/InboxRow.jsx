@@ -5,6 +5,7 @@ import {
 } from '../CardPaymentActions';
 import { formatDate } from '../../../utils/formatters';
 import AddExpenseForm from './AddExpenseForm';
+import AddSplitForm from './AddSplitForm';
 import AddIncomeForm from './AddIncomeForm';
 import InsuranceClaimsPicker from './InsuranceClaimsPicker';
 import ReimbursementPicker from './ReimbursementPicker';
@@ -132,7 +133,7 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
         <div className="inbox-row-actions">
           {filter === 'new' ? (
             <>
-              {txn.canAdd && <button className="bank-import-secondary" onClick={() => toggle('add')} disabled={busy} aria-expanded={isOpen('add')}>Add</button>}
+              {txn.canAdd && <button className="bank-import-secondary" onClick={() => toggle('add')} disabled={busy} aria-expanded={isOpen('add') || isOpen('add-split')}>Add</button>}
               {showAction('match') && (
                 <button className={btnClass('match')} onClick={() => toggle('match')} disabled={busy} aria-expanded={isOpen('match') || isOpen('split')}>Match</button>
               )}
@@ -233,7 +234,17 @@ const InboxRow = ({ txn, filter, expanded, onExpand, onAction, busy, error, cred
       {filter === 'new' && <CardPaymentHint txn={txn} creditCards={creditCards} />}
       {error && <div className="bank-import-error" role="alert">{error}</div>}
       {isOpen('add') && (
-        <AddExpenseForm txn={txn} busy={busy} warnCardPayment={isCardPaymentRow(txn)} onCancel={() => onExpand(null)} onSubmit={(fields) => onAction('add', fields)} />
+        <AddExpenseForm
+          txn={txn}
+          busy={busy}
+          warnCardPayment={isCardPaymentRow(txn)}
+          onCancel={() => onExpand(null)}
+          onSubmit={(fields) => onAction('add', fields)}
+          onSplit={() => onExpand('add-split')}
+        />
+      )}
+      {isOpen('add-split') && (
+        <AddSplitForm txn={txn} busy={busy} onCancel={() => onExpand(null)} onSubmit={(fields) => onAction('add-split', fields)} />
       )}
       {CARD_PAYMENT_MODES.includes(expanded) && (
         <CardPaymentPanel

@@ -1,5 +1,5 @@
 import {
-  addInboxTransaction, matchInboxTransaction, matchInboxTransactionToFixed, matchInboxTransactionToIncome,
+  addInboxTransaction, addInboxTransactionAsSplit, matchInboxTransaction, matchInboxTransactionToFixed, matchInboxTransactionToIncome,
   addInboxTransactionAsIncome, cardPaymentInboxTransaction, contributionInboxTransaction, ignoreInboxTransaction, unignoreInboxTransaction,
   applyInsuranceToInboxTransaction, applyReimbursementToInboxTransaction, linkLoanBalanceToInboxTransaction, setInboxTransactionBucket, splitBankTransaction
 } from '../../../services/plaidApi';
@@ -14,6 +14,8 @@ import {
  */
 export const INBOX_ACTIONS = {
   add: { run: (id, fields) => addInboxTransaction(id, fields), changesData: true },
+  // The charge as one new expense per category; the payload is { parts, place, date }
+  'add-split': { run: (id, fields) => addInboxTransactionAsSplit(id, fields), changesData: true },
   // The payload is an expense id, or { expenseId, updateAmount: true } to also use the bank's amount
   match: {
     run: (id, payload) => (typeof payload === 'object'

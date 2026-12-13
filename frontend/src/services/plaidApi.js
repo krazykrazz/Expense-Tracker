@@ -225,6 +225,10 @@ export const getInbox = (status = 'new', bucket = 'spending', options = {}) =>
 export const addInboxTransaction = (id, fields) =>
   call('adding bank transaction', () => apiPost(API_ENDPOINTS.PLAID_INBOX_ACTION(id, 'add'), fields, 'add expense'));
 
+/** One new expense per category for a charge; the parts must add up to it. @param {{parts: Array<{type: string, amount: number, notes?: string}>, place?: string, date?: string}} fields */
+export const addInboxTransactionAsSplit = (id, fields) =>
+  call('adding bank transaction as a split', () => apiPost(API_ENDPOINTS.PLAID_INBOX_ACTION(id, 'add-split'), fields, 'add split expense'));
+
 /**
  * Link this transaction to an expense. `updateAmount`: also set the expense's amount to the bank's (a near-miss
  * amount; refused for a reimbursed or insurance-tracked expense).

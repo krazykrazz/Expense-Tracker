@@ -4,6 +4,7 @@ const API_BASE_URL = (import.meta.env && import.meta.env.VITE_API_BASE_URL) || '
 export const API_ENDPOINTS = {
   // Expenses
   EXPENSES: `${API_BASE_URL}/api/expenses`,
+  EXPENSES_SPLIT: `${API_BASE_URL}/api/expenses/split`,
   EXPENSE_BY_ID: (id) => `${API_BASE_URL}/api/expenses/${id}`,
   SUMMARY: `${API_BASE_URL}/api/expenses/summary`,
   SUGGEST_CATEGORY: `${API_BASE_URL}/api/expenses/suggest-category`,

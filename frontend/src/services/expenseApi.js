@@ -86,6 +86,21 @@ export const getExpenseWithPeople = async (id) => {
   }
 };
 
+/**
+ * Create one expense per category from a single receipt. The expenses share date, place and payment method and are
+ * independent once saved; all are created or none.
+ * @param {{date: string, place?: string, payment_method_id: number}} shared
+ * @param {Array<{type: string, amount: number, notes?: string}>} parts at least two
+ * @returns {Promise<{expenses: Object[]}>} the created expenses, in the order of the parts
+ */
+export const createSplitExpenses = async (shared, parts) => {
+  try {
+    return await apiPost(API_ENDPOINTS.EXPENSES_SPLIT, { ...shared, parts }, 'create split expense');
+  } catch (error) {
+    logApiError('creating split expense', error);
+    throw error;
+  }
+};
 
 /**
  * Create a new expense

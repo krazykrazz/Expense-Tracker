@@ -17,6 +17,7 @@ router.post('/payment-methods/:id/import-file', plaidController.importPaymentMet
 router.get('/inbox', plaidController.getInbox);
 router.post('/inbox/not-expenses/done', plaidController.markAllNotExpensesDone);
 router.post('/inbox/:id/add', plaidController.addAsExpense);
+router.post('/inbox/:id/add-split', plaidController.addAsSplit);
 router.post('/inbox/:id/match', plaidController.matchToExpense);
 router.post('/inbox/:id/match-fixed', plaidController.matchToFixedExpense);
 router.post('/inbox/:id/match-income', plaidController.matchToIncome);

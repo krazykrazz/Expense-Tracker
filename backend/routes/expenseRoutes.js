@@ -1,9 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const expenseController = require('../controllers/expenseController');
+const { asyncHandler } = require('../middleware/errorHandler');
 
 // POST /api/expenses - Create a new expense
 router.post('/expenses', expenseController.createExpense);
+
+// POST /api/expenses/split - Create one expense per category from a single receipt
+router.post('/expenses/split', asyncHandler(expenseController.createSplitExpense));
 
 // GET /api/expenses - Get all expenses with optional filtering
 router.get('/expenses', expenseController.getExpenses);

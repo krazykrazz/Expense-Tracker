@@ -1,45 +1,46 @@
-/* Phones and tablets only: on desktop the header's Add Expense button is always in reach */
+/* Fixed bottom-right so adding an expense stays one click away in a long list */
 .floating-add-button {
-  display: none;
+  position: fixed;
+  right: var(--spacing-6);
+  bottom: var(--spacing-6);
+  z-index: var(--z-fixed);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-2);
+  min-height: 52px;
+  padding: 0 var(--spacing-5) 0 var(--spacing-4);
+  color: var(--text-inverse);
+  background: var(--color-primary-strong);
+  border: none;
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: var(--font-semibold);
+  cursor: pointer;
+  box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--color-primary-strong) 70%, transparent), var(--shadow-md);
+  transition: var(--transition-button);
+  animation: fabSlideIn 0.25s ease-out;
+  -webkit-tap-highlight-color: transparent;
 }
 
+.floating-add-button:hover {
+  background: var(--color-primary-strong-hover);
+}
+
+.floating-add-button:active {
+  transform: scale(0.96);
+}
+
+.floating-add-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-offset);
+}
+
+/* Phones and tablets: sits above the bottom tab bar */
 @media (max-width: 768px) {
   .floating-add-button {
-    position: fixed;
     right: var(--spacing-4);
-    /* Sits above the bottom tab bar */
     bottom: calc(64px + var(--spacing-4) + env(safe-area-inset-bottom, 0px));
-    z-index: var(--z-fixed);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--spacing-2);
-    min-height: 52px;
-    padding: 0 var(--spacing-5) 0 var(--spacing-4);
-    color: var(--text-inverse);
-    background: var(--color-primary-strong);
-    border: none;
-    border-radius: var(--radius-full);
-    font-size: var(--text-sm);
-    font-weight: var(--font-semibold);
-    cursor: pointer;
-    box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--color-primary-strong) 70%, transparent), var(--shadow-md);
-    transition: var(--transition-button);
-    animation: fabSlideIn 0.25s ease-out;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .floating-add-button:hover {
-    background: var(--color-primary-strong-hover);
-  }
-
-  .floating-add-button:active {
-    transform: scale(0.96);
-  }
-
-  .floating-add-button:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-ring-offset);
   }
 }
 

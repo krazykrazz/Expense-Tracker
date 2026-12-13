@@ -97,6 +97,17 @@ async function createExpense(req, res) {
 }
 
 /**
+ * Create one expense per category from a single receipt
+ * POST /api/expenses/split
+ */
+async function createSplitExpense(req, res) {
+  const { parts, ...shared } = req.body;
+  const expenses = await expenseService.createSplitExpenses(shared, parts);
+  analyticsCache.invalidate();
+  res.status(201).json({ expenses });
+}
+
+/**
  * Get all expenses with optional year/month or date-range filtering and pagination
  * GET /api/expenses?year=2024&month=11&limit=100&offset=0
  * GET /api/expenses?startDate=2026-09-14&endDate=2026-10-03 (inclusive)
@@ -537,6 +548,7 @@ async function updateInsuranceStatus(req, res) {
 
 module.exports = {
   createExpense,
+  createSplitExpense,
   getExpenses,
   getExpenseCount,
   getExpenseWithPeople,

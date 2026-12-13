@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, lazy, Suspense } from 'react';
 import { flushSync } from 'react-dom';
 import './App.css';
-import ExpenseForm from './components/expenses/ExpenseForm';
+import NewExpense from './components/expenses/NewExpense';
 import MonthSelector from './components/shared/MonthSelector';
 import ExpenseList from './components/expenses/ExpenseList';
 import SearchBar from './components/expenses/SearchBar';
@@ -353,6 +353,11 @@ function AppContent({ onPaymentMethodsUpdate }) {
     closeExpenseForm();
   }, [contextHandleExpenseAdded, closeExpenseForm]);
 
+  const handleExpensesAdded = useCallback((newExpenses) => {
+    newExpenses.forEach(contextHandleExpenseAdded);
+    closeExpenseForm();
+  }, [contextHandleExpenseAdded, closeExpenseForm]);
+
   const handleBudgetUpdated = () => {
     triggerRefresh();
   };
@@ -565,7 +570,7 @@ function AppContent({ onPaymentMethodsUpdate }) {
             >
               ×
             </button>
-            <ExpenseForm onExpenseAdded={handleExpenseAdded} people={people} />
+            <NewExpense onExpenseAdded={handleExpenseAdded} onExpensesAdded={handleExpensesAdded} people={people} />
           </div>
         </div>
       )}

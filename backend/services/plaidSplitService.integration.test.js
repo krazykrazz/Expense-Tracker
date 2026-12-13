@@ -486,3 +486,90 @@ describe('everything that reads links treats every part as linked', () => {
     expect(complete).toMatchObject({ difference: 0, status: 'match', causes: [] });
   });
 });
+
+describe('addAsSplit: a charge still to review added as one expense per category', () => {
+  const parts = [
+    { type: 'Groceries', amount: 244.02, notes: ' Food ' },
+    { type: 'Gifts', amount: 82.47 }
+  ];
+
+  test('creates an expense per part and links all of them: the largest is the primary, the rest are split links', async () => {
+    const id = await bankRow('brio', 326.49);
+
+    const result = await plaidSplitService.addAsSplit(id, { place: ' Brio ', parts: [parts[1], parts[0]] });
+
+    const [first, second] = result.expenses;
+    expect(result.expenses.map(e => [e.type, e.amount, e.place, e.date, e.method])).toEqual([
+      ['Gifts', 82.47, 'Brio', '2026-11-20', 'Credit Card'],
+      ['Groceries', 244.02, 'Brio', '2026-11-20', 'Credit Card']
+    ]);
+    expect(await rowOf(id)).toEqual({ status: 'added', expenseId: second.id });
+    expect(await partsOf(id)).toEqual([first.id]);
+    expect(result.transaction).toMatchObject({ status: 'added', expenseId: second.id });
+  });
+
+  test('uses the bank name and date when none are given, trims notes, and logs every expense and the decision', async () => {
+    const id = await bankRow('brio', 326.49, { name: 'Brio Bodywear', date: '2026-11-22', authorizedDate: '2026-11-20' });
+
+    const { expenses } = await plaidSplitService.addAsSplit(id, { parts });
+
+    expect(expenses.map(e => [e.place, e.date, e.notes])).toEqual([['Brio Bodywear', '2026-11-20', 'Food'], ['Brio Bodywear', '2026-11-20', null]]);
+    expect(events('expense_added').map(call => call[2]).sort()).toEqual(expenses.map(e => e.id).sort());
+    expect(events('plaid_transaction_updated').pop()[4]).toMatchObject({ action: 'add_split', expenseIds: expenses.map(e => e.id), primaryExpenseId: expenses[0].id });
+  });
+
+  test('a settled card charge gives every part the bank posted date', async () => {
+    const id = await bankRow('brio', 326.49, { date: '2026-11-23', authorizedDate: '2026-11-20' });
+
+    const { expenses } = await plaidSplitService.addAsSplit(id, { date: '2026-11-20', parts });
+
+    const rows = await all('SELECT posted_date AS postedDate FROM expenses WHERE id IN (?, ?)', expenses.map(e => e.id));
+    expect(rows).toEqual([{ postedDate: '2026-11-23' }, { postedDate: '2026-11-23' }]);
+  });
+
+  test('the parts can be completed or removed like any split, and the charge is not offered again', async () => {
+    const id = await bankRow('brio', 326.49);
+    const { expenses } = await plaidSplitService.addAsSplit(id, { parts });
+
+    await plaidSplitService.remove(id, expenses[1].id);
+
+    expect((await plaidSplitService.candidates(id)).mode).toBe('complete');
+    await expect(plaidSplitService.addAsSplit(id, { parts })).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  test.each([
+    ['fewer than two parts', () => ({ parts: [{ type: 'Gifts', amount: 326.49 }] }), /at least two parts/],
+    ['no parts', () => ({}), /at least two parts/],
+    ['a part without an amount', () => ({ parts: [{ type: 'Gifts' }, { type: 'Groceries', amount: 326.49 }] }), /category and an amount/],
+    ['parts that do not add up', () => ({ parts: [{ type: 'Gifts', amount: 100 }, { type: 'Groceries', amount: 100 }] }), /add up to \$200\.00 but the charge is \$326\.49/],
+    ['an unknown category', () => ({ parts: [{ type: 'Nope', amount: 100 }, { type: 'Groceries', amount: 226.49 }] }), /Type must be one of/]
+  ])('rejects %s with 400 and creates nothing', async (_label, input, message) => {
+    const id = await bankRow('brio', 326.49);
+
+    await expect(plaidSplitService.addAsSplit(id, input())).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(message) });
+
+    expect(await all('SELECT id FROM expenses')).toEqual([]);
+    expect(await rowOf(id)).toEqual({ status: 'new', expenseId: null });
+  });
+
+  test('refuses a credit, an unmapped account and a charge already reviewed', async () => {
+    const credit = await bankRow('credit', -326.49);
+    const reviewed = await bankRow('reviewed', 326.49, { status: 'ignored' });
+    const unmapped = await run("INSERT INTO plaid_accounts (plaid_item_id, account_id, name, mask) VALUES ((SELECT id FROM plaid_items LIMIT 1), 'acc-none', 'Savings', '9999')");
+    const noMethod = await bankRow('no-method', 326.49, { accountId: unmapped });
+
+    await expect(plaidSplitService.addAsSplit(credit, { parts })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(plaidSplitService.addAsSplit(reviewed, { parts })).rejects.toMatchObject({ statusCode: 409 });
+    await expect(plaidSplitService.addAsSplit(noMethod, { parts })).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/payment method/) });
+  });
+
+  test('rolls back the expenses when the bank row changed meanwhile', async () => {
+    const id = await bankRow('brio', 326.49);
+    jest.spyOn(plaidRepository, 'resolveTransaction').mockResolvedValue(false);
+
+    await expect(plaidSplitService.addAsSplit(id, { parts })).rejects.toMatchObject({ statusCode: 409 });
+
+    expect(await all('SELECT id FROM expenses')).toEqual([]);
+    expect(await partsOf(id)).toEqual([]);
+  });
+});

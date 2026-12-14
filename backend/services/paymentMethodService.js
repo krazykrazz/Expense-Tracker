@@ -474,6 +474,14 @@ class PaymentMethodService {
     const cycleProjectedBalance = currentCycleDetails
       ? await paymentMethodBalanceService.calculateBalanceAsOf(id, currentCycleDetails.end_date)
       : null;
+    // What this cycle adds to what you owe: the projected balance at its end less what is still due on the last
+    // statement (payments go to that first). Without a statement to carry forward, the cycle's own charges.
+    let cycleBalance = null;
+    if (currentCycleDetails) {
+      cycleBalance = balanceTypes.statement_balance == null
+        ? currentCycleDetails.total_amount
+        : Math.max(0, Math.round((cycleProjectedBalance - balanceTypes.statement_balance) * 100) / 100);
+    }
     
     return {
       ...paymentMethod,
@@ -488,7 +496,8 @@ class PaymentMethodService {
         total_amount: currentCycleDetails.total_amount,
         payment_count: currentCycleDetails.payment_count,
         payment_total: currentCycleDetails.payment_total,
-        projected_balance: cycleProjectedBalance
+        projected_balance: cycleProjectedBalance,
+        cycle_balance: cycleBalance
       } : null,
       utilization_percentage: utilizationPercentage,
       days_until_due: daysUntilDue,

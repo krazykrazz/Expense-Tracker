@@ -336,6 +336,31 @@
   text-align: right;
 }
 
+.financial-cc-statement {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+/* A statement that has been paid in full is history, not something owed: muted so the owing columns stand out */
+.financial-cc-amount-paid {
+  color: var(--text-secondary);
+  font-weight: var(--font-normal, 400);
+  background-color: transparent;
+}
+
+.financial-cc-statement-note {
+  font-size: var(--text-xs, 11px);
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.financial-cc-statement-note.overdue {
+  color: var(--color-negative-text);
+  font-weight: var(--font-medium, 500);
+}
+
 .financial-cc-pay-cell {
   display: flex;
   justify-content: flex-end;

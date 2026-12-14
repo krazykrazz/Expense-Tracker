@@ -1047,7 +1047,7 @@ Content-Type: application/json
 }
 ```
 
-Credit card balances (all computed, anchored on the latest statement): `current_balance` is what is owed today including pending charges; `projected_balance` also counts everything dated after today; `current_cycle.projected_balance` is the balance at the end of the current billing cycle (charges and payments dated up to the cycle end). `current_cycle.total_amount` and `payment_total` are the cycle's charges and payments on their own. `statement_balance` is what is still owed on the last closed statement (0 once paid). The cycle runs from the day after `billing_cycle_day` closes through the next close day; `billing_cycle_start`/`billing_cycle_end` are only used when `billing_cycle_day` is not set.
+Credit card balances (all computed, anchored on the latest statement): `current_balance` is what is owed today including pending charges; `projected_balance` also counts everything dated after today; `current_cycle.projected_balance` is the balance at the end of the current billing cycle (charges and payments dated up to the cycle end). `current_cycle.cycle_balance` is what the cycle adds to what is owed: `projected_balance` less `statement_balance` (floored at 0; the cycle's own charges when there is no statement). `current_cycle.total_amount` and `payment_total` are the cycle's charges and payments on their own. `statement_balance` is what is still owed on the last closed statement (0 once paid). The cycle runs from the day after `billing_cycle_day` closes through the next close day; `billing_cycle_start`/`billing_cycle_end` are only used when `billing_cycle_day` is not set.
 
 **Error Responses:**
 ```json

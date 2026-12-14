@@ -22,6 +22,8 @@ import InvestmentGroups from './InvestmentGroups';
 import FinancialOverviewSummary from './FinancialOverviewSummary';
 import { netWorthInvestmentTotal } from '../../utils/investmentGroups';
 import { composition, cardUtilization, mortgageEquity, formatShare } from '../../utils/financialOverview';
+import { statementDueNote } from '../../utils/statementDueNote';
+import StatementNote from './StatementNote';
 import { CompositionBar, MeterBar, utilizationTone } from './FinancialBars';
 import { validateName, validateAmount } from '../../utils/validation';
 import { formatCurrency, formatDate, formatCAD, formatMonthYear } from '../../utils/formatters';
@@ -181,6 +183,7 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
     const results = await Promise.all(
       creditCards.map(async (card) => {
         let statementBalance = null;
+        let statementNote = null;
         let cycleBalance = null;
         // Skip balance fetches for inactive cards — they may not have billing_cycle_day
         // configured, which causes validation errors on getCurrentCycleStatus
@@ -196,9 +199,17 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
           } else if (cycleStatus?.calculatedBalance != null) {
             statementBalance = cycleStatus.calculatedBalance;
           }
-          cycleBalance = method?.current_cycle?.projected_balance ?? null;
+          // Cycle: what this cycle will add to what is owed (the backend works it out from the projected balance at
+          // the cycle end less what is still due on the last statement)
+          cycleBalance = method?.current_cycle?.cycle_balance ?? null;
+          statementNote = statementDueNote({
+            statementAmount: statementBalance,
+            remaining: method?.statement_balance,
+            cycleStartDate: method?.current_cycle?.start_date,
+            paymentDueDay: method?.payment_due_day
+          });
         }
-        return { id: card.id, name: card.display_name, currentBalance: card.current_balance, creditLimit: card.credit_limit, statementBalance, cycleBalance };
+        return { id: card.id, name: card.display_name, currentBalance: card.current_balance, creditLimit: card.credit_limit, statementBalance, statementNote, cycleBalance };
       })
     );
     // Skip state update if this fetch was superseded by a newer one
@@ -287,8 +298,8 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                     <div className="financial-cc-summary-header-row">
                       <span>Card</span>
                       <span title="What you owe today, including pending">Current</span>
-                      <span title="The last statement amount, even when it has been paid">Last statement</span>
-                      <span title="Projected balance at the end of the current billing cycle, including charges dated after today">Cycle</span>
+                      <span title="The last statement's amount, muted once it has been paid; otherwise when the rest of it is due">Last statement</span>
+                      <span title="What this billing cycle adds to what you owe, projected to its end: starts at zero when the cycle opens and includes charges already logged for later dates in it. Anything still due on the last statement is not included">This cycle</span>
                       <span></span>
                     </div>
                     {filteredCardData.map(card => {
@@ -325,7 +336,12 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                           {formatCurrency(card.currentBalance)}
                           {balancePill.srText && <span className="sr-only">{balancePill.srText}</span>}
                         </span>
-                        <span className="financial-cc-amount">{card.statementBalance != null ? formatCurrency(card.statementBalance) : '—'}</span>
+                        <span className="financial-cc-statement">
+                          <span className={`financial-cc-amount${card.statementNote?.paid ? ' financial-cc-amount-paid' : ''}`}>
+                            {card.statementBalance != null ? formatCurrency(card.statementBalance) : '—'}
+                          </span>
+                          <StatementNote note={card.statementNote} />
+                        </span>
                         <span className="financial-cc-amount">{card.cycleBalance != null ? formatCurrency(card.cycleBalance) : '—'}</span>
                         <span className="financial-cc-pay-cell">
                           {activeTab === 'active' ? (

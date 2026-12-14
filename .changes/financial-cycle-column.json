@@ -1,0 +1,1 @@
+{ "type": "fixed", "summary": "The Cycle column of the credit card grid on the Financial page shows what was charged in the current billing cycle again, instead of repeating the Current balance, which looked wrong right after a statement closed" }

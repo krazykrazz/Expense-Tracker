@@ -534,6 +534,23 @@ describe('FinancialOverviewModal', () => {
       });
     });
 
+    it('shows Current, Last statement and Cycle: Cycle is what was charged in the current cycle, not the balance owed at its end', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([
+        { id: 4, type: 'credit_card', display_name: 'CIBC MC', is_active: true, current_balance: 6188.07 }
+      ]);
+      creditCardApi.getCurrentCycleStatus.mockResolvedValue({ hasActualBalance: true, actualBalance: 5260.23 });
+      paymentMethodApi.getPaymentMethod.mockResolvedValue({
+        current_cycle: { total_amount: 927.84, projected_balance: 6188.07 }
+      });
+
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
+
+      const grid = (await screen.findByText('Last statement')).closest('.financial-cc-summary-grid');
+      await waitFor(() => expect(within(grid).getByText('$927.84')).toBeInTheDocument());
+      expect(within(grid).getByText('$5260.23')).toBeInTheDocument();
+      expect(within(grid).getAllByText('$6188.07')).toHaveLength(1);
+    });
+
     it('should display Reactivate button for inactive credit cards', async () => {
       const mixedPaymentMethods = [
         { id: 1, type: 'credit_card', display_name: 'Active Visa', is_active: true, current_balance: 100 },

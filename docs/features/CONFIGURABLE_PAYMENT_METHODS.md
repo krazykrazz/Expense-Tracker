@@ -32,7 +32,7 @@ Open the **Financial** button in the month selector; payment methods appear in t
 - Inactive methods are hidden from new-expense dropdowns; when editing an expense that uses one, it is shown under an "Inactive" group with an "(inactive)" suffix
 - **Delete** is API-only (`DELETE /api/payment-methods/:id`) and is rejected if the method has any expenses or is the last active method
 - **Renaming** (changing the display name) also updates the stored name on its fixed expenses (`payment_type`) and expenses (`method`), so they stay linked and show the new name
-- In the credit card grid, **Cycle** is the projected balance at the end of the current billing cycle: the last statement, plus every charge dated up to the cycle end (pre-logged future charges included), minus payments made up to it. **Current** is the same calculation stopped at today (`current_cycle.projected_balance` vs `current_balance` on `GET /api/payment-methods/:id`)
+- In the credit card grid, **Cycle** is everything charged in the current billing cycle: the cycle's transactions by posted date, pre-logged charges dated later in the cycle included (`current_cycle.total_amount` on `GET /api/payment-methods/:id`). It is not the balance owed: **Current** is that (the last statement carried forward, plus this cycle's charges, minus payments), so Cycle is smaller than Current whenever a statement is still unpaid. The balance projected to the cycle end (`current_cycle.projected_balance`) is shown in the card's Current Billing Cycle panel
 
 ### Credit Card Features
 

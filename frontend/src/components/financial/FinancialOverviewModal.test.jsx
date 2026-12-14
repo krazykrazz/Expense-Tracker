@@ -551,6 +551,30 @@ describe('FinancialOverviewModal', () => {
       expect(within(grid).getAllByText('$6188.07')).toHaveLength(1);
     });
 
+    it('mutes a paid last statement and says when an unpaid one is due', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([
+        { id: 4, type: 'credit_card', display_name: 'Paid Card', is_active: true, current_balance: 100 },
+        { id: 5, type: 'credit_card', display_name: 'Open Card', is_active: true, current_balance: 5000 },
+        { id: 6, type: 'credit_card', display_name: 'Late Card', is_active: true, current_balance: 800 }
+      ]);
+      creditCardApi.getCurrentCycleStatus.mockResolvedValue({ hasActualBalance: true, actualBalance: 1000 });
+      // Cycles that open in 2099 and 2020, so "due" and "overdue" do not depend on the day the test runs
+      paymentMethodApi.getPaymentMethod.mockImplementation(async (id) => ({
+        4: { statement_balance: 0, payment_due_day: 3, current_cycle: { start_date: '2099-12-14', cycle_balance: 0 } },
+        5: { statement_balance: 400, payment_due_day: 3, current_cycle: { start_date: '2099-12-14', cycle_balance: 0 } },
+        6: { statement_balance: 1000, payment_due_day: 3, current_cycle: { start_date: '2020-02-14', cycle_balance: 0 } }
+      }[id]));
+
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
+
+      expect(await screen.findByText('✓ Paid')).toBeInTheDocument();
+      expect(screen.getByText('$1000.00', { selector: '.financial-cc-amount-paid' })).toBeInTheDocument();
+      expect(screen.getByText('$400.00 left · Due 2100-01-03')).toBeInTheDocument();
+      const late = screen.getByText('Overdue 2020-03-03');
+      expect(late).toHaveClass('overdue');
+      expect(screen.getAllByText('$1000.00', { selector: '.financial-cc-amount' })).toHaveLength(3);
+    });
+
     it('should display Reactivate button for inactive credit cards', async () => {
       const mixedPaymentMethods = [
         { id: 1, type: 'credit_card', display_name: 'Active Visa', is_active: true, current_balance: 100 },

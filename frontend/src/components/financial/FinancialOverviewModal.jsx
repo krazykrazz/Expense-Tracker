@@ -196,9 +196,9 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
           } else if (cycleStatus?.calculatedBalance != null) {
             statementBalance = cycleStatus.calculatedBalance;
           }
-          // Cycle is what was charged in the current billing cycle, not the balance owed at its end (that is Current,
-          // which also carries the unpaid statement forward)
-          cycleBalance = method?.current_cycle?.total_amount ?? null;
+          // Cycle: what this cycle will add to what is owed (the backend works it out from the projected balance at
+          // the cycle end less what is still due on the last statement)
+          cycleBalance = method?.current_cycle?.cycle_balance ?? null;
         }
         return { id: card.id, name: card.display_name, currentBalance: card.current_balance, creditLimit: card.credit_limit, statementBalance, cycleBalance };
       })
@@ -290,7 +290,7 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                       <span>Card</span>
                       <span title="What you owe today, including pending">Current</span>
                       <span title="The last statement amount, even when it has been paid">Last statement</span>
-                      <span title="Everything charged in the current billing cycle, including charges dated after today">Cycle</span>
+                      <span title="What this billing cycle adds to what you owe, projected to its end: starts at zero when the cycle opens and includes charges already logged for later dates in it. Anything still due on the last statement is not included">Cycle</span>
                       <span></span>
                     </div>
                     {filteredCardData.map(card => {

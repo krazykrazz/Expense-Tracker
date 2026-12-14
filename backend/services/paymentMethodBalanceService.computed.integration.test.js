@@ -112,6 +112,57 @@ describe('credit card balance is computed, not stored', () => {
     }
   });
 
+  describe('the Cycle figure: what the current billing cycle adds to what is owed', () => {
+    const paymentMethodService = require('./paymentMethodService');
+
+    // The statement closed yesterday, so today opens a new cycle and the last statement is $1000
+    const openNewCycleAfterStatement = async () => {
+      await addCard({ billingCycleDay: Number(addDays(today, -1).slice(8)) });
+      await runSql(
+        db,
+        `INSERT INTO credit_card_billing_cycles (
+          payment_method_id, cycle_start_date, cycle_end_date,
+          actual_statement_balance, calculated_statement_balance,
+          is_user_entered, effective_balance, balance_type
+        ) VALUES (?, ?, ?, 1000, 1000, 1, 1000, 'actual')`,
+        [paymentMethodId, addDays(today, -31), addDays(today, -1)]
+      );
+      await addExpense(today, 200);
+      await addExpense(addDays(today, 3), 50);
+    };
+
+    const cycleOf = async () => (await paymentMethodService.getCreditCardWithComputedFields(paymentMethodId)).current_cycle;
+
+    it('starts from zero in the new cycle and projects its pre-logged charges, leaving the unpaid statement out', async () => {
+      await openNewCycleAfterStatement();
+
+      const card = await paymentMethodService.getCreditCardWithComputedFields(paymentMethodId);
+
+      expect(card.current_balance).toBe(1200);
+      expect(card.current_cycle).toMatchObject({ projected_balance: 1250, cycle_balance: 250 });
+    });
+
+    it('payments go to the last statement first, and only an overpayment reduces the cycle', async () => {
+      await openNewCycleAfterStatement();
+
+      await creditCardPaymentService.recordPayment({ payment_method_id: paymentMethodId, amount: 400, payment_date: today });
+      expect((await cycleOf()).cycle_balance).toBe(250);
+
+      await creditCardPaymentService.recordPayment({ payment_method_id: paymentMethodId, amount: 700, payment_date: today });
+      expect((await cycleOf()).cycle_balance).toBe(150);
+    });
+
+    it('is the cycle\'s own charges for a card without a statement to carry forward', async () => {
+      await addCard({ billingCycleDay: null });
+      await runSql(db, 'UPDATE payment_methods SET billing_cycle_start = 1, billing_cycle_end = 28 WHERE id = ?', [paymentMethodId]);
+      await addExpense(today, 80);
+
+      const cycle = await cycleOf();
+
+      expect(cycle.cycle_balance).toBe(cycle.total_amount);
+    });
+  });
+
   it('a future-dated expense joins the balance on its date, not when it is entered', async () => {
     await addCard();
     await addExpense(today, 200);

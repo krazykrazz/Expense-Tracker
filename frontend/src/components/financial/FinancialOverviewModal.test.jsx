@@ -534,13 +534,13 @@ describe('FinancialOverviewModal', () => {
       });
     });
 
-    it('shows Current, Last statement and Cycle: Cycle is what was charged in the current cycle, not the balance owed at its end', async () => {
+    it('shows Current, Last statement and Cycle: Cycle is what this cycle adds, not the balance owed or its gross charges', async () => {
       paymentMethodApi.getPaymentMethods.mockResolvedValue([
         { id: 4, type: 'credit_card', display_name: 'CIBC MC', is_active: true, current_balance: 6188.07 }
       ]);
       creditCardApi.getCurrentCycleStatus.mockResolvedValue({ hasActualBalance: true, actualBalance: 5260.23 });
       paymentMethodApi.getPaymentMethod.mockResolvedValue({
-        current_cycle: { total_amount: 927.84, projected_balance: 6188.07 }
+        current_cycle: { total_amount: 900, projected_balance: 6188.07, cycle_balance: 927.84 }
       });
 
       render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);

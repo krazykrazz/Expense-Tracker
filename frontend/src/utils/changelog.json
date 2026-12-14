@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.41.1",
+    "date": "December 14, 2026",
+    "added": [],
+    "changed": [],
+    "fixed": [
+      "The credit card grid on the Financial page is clearer: This cycle (renamed from Cycle) shows what the current billing cycle adds to what you owe, starting from zero and leaving out any unpaid statement, and Last statement is muted with a Paid mark once settled, or says when the rest is due"
+    ],
+    "security": [],
+    "removed": []
+  },
+  {
     "version": "1.41.0",
     "date": "December 13, 2026",
     "added": [
@@ -99,17 +110,6 @@
     "added": [],
     "changed": [
       "Financial Overview: restores the original bank balance display (green = matches, orange = differs with a hover explanation, none = not linked); stale pills stay readable"
-    ],
-    "fixed": [],
-    "security": [],
-    "removed": []
-  },
-  {
-    "version": "1.37.1",
-    "date": "December 5, 2026",
-    "added": [],
-    "changed": [
-      "Calmer Financial Overview: icons and colour only where something needs attention, kids' savings collapsed, one bank-balance time per card, clearer card and account wording, fixes a wrapped bank icon and legend rounding"
     ],
     "fixed": [],
     "security": [],

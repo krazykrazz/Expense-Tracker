@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.41.1] - 2026-12-14
+
+### Fixed
+
+- The credit card grid on the Financial page is clearer: This cycle (renamed from Cycle) shows what the current billing cycle adds to what you owe, starting from zero and leaving out any unpaid statement, and Last statement is muted with a Paid mark once settled, or says when the rest is due
+
 ## [1.41.0] - 2026-12-13
 
 ### Added

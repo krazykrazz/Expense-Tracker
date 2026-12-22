@@ -89,6 +89,8 @@ const AddExpenseForm = ({ txn, onSubmit, onSplit, onCancel, busy, warnCardPaymen
         {showSuggestions && (
           <ul className="autocomplete-suggestions" id={suggestionsId} role="listbox">
             {filteredPlaces.slice(0, 10).map((place, index) => (
+              // Keyboard navigation stays on the combobox input via aria-activedescendant.
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events
               <li
                 key={place}
                 id={`${suggestionsId}-${index}`}

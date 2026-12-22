@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.41.2] - 2026-12-22
+
+### Fixed
+
+- Choose from existing places when adding an expense from the import inbox.
+
 ## [1.41.1] - 2026-12-14
 
 ### Fixed

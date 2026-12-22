@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.41.2",
+    "date": "December 22, 2026",
+    "added": [],
+    "changed": [],
+    "fixed": [
+      "Choose from existing places when adding an expense from the import inbox."
+    ],
+    "security": [],
+    "removed": []
+  },
+  {
     "version": "1.41.1",
     "date": "December 14, 2026",
     "added": [],
@@ -99,17 +110,6 @@
     "added": [],
     "changed": [
       "RESP contributions: record contributions on an investment by hand or from bank transfers in the Import Inbox (two identical RESP transfers suggest one RESP each); fuller activity log entries; nightly property-test timeouts scale with the case count; project cleanup of dead code and stale docs"
-    ],
-    "fixed": [],
-    "security": [],
-    "removed": []
-  },
-  {
-    "version": "1.37.2",
-    "date": "December 5, 2026",
-    "added": [],
-    "changed": [
-      "Financial Overview: restores the original bank balance display (green = matches, orange = differs with a hover explanation, none = not linked); stale pills stay readable"
     ],
     "fixed": [],
     "security": [],

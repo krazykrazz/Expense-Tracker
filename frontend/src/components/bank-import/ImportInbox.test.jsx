@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import ImportInbox from './ImportInbox';
 import * as plaidApi from '../../services/plaidApi';
+import * as expenseApi from '../../services/expenseApi';
+
+vi.mock('../../services/expenseApi', () => ({
+  getPlaces: vi.fn(),
+}));
 
 vi.mock('../../services/plaidApi', () => ({
   getInbox: vi.fn(),
@@ -40,6 +45,7 @@ const renderInbox = (props = {}) => render(<ImportInbox onExpensesChanged={vi.fn
 describe('ImportInbox', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    expenseApi.getPlaces.mockResolvedValue([]);
   });
 
   it('lists transactions and points to account mapping when rows are hidden', async () => {
@@ -84,11 +90,68 @@ describe('ImportInbox', () => {
     expect(onExpensesChanged).toHaveBeenCalled();
   });
 
+  it('suggests existing places when editing the bank place and submits the selected place', async () => {
+    expenseApi.getPlaces.mockResolvedValue(['Brown’s Independent', 'Coffee Shop']);
+    plaidApi.getInbox.mockResolvedValue({ transactions: [txn()], hiddenUnmapped: 0 });
+    plaidApi.addInboxTransaction.mockResolvedValue({ transaction: {}, expense: { id: 9 } });
+
+    renderInbox();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(expenseApi.getPlaces).toHaveBeenCalled());
+    const place = screen.getByRole('combobox', { name: 'Place' });
+    fireEvent.change(place, { target: { value: 'indep' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Brown’s Independent' }));
+    expect(place).toHaveValue('Brown’s Independent');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add expense' }));
+    await waitFor(() => expect(plaidApi.addInboxTransaction).toHaveBeenCalledWith(1, expect.objectContaining({
+      place: 'Brown’s Independent'
+    })));
+  });
+
+  it('supports keyboard selection and keeps a custom place when suggestions are dismissed', async () => {
+    expenseApi.getPlaces.mockResolvedValue(['Coffee Shop', 'Coffee House']);
+    plaidApi.getInbox.mockResolvedValue({ transactions: [txn()], hiddenUnmapped: 0 });
+
+    renderInbox();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(expenseApi.getPlaces).toHaveBeenCalled());
+    const place = screen.getByRole('combobox', { name: 'Place' });
+    fireEvent.change(place, { target: { value: 'coffee' } });
+    await screen.findByRole('option', { name: 'Coffee House' });
+    fireEvent.keyDown(place, { key: 'ArrowDown' });
+    fireEvent.keyDown(place, { key: 'ArrowDown' });
+    fireEvent.keyDown(place, { key: 'Enter' });
+    expect(place).toHaveValue('Coffee House');
+    expect(plaidApi.addInboxTransaction).not.toHaveBeenCalled();
+
+    fireEvent.change(place, { target: { value: 'coffee custom' } });
+    expect(place).toHaveValue('coffee custom');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('shows matching places if they load after the user starts typing', async () => {
+    let resolvePlaces;
+    expenseApi.getPlaces.mockReturnValue(new Promise(resolve => { resolvePlaces = resolve; }));
+    plaidApi.getInbox.mockResolvedValue({ transactions: [txn()], hiddenUnmapped: 0 });
+
+    renderInbox();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    const place = screen.getByRole('combobox', { name: 'Place' });
+    await act(async () => { place.focus(); });
+    fireEvent.change(place, { target: { value: 'cof' } });
+    await act(async () => { resolvePlaces(['Coffee House']); });
+
+    expect(screen.getByRole('option', { name: 'Coffee House' })).toBeInTheDocument();
+  });
+
   it('requires a category when there is no suggestion', async () => {
     plaidApi.getInbox.mockResolvedValue({ transactions: [txn({ suggestedCategory: null })], hiddenUnmapped: 0 });
 
     renderInbox();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    const add = await screen.findByRole('button', { name: 'Add' });
+    await act(async () => { fireEvent.click(add); });
 
     expect(screen.getByRole('button', { name: 'Add expense' })).toBeDisabled();
   });
@@ -954,7 +1017,7 @@ describe('ImportInbox', () => {
       expect(await screen.findByText('Card payment')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Record payment' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Link to card payment' })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })); });
       expect(screen.getByRole('note')).toHaveTextContent(/counts the spending twice/);
     });
 
@@ -962,7 +1025,8 @@ describe('ImportInbox', () => {
       respond([txn()]);
 
       renderInbox();
-      fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+      const add = await screen.findByRole('button', { name: 'Add' });
+      await act(async () => { fireEvent.click(add); });
 
       expect(screen.queryByRole('note')).not.toBeInTheDocument();
     });

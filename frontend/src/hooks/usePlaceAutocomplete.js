@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { getPlaces } from '../services/expenseApi';
 import { createLogger } from '../utils/logger';
 
@@ -49,7 +49,7 @@ function usePlaceAutocomplete() {
    * Filter places based on search value (case-insensitive substring match)
    * @param {string} value - Search value
    */
-  const filterPlaces = (value) => {
+  const filterPlaces = useCallback((value) => {
     if (value.trim() === '') {
       setFilteredPlaces([]);
       setShowSuggestions(false);
@@ -60,7 +60,7 @@ function usePlaceAutocomplete() {
       setFilteredPlaces(filtered);
       setShowSuggestions(filtered.length > 0);
     }
-  };
+  }, [places]);
 
   /**
    * Manually trigger places fetch (useful for refresh scenarios)

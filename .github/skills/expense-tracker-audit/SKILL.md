@@ -61,6 +61,9 @@ Past confirmed-true patterns on THIS repo:
   after modifying service-layer throws.
 - `parseFloat(null)` → NaN when destructuring optional body params. Always guard
   with `!= null && !== ''` before parseFloat.
+- `parseInt` on route IDs accepts numeric prefixes and decimal suffixes (`7abc` or
+  `7.5` becomes `7`). Require the entire path value to be a positive safe integer,
+  and test malformed IDs through the router.
 - Invalid date construction: `"${year}-${month}-${day}"` without clamping day to
   month length (e.g. day 31 in Feb → `"2024-02-31"`). Any code building date
   strings from a user-configured `due_day` must clamp.

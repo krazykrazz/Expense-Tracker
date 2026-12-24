@@ -3,7 +3,11 @@
  * Tests: response headers, initial connected event, keepalive interval, client cleanup on close
  */
 
-jest.mock('../services/sseService');
+jest.mock('../services/sseService', () => ({
+  ...jest.requireActual('../services/sseService'),
+  addClient: jest.fn(),
+  removeClient: jest.fn()
+}));
 jest.mock('../config/logger', () => ({
   debug: jest.fn(),
   info: jest.fn(),

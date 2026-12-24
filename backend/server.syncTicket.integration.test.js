@@ -5,6 +5,7 @@ const http = require('http');
 const request = require('supertest');
 const app = require('./server');
 const authService = require('./services/authService');
+const sseTicketService = require('./services/sseTicketService');
 
 const PASSWORD = 'sync-ticket-password';
 
@@ -71,6 +72,20 @@ describe('password gate', () => {
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body.expiresInSeconds).toBe(30);
     expect(res.body.ticket).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test('an unexpected ticket service failure returns a generic server error', async () => {
+    const issue = jest.spyOn(sseTicketService, 'issue').mockImplementation(() => {
+      throw new Error('internal ticket failure');
+    });
+
+    try {
+      const res = await request(app).post('/api/sync/ticket')
+        .set('Authorization', `Bearer ${accessToken}`).expect(500);
+      expect(res.body).toEqual({ error: 'Internal server error' });
+    } finally {
+      issue.mockRestore();
+    }
   });
 
   test('the stream refuses a connection without a ticket', async () => {

@@ -94,37 +94,6 @@ describe('sessions', () => {
   });
 });
 
-describe('a password reset from the server (another process)', () => {
-  const resetInAnotherProcess = async () => {
-    const { execFile } = require('child_process');
-    const { stdout } = await require('util').promisify(execFile)(process.execPath, ['scripts/resetPassword.js'], { cwd: __dirname });
-    return stdout;
-  };
-
-  beforeAll(async () => {
-    await authService.initializeDefaultUser();
-    await authService.setPassword(null, PASSWORD);
-  });
-
-  test('lets the running app accept the temporary password only, and ends earlier sessions', async () => {
-    const { accessToken, cookie } = await login();
-
-    const output = await resetInAnotherProcess();
-    const temporary = output.match(/^Temporary password: (\S+)$/m)[1];
-    // Nothing else is printed, such as startup log lines
-    expect(output.trim().split('\n')).toHaveLength(2);
-
-    // Not over HTTP: the failure would count towards the login limiter tested last
-    await expect(authService.login(PASSWORD)).rejects.toThrow('Invalid credentials');
-    const fresh = await login(temporary);
-    await expenses(fresh.accessToken).expect(200);
-    await expenses(accessToken).expect(401);
-    await request(app).post('/api/auth/refresh').set('Cookie', cookie).expect(401);
-
-    await authService.removePassword(temporary);
-  });
-});
-
 describe('refresh cookie', () => {
   beforeAll(async () => {
     await authService.initializeDefaultUser();

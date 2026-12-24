@@ -22,6 +22,7 @@ const app = require('./server');
 const authService = require('./services/authService');
 const backupService = require('./services/backupService');
 const jwtSecret = require('./config/jwtSecret');
+const archiveUtils = require('./utils/archiveUtils');
 const { initializeDatabase, getDatabase, closeDatabase, DB_PATH } = require('./database/db');
 
 const PROBE_KEY = 'restore_probe';
@@ -141,6 +142,18 @@ describe('restores and the login signing key', () => {
     jest.spyOn(jwtSecret, 'rotateJwtSecret').mockImplementation(() => { throw new Error('secrets folder is read-only'); });
 
     await expect(restore()).rejects.toThrow('read-only');
+
+    expect(await readProbe()).toBe('live-state');
+  });
+
+  test('an archive with a damaged database is refused, and the live data stays', async () => {
+    const { path: archive } = await backupService.performBackup();
+    const damaged = path.join(workDir, 'damaged.db');
+    fs.writeFileSync(damaged, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(8192, 0xff)]));
+    await archiveUtils.createArchive(archive, [{ source: damaged, archivePath: 'database/expenses.db' }]);
+    await setProbe('live-state');
+
+    await expect(backupService.restoreBackup(archive)).rejects.toThrow();
 
     expect(await readProbe()).toBe('live-state');
   });

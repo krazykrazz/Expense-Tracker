@@ -5,6 +5,7 @@ const userRepository = require('../repositories/userRepository');
 const settingsRepository = require('../repositories/settingsRepository');
 const logger = require('../config/logger');
 const jwtSecret = require('../config/jwtSecret');
+const { runInTransaction } = require('../utils/dbHelper');
 
 // Lazy require to avoid circular dependency
 let _activityLogService = null;
@@ -116,12 +117,19 @@ function endAllSessions() {
   jwtSecret.rotateJwtSecret();
 }
 
-/** Mark tokens issued up to now as outdated. Covers a login with the old password during the change itself. */
-async function bumpTokenVersion() {
-  await ensureCacheInitialized();
-  const next = _authStateCache.tokenVersion + 1;
-  await settingsRepository.setSetting(TOKEN_VERSION_KEY, String(next));
-  _authStateCache.tokenVersion = next;
+/**
+ * Store a new password hash ('' for none) and end every session. The hash and the token version, which outdates a login
+ * with the old password during the change itself, are saved together: a failure leaves the old password working.
+ * @param {number} userId
+ * @param {string} hash
+ */
+async function storePassword(userId, hash) {
+  endAllSessions();
+  await runInTransaction(async () => {
+    await userRepository.updatePasswordHash(userId, hash);
+    const version = Number.parseInt(await settingsRepository.getSetting(TOKEN_VERSION_KEY), 10) || 0;
+    await settingsRepository.setSetting(TOKEN_VERSION_KEY, String(version + 1));
+  });
 }
 
 /**
@@ -267,9 +275,7 @@ async function setPassword(currentPassword, newPassword) {
 
   // Hash and store new password
   const hash = await bcrypt.hash(newPassword, BCRYPT_COST_FACTOR);
-  endAllSessions();
-  await userRepository.updatePasswordHash(user.id, hash);
-  await bumpTokenVersion();
+  await storePassword(user.id, hash);
   invalidateAuthCache();
   await refreshAuthCache();
 
@@ -334,9 +340,7 @@ async function removePassword(currentPassword) {
   }
 
   // Clear password hash
-  endAllSessions();
-  await userRepository.updatePasswordHash(user.id, '');
-  await bumpTokenVersion();
+  await storePassword(user.id, '');
   invalidateAuthCache();
   await refreshAuthCache();
 
@@ -364,13 +368,12 @@ async function removePassword(currentPassword) {
 async function resetPassword() {
   const user = await userRepository.findByUsername('admin');
   if (!user) throw new Error('no user found; start the app once first');
+  if (!user.password_hash) throw new Error('no password is set, so there is nothing to reset. Set one in the app, in Settings');
 
   const temporaryPassword = crypto.randomBytes(12).toString('base64url');
   const hash = await bcrypt.hash(temporaryPassword, BCRYPT_COST_FACTOR);
-  endAllSessions();
-  await userRepository.updatePasswordHash(user.id, hash);
-  await bumpTokenVersion();
-  await refreshAuthCache();
+  await storePassword(user.id, hash);
+  // Nothing after this may fail: the operator still has to be told the password. logEvent never throws.
   await getActivityLogService().logEvent(
     'auth_password_changed',
     'auth',

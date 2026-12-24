@@ -15,9 +15,10 @@ const { closeDatabase } = require('../database/db');
 
 async function main() {
   const temporaryPassword = await authService.resetPassword();
-  await closeDatabase();
+  // The point of the command. `docker exec` shows this only to the person running it; it does not reach the app's log
   console.log(`Temporary password: ${temporaryPassword}`);
   console.log('Sign in with it, then choose your own in Settings. Every device has been signed out.');
+  await closeDatabase();
 }
 
 main().catch((error) => {

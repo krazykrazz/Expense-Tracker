@@ -711,6 +711,10 @@ class BackupService {
           logger.debug('No configuration file found in backup archive');
         }
 
+        // Opens the restored file and brings its schema up to date. The check below only logs a failure, so without this
+        // a damaged database would replace the live one and still be reported as restored.
+        await require('../database/db').initializeDatabase();
+
         // Check if payment method migration is needed
         // This handles restoring from backups created before the configurable payment methods feature
         await this._checkAndRunPaymentMethodMigration();

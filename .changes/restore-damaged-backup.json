@@ -1,0 +1,1 @@
+{ "type": "fixed", "summary": "Restoring a damaged backup now fails and keeps your current data, instead of replacing it and reporting success. A failed restore also no longer loses your latest changes" }

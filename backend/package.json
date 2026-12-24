@@ -1,6 +1,6 @@
 {
   "name": "expense-tracker",
-  "version": "1.41.2",
+  "version": "2.0.0",
   "description": "Full-stack Expense Tracker Application",
   "main": "server.js",
   "scripts": {

@@ -1,1 +1,0 @@
-{ "type": "security", "summary": "Backups no longer contain the key that signs logins, and changing the password or restoring a backup replaces it. You will need to sign in again once after updating" }

@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.0.0] - 2026-12-24
+
+### Added
+
+- Forgot your password? The sign-in screen now shows how to set a temporary one from the computer that runs the app
+
+### Changed
+
+- You stay signed in for up to 7 days after closing the browser, instead of having to sign in again each time
+
+### Fixed
+
+- Restoring a damaged, empty or incompatible backup now fails and keeps your current data intact. Before, it could replace your data, or damage it while undoing the failed restore
+
+### Security
+
+- Other websites can no longer change or replace your data when the app is opened over plain HTTP on your network
+- The limit on failed logins can no longer be avoided by faking the client address
+- Backups no longer contain the key that signs logins, and changing the password or restoring a backup replaces it. You will need to sign in again once after updating
+- Breaking: Without a password, the app only opens under local addresses. If you reach it through a public host name (reverse proxy or tunnel), set a password or add the name to ALLOWED_HOSTS. Behind a proxy, also set TRUST_PROXY=1
+- A tampered backup can no longer read or delete files outside the invoice and statement folders, or move backups to another folder
+
 ## [1.41.2] - 2026-12-22
 
 ### Fixed

@@ -17,6 +17,7 @@ const isolatedConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'http-restore-')
 process.env.CONFIG_DIR = isolatedConfigDir;
 jest.resetModules();
 
+const sqlite3 = require('sqlite3');
 const request = require('supertest');
 const app = require('./server');
 const authService = require('./services/authService');
@@ -146,15 +147,45 @@ describe('restores and the login signing key', () => {
     expect(await readProbe()).toBe('live-state');
   });
 
-  test('an archive with a damaged database is refused, and the live data stays', async () => {
+  describe('a backup without a usable database is refused, and the live data stays', () => {
+    const UNUSABLE = {
+      damaged: (file) => fs.writeFileSync(file, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(8192, 0xff)])),
+      empty: (file) => fs.writeFileSync(file, ''),
+      "another program's": async (file) => {
+        const other = new sqlite3.Database(file);
+        await run(other, 'CREATE TABLE bookmarks (id INTEGER)');
+        await new Promise((resolve) => other.close(resolve));
+      }
+    };
+
+    test.each(Object.keys(UNUSABLE))('%s', async (kind) => {
+      const file = path.join(workDir, `unusable-${Date.now()}.db`);
+      await UNUSABLE[kind](file);
+      const { path: archive } = await backupService.performBackup();
+      await archiveUtils.createArchive(archive, [{ source: file, archivePath: 'database/expenses.db' }]);
+      await setProbe('live-state');
+
+      await expect(backupService.restoreBackup(archive)).rejects.toMatchObject({ statusCode: 400 });
+      await expect(backupService.restoreLegacyDatabase(file, 'old.db')).rejects.toMatchObject({ statusCode: 400 });
+
+      expect(await readProbe()).toBe('live-state');
+    });
+  });
+
+  test.each(['archive', '.db file'])('an %s whose schema cannot be updated is rolled back to an intact database', async (kind) => {
+    const file = path.join(workDir, `old-schema-${Date.now()}.db`);
+    const old = new sqlite3.Database(file);
+    // Recognisable as ours, but without columns the current schema builds on
+    await run(old, 'CREATE TABLE expenses (id INTEGER PRIMARY KEY)');
+    await new Promise((resolve) => old.close(resolve));
     const { path: archive } = await backupService.performBackup();
-    const damaged = path.join(workDir, 'damaged.db');
-    fs.writeFileSync(damaged, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(8192, 0xff)]));
-    await archiveUtils.createArchive(archive, [{ source: damaged, archivePath: 'database/expenses.db' }]);
+    await archiveUtils.createArchive(archive, [{ source: file, archivePath: 'database/expenses.db' }]);
     await setProbe('live-state');
 
-    await expect(backupService.restoreBackup(archive)).rejects.toThrow();
+    const restore = kind === 'archive' ? backupService.restoreBackup(archive) : backupService.restoreLegacyDatabase(file, 'old.db');
+    await expect(restore).rejects.toThrow(/no such column/);
 
+    expect((await get(await getDatabase(), 'PRAGMA integrity_check')).integrity_check).toBe('ok');
     expect(await readProbe()).toBe('live-state');
   });
 

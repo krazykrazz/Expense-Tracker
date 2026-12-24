@@ -92,7 +92,8 @@ function createMockRes() {
 
 async function generateValidToken() {
   const secret = await authService.getJwtSecret();
-  return jwt.sign({ sub: 1, username: 'admin' }, secret, { expiresIn: '15m' });
+  const ver = authService._getAuthStateCache().passwordVersion;
+  return jwt.sign({ sub: 1, username: 'admin', ver }, secret, { expiresIn: '15m' });
 }
 
 async function generateExpiredToken() {

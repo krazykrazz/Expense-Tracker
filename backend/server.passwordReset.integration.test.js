@@ -15,7 +15,7 @@ jest.resetModules();
 const request = require('supertest');
 const app = require('./server');
 const authService = require('./services/authService');
-const settingsRepository = require('./repositories/settingsRepository');
+const userRepository = require('./repositories/userRepository');
 const { initializeDatabase, closeDatabase } = require('./database/db');
 
 const PASSWORD = 'forgotten-password';
@@ -61,7 +61,7 @@ describe('password reset from the server', () => {
 
   test('a failure while saving keeps the old password', async () => {
     await authService.setPassword(null, PASSWORD);
-    jest.spyOn(settingsRepository, 'setSetting').mockRejectedValueOnce(new Error('disk full'));
+    jest.spyOn(userRepository, 'updatePasswordHash').mockRejectedValueOnce(new Error('disk full'));
 
     await expect(authService.resetPassword()).rejects.toThrow('disk full');
 

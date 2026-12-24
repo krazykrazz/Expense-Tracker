@@ -77,9 +77,11 @@ describe('sessions', () => {
 
     await expenses(accessToken).expect(401);
     await request(app).post('/api/auth/refresh').set('Cookie', cookie).expect(401);
-    // Not even with a raised token version: the signing key itself changed
+    // Not even with the new password's version: the signing key itself changed
     const { iat, exp, ...claims } = jwt.decode(accessToken);
-    await expenses(jwt.sign({ ...claims, ver: claims.ver + 1 }, oldSecret)).expect(401);
+    const { ver } = jwt.decode((await login(NEW_PASSWORD)).accessToken);
+    expect(ver).not.toBe(claims.ver);
+    await expenses(jwt.sign({ ...claims, ver }, oldSecret)).expect(401);
     // The new password works and gets a working session
     const fresh = await login(NEW_PASSWORD);
     await expenses(fresh.accessToken).expect(200);

@@ -6,6 +6,7 @@ const logger = require('../config/logger');
 const archiveUtils = require('../utils/archiveUtils');
 const activityLogService = require('./activityLogService');
 const { fail } = require('../utils/httpError');
+const { assertUsableDatabase } = require('../utils/databaseFile');
 
 /** Loaded on use: the notification service pulls in the settings and Plaid layers. */
 const notifications = () => require('./notificationService');
@@ -593,7 +594,8 @@ class BackupService {
 
         const extractedDbPath = path.join(tempExtractPath, 'database', 'expenses.db');
         const hasDatabase = fs.existsSync(extractedDbPath);
-        // The restored database may bring back a token version that was already revoked
+        if (hasDatabase) await assertUsableDatabase(extractedDbPath);
+        // The restored database may bring back an earlier password, and tokens issued under it
         if (hasDatabase) require('./authService').endAllSessions();
 
         // Closing checkpoints the WAL, so the rollback snapshot below holds every committed row. It also releases the
@@ -711,8 +713,8 @@ class BackupService {
           logger.debug('No configuration file found in backup archive');
         }
 
-        // Opens the restored file and brings its schema up to date. The check below only logs a failure, so without this
-        // a damaged database would replace the live one and still be reported as restored.
+        // Brings the restored schema up to date. The check below only logs a failure, so without this a database that
+        // cannot be migrated would stay in place and be reported as restored.
         await require('../database/db').initializeDatabase();
 
         // Check if payment method migration is needed
@@ -1102,7 +1104,8 @@ class BackupService {
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').split('.')[0];
     const preRestoreBackup = path.join(path.dirname(DB_PATH), `pre-restore-backup-${timestamp}.db`);
 
-    // The restored database may bring back a token version that was already revoked
+    await assertUsableDatabase(uploadedPath);
+    // The restored database may bring back an earlier password, and tokens issued under it
     require('./authService').endAllSessions();
     await closeDatabase();
     fs.copyFileSync(DB_PATH, preRestoreBackup);

@@ -262,6 +262,10 @@ Past confirmed-true patterns on THIS repo:
   `updatePlaceNamesTransaction` rejects with ``new Error(`Transaction failed: ${err.message}`)``, which drops
   `err.code`, so `errorHandler` can no longer translate a constraint violation. Reject with the original error (or
   pass it as `cause` and keep `code`).
+- **SSE cleanup can leave an apparently open but unsubscribed stream** (found 2026-12, P1-E sync):
+  a keepalive `write()` returning `false` removes the client from the broadcast registry but does not close its
+  response. Backpressure is not itself a closed connection; check that a removed client reconnects. A failed
+  initial write also occurs after registration but before cleanup listeners are attached → P2.2.
 Past confirmed-false patterns (subagent hallucinations on THIS repo):
 - "`findCreditCards().connected` counts a file-only card as bank-connected" — TRUE but harmless: `connected`
   only drives a hint ("its credit links when it arrives"), and the credit does arrive via the file import

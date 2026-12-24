@@ -116,7 +116,7 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | GET | `/api/payment-methods/:id/statement-balance` | Calculated statement balance |
 | GET | `/api/payment-methods/:id/credit-card-detail` | Unified credit card detail. A payment recorded from, or linked to, bank transactions in the Import Inbox carries `bankLinks: [{ side: 'card'\|'funding', date, name, amount, accountName, accountMask }]`; one a bank refund recorded also carries `refund: { expenseId, place, date }` (the purchase it refunded) |
 | GET | `/api/payment-methods/:id/payments` | Credit card payment history |
-| GET | `/api/payment-methods/:id/payments/total` | Total payments in a date range |
+| GET | `/api/payment-methods/:id/payments/total` | Total payments in a date range, rounded to cents |
 | POST | `/api/payment-methods/:id/payments` | Record a credit card payment |
 | DELETE | `/api/payment-methods/:id/payments/:paymentId` | Delete a payment |
 | GET | `/api/payment-methods/:id/statements` | List uploaded statements |

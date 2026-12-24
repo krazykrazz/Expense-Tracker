@@ -593,10 +593,14 @@ class BackupService {
         }
 
         const extractedDbPath = path.join(tempExtractPath, 'database', 'expenses.db');
-        const hasDatabase = fs.existsSync(extractedDbPath);
-        if (hasDatabase) await assertUsableDatabase(extractedDbPath);
+        // Every backup has one. Without it, restoring only the attachments and settings would leave them out of step
+        // with the live data and still be reported as a success.
+        if (!fs.existsSync(extractedDbPath)) {
+          throw fail('The backup archive contains no database. Your current data was not changed.', 400);
+        }
+        await assertUsableDatabase(extractedDbPath);
         // The restored database may bring back an earlier password, and tokens issued under it
-        if (hasDatabase) require('./authService').endAllSessions();
+        require('./authService').endAllSessions();
 
         // Closing checkpoints the WAL, so the rollback snapshot below holds every committed row. It also releases the
         // file (EBUSY on Windows) and keeps a stale WAL from replaying over the restored copy. Nothing may await between
@@ -640,25 +644,21 @@ class BackupService {
         let filesRestored = 0;
 
         // Restore database
-        if (hasDatabase) {
-          // Remove stale WAL and SHM files before restoring
-          // These can contain outdated data that conflicts with the restored database
-          const walPath = DB_PATH + '-wal';
-          const shmPath = DB_PATH + '-shm';
-          try {
-            if (fs.existsSync(walPath)) fs.unlinkSync(walPath);
-            if (fs.existsSync(shmPath)) fs.unlinkSync(shmPath);
-          } catch (cleanupErr) {
-            logger.warn('Could not remove WAL/SHM files before restore:', cleanupErr.message);
-          }
-          
-          fs.copyFileSync(extractedDbPath, DB_PATH);
-          dbWasOverwritten = true;
-          filesRestored++;
-          logger.info('Database restored successfully');
-        } else {
-          logger.warn('No database file found in backup archive');
+        // Remove stale WAL and SHM files before restoring
+        // These can contain outdated data that conflicts with the restored database
+        const walPath = DB_PATH + '-wal';
+        const shmPath = DB_PATH + '-shm';
+        try {
+          if (fs.existsSync(walPath)) fs.unlinkSync(walPath);
+          if (fs.existsSync(shmPath)) fs.unlinkSync(shmPath);
+        } catch (cleanupErr) {
+          logger.warn('Could not remove WAL/SHM files before restore:', cleanupErr.message);
         }
+        
+        fs.copyFileSync(extractedDbPath, DB_PATH);
+        dbWasOverwritten = true;
+        filesRestored++;
+        logger.info('Database restored successfully');
 
         // Restore invoices (preserving directory structure)
         // Check for both new 'invoices/' and old 'uploads/' paths for backward compatibility

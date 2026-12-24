@@ -24,6 +24,7 @@ const authService = require('./services/authService');
 const backupService = require('./services/backupService');
 const jwtSecret = require('./config/jwtSecret');
 const archiveUtils = require('./utils/archiveUtils');
+const { getInvoicesPath } = require('./config/paths');
 const { initializeDatabase, getDatabase, closeDatabase, DB_PATH } = require('./database/db');
 
 const PROBE_KEY = 'restore_probe';
@@ -170,6 +171,20 @@ describe('restores and the login signing key', () => {
 
       expect(await readProbe()).toBe('live-state');
     });
+  });
+
+  test('an archive without a database is refused before any file is replaced', async () => {
+    const invoice = path.join(getInvoicesPath(), 'kept.pdf');
+    fs.mkdirSync(path.dirname(invoice), { recursive: true });
+    fs.writeFileSync(invoice, 'live invoice');
+    const other = path.join(workDir, 'other.pdf');
+    fs.writeFileSync(other, 'invoice from the archive');
+    const { path: archive } = await backupService.performBackup();
+    await archiveUtils.createArchive(archive, [{ source: other, archivePath: 'invoices/kept.pdf' }]);
+
+    await expect(backupService.restoreBackup(archive)).rejects.toMatchObject({ statusCode: 400 });
+
+    expect(fs.readFileSync(invoice, 'utf8')).toBe('live invoice');
   });
 
   test.each(['archive', '.db file'])('an %s whose schema cannot be updated is rolled back to an intact database', async (kind) => {

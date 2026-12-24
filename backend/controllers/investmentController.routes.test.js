@@ -80,6 +80,17 @@ describe('investment routes', () => {
     expect(res.body).toEqual({ error: 'Name must not exceed 100 characters' });
   });
 
+  test('POST returns a generic 500 when the service fails unexpectedly', async () => {
+    investmentService.createInvestment.mockRejectedValue(new Error('SQLITE_BUSY: database is locked'));
+
+    const res = await request(app)
+      .post('/api/investments')
+      .send({ name: 'Retirement account', type: 'TFSA', initial_value: 1250 });
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
+  });
+
   test('POST returns the created investment and forwards the tab ID', async () => {
     const body = { name: 'Retirement account', type: 'TFSA', initial_value: 1250 };
     const res = await request(app)
@@ -107,8 +118,29 @@ describe('investment routes', () => {
     expect(investmentService.updateInvestment).not.toHaveBeenCalled();
   });
 
+  test.each(['7abc', '7.5', '0', '9007199254740992'])(
+    'PUT rejects a non-integer, non-positive, or unsafe ID (%s)',
+    async (id) => {
+      const res = await request(app)
+        .put(`/api/investments/${id}`)
+        .send({ name: 'Retirement account', type: 'TFSA', initial_value: 1250 });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'Invalid investment ID' });
+      expect(investmentService.updateInvestment).not.toHaveBeenCalled();
+    }
+  );
+
   test('PUT rejects missing required fields before calling the service', async () => {
     const res = await request(app).put('/api/investments/7').send({ name: 'Retirement account' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Name, type, and initial_value are required' });
+    expect(investmentService.updateInvestment).not.toHaveBeenCalled();
+  });
+
+  test('PUT without a JSON body returns a 400 response', async () => {
+    const res = await request(app).put('/api/investments/7');
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'Name, type, and initial_value are required' });
@@ -124,6 +156,17 @@ describe('investment routes', () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'Type must be TFSA, RRSP or RESP' });
+  });
+
+  test('PUT returns a generic 500 when the service fails unexpectedly', async () => {
+    investmentService.updateInvestment.mockRejectedValue(new Error('SQLITE_BUSY: database is locked'));
+
+    const res = await request(app)
+      .put('/api/investments/7')
+      .send({ name: 'Retirement account', type: 'TFSA', initial_value: 1250 });
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
   });
 
   test('PUT returns 404 when the service does not find an investment', async () => {
@@ -160,6 +203,26 @@ describe('investment routes', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'Invalid investment ID' });
     expect(investmentService.deleteInvestment).not.toHaveBeenCalled();
+  });
+
+  test.each(['7abc', '7.5', '0', '9007199254740992'])(
+    'DELETE rejects a non-integer, non-positive, or unsafe ID (%s)',
+    async (id) => {
+      const res = await request(app).delete(`/api/investments/${id}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'Invalid investment ID' });
+      expect(investmentService.deleteInvestment).not.toHaveBeenCalled();
+    }
+  );
+
+  test('DELETE returns a generic 500 when the service fails unexpectedly', async () => {
+    investmentService.deleteInvestment.mockRejectedValue(new Error('SQLITE_BUSY: database is locked'));
+
+    const res = await request(app).delete('/api/investments/7');
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
   });
 
   test('DELETE returns 404 when the service does not find an investment', async () => {

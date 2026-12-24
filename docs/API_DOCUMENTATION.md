@@ -167,9 +167,9 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | PUT | `/api/loan-balances/:id` | Update a balance entry |
 | DELETE | `/api/loan-balances/:id` | Delete a balance entry |
 | GET | `/api/investments` | All investments with current values |
-| POST | `/api/investments` | Create an investment |
-| PUT | `/api/investments/:id` | Update an investment |
-| DELETE | `/api/investments/:id` | Delete an investment |
+| POST | `/api/investments` | Create an investment; 400 invalid input, 500 unexpected failure (generic message outside development) |
+| PUT | `/api/investments/:id` | Update an investment; 400 ID must be a positive safe integer or input is invalid, 404 not found, 500 unexpected failure (generic message outside development) |
+| DELETE | `/api/investments/:id` | Delete an investment; 400 ID must be a positive safe integer, 404 not found, 500 unexpected failure (generic message outside development) |
 | GET | `/api/investment-values/:investmentId` | Value history (each entry has `source`: `manual`, or `bank` when written from a linked bank account; POST/PUT always save `manual`) |
 | GET | `/api/investment-values/:investmentId/:year/:month` | Value for a month |
 | POST | `/api/investment-values` | Create or update a value entry |

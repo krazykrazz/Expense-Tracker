@@ -2,6 +2,7 @@ const investmentRepository = require('../repositories/investmentRepository');
 const investmentContributionRepository = require('../repositories/investmentContributionRepository');
 const activityLogService = require('./activityLogService');
 const investmentContributionService = require('./investmentContributionService');
+const { fail } = require('../utils/httpError');
 
 // Valid investment types
 const VALID_INVESTMENT_TYPES = ['TFSA', 'RRSP', 'RESP'];
@@ -19,11 +20,19 @@ class InvestmentService {
     const errors = [];
 
     // Required fields validation
-    if (!investment.name || investment.name.trim() === '') {
+    if (!investment.name) {
+      errors.push('Name is required');
+    } else if (typeof investment.name !== 'string') {
+      errors.push('Name must be a string');
+    } else if (investment.name.trim() === '') {
       errors.push('Name is required');
     }
 
-    if (!investment.type || investment.type.trim() === '') {
+    if (!investment.type) {
+      errors.push('Type is required');
+    } else if (typeof investment.type !== 'string') {
+      errors.push('Type must be a string');
+    } else if (investment.type.trim() === '') {
       errors.push('Type is required');
     }
 
@@ -32,12 +41,16 @@ class InvestmentService {
     }
 
     // String length validation
-    if (investment.name && investment.name.length > 100) {
+    if (typeof investment.name === 'string' && investment.name.length > 100) {
       errors.push('Name must not exceed 100 characters');
     }
 
     // Type validation
-    if (investment.type && !VALID_INVESTMENT_TYPES.includes(investment.type)) {
+    if (
+      typeof investment.type === 'string' &&
+      investment.type &&
+      !VALID_INVESTMENT_TYPES.includes(investment.type)
+    ) {
       errors.push(`Invalid type. Must be one of: ${VALID_INVESTMENT_TYPES.join(', ')}`);
     }
 
@@ -56,7 +69,7 @@ class InvestmentService {
     }
 
     if (errors.length > 0) {
-      throw new Error(errors.join('; '));
+      throw fail(errors.join('; '), 400);
     }
   }
 
@@ -105,7 +118,7 @@ class InvestmentService {
   async updateInvestment(id, data, tabId = null) {
     // Validate ID
     if (!id) {
-      throw new Error('Investment ID is required');
+      throw fail('Investment ID is required', 400);
     }
 
     // Validate only name and type (initial_value cannot be updated)
@@ -126,7 +139,7 @@ class InvestmentService {
     }
 
     if (errors.length > 0) {
-      throw new Error(errors.join('; '));
+      throw fail(errors.join('; '), 400);
     }
 
     // Fetch old investment for change tracking
@@ -178,7 +191,7 @@ class InvestmentService {
   async deleteInvestment(id, tabId = null) {
     // Validate ID
     if (!id) {
-      throw new Error('Investment ID is required');
+      throw fail('Investment ID is required', 400);
     }
 
     // Get investment details before deletion for logging

@@ -1,3 +1,4 @@
+const { AsyncLocalStorage } = require('async_hooks');
 const sqlite3 = require('sqlite3').verbose();
 const fs = require('fs');
 const path = require('path');
@@ -5,6 +6,11 @@ const { getDatabasePath, getConfigDir, ensureDirectories } = require('../config/
 const logger = require('../config/logger');
 const { initializeInvoiceStorage } = require('../scripts/initializeInvoiceStorage');
 const { ALL_STATEMENTS, FRESH_SCHEMA_STATEMENTS } = require('./schema');
+
+const transactionQueues = new WeakMap();
+const transactionContext = new AsyncLocalStorage();
+/** Keep the queue's existing wait bound without letting timed-out callers overtake active work. */
+const TRANSACTION_WAIT_MS = 30000;
 
 // Database file path - use dynamic path from config
 const DB_PATH = getDatabasePath();
@@ -503,27 +509,146 @@ async function rollbackTransaction(db) {
 }
 
 /**
- * Execute a callback within a database transaction.
- * Rolls back on any callback error, then rethrows the original error.
+ * Execute a callback in a serialized transaction on the given connection.
+ * Nested calls on that connection join the active transaction and receive the same handle.
+ * Rolls back on callback or commit errors, then rethrows the original error.
  * @template T
  * @param {sqlite3.Database} db
  * @param {(db: sqlite3.Database) => Promise<T>} operation
  * @returns {Promise<T>}
  */
-async function withTransaction(db, operation) {
-  await beginTransaction(db);
+function withTransaction(db, operation) {
+  const context = findActiveTransactionContext(db);
+  if (context) return joinTransaction(context, operation);
 
-  try {
-    const result = await operation(db);
-    await commitTransaction(db);
-    return result;
-  } catch (error) {
-    try {
-      await rollbackTransaction(db);
-    } catch (rollbackError) {
-      logger.error('Transaction rollback failed:', rollbackError);
+  const previous = transactionQueues.get(db) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  transactionQueues.set(db, current);
+
+  return runQueuedTransaction(db, operation, previous, current, release, transactionContext.getStore());
+}
+
+/**
+ * Run a transaction against the process-wide database connection, joining the active
+ * transaction context before any asynchronous connection lookup can let it finish.
+ * @param {(db: sqlite3.Database) => Promise<T>} operation
+ * @param {() => Promise<sqlite3.Database>} databaseProvider
+ * @returns {Promise<T>}
+ */
+function withSharedDatabaseTransaction(operation, databaseProvider = getDatabase) {
+  const context = findActiveTransactionContext();
+  if (context) {
+    return joinTransaction(context, async (db) => {
+      if (await databaseProvider() !== db) {
+        throw new Error('The active transaction uses a different database connection.');
+      }
+      return operation(db);
+    });
+  }
+  return databaseProvider().then((db) => withTransaction(db, operation));
+}
+
+function findActiveTransactionContext(db) {
+  for (let context = transactionContext.getStore(); context; context = context.parent) {
+    if (context.active && (db === undefined || context.db === db)) {
+      return context;
     }
-    throw error;
+  }
+  return null;
+}
+
+async function runQueuedTransaction(db, operation, previous, current, release, parent) {
+  let acquiredTurn = false;
+  try {
+    await waitForTransactionTurn(previous);
+    acquiredTurn = true;
+    await beginTransaction(db);
+
+    const context = {
+      db,
+      active: true,
+      parent,
+      pending: new Set(),
+      failure: null
+    };
+    try {
+      let result;
+      let callbackError;
+      let callbackFailed = false;
+      try {
+        result = await transactionContext.run(context, () => operation(db));
+      } catch (error) {
+        callbackError = error;
+        callbackFailed = true;
+      }
+
+      await waitForJoinedTransactions(context);
+      if (context.failure) {
+        throw context.failure.error;
+      }
+      if (callbackFailed) {
+        throw callbackError;
+      }
+
+      await commitTransaction(db);
+      return result;
+    } catch (error) {
+      try {
+        await rollbackTransaction(db);
+      } catch (rollbackError) {
+        logger.error('Transaction rollback failed:', rollbackError);
+      }
+      throw error;
+    } finally {
+      context.active = false;
+    }
+  } finally {
+    const releaseTurn = () => {
+      release();
+      if (transactionQueues.get(db) === current) {
+        transactionQueues.delete(db);
+      }
+    };
+    if (acquiredTurn) {
+      releaseTurn();
+    } else {
+      previous.then(releaseTurn);
+    }
+  }
+}
+
+async function waitForTransactionTurn(previous) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The database is busy with another transaction. Try again.')), TRANSACTION_WAIT_MS);
+  });
+  try {
+    await Promise.race([previous, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function joinTransaction(context, operation) {
+  const result = Promise.resolve().then(() => operation(context.db));
+  // Detached nested calls still fail the outer transaction through context.failure.
+  result.catch(() => {});
+  let joined;
+  joined = result.then(
+    () => context.pending.delete(joined),
+    (error) => {
+      context.failure ??= { error };
+      context.pending.delete(joined);
+    }
+  );
+  context.pending.add(joined);
+  return result;
+}
+
+async function waitForJoinedTransactions(context) {
+  while (context.pending.size > 0) {
+    await Promise.all([...context.pending]);
   }
 }
 
@@ -610,6 +735,7 @@ module.exports = {
   commitTransaction,
   rollbackTransaction,
   withTransaction,
+  withSharedDatabaseTransaction,
   closeDatabase,
   createTestDatabase,
   getTestDatabase,

@@ -393,9 +393,9 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
   a specific one (e.g. "Billing cycle record already exists for this period").
 - **Per controller (one PR each):** services throw `fail(msg, 400|404|409)` for expected failures; handlers become
   `asyncHandler(async …)` with no `try/catch`; dead message-matching branches are removed.
-- **Order:** `billingCycleController` within the first five (worst offender), then R9's list: `settingsController` →
-  `placeNameController` → `investmentController` → `reminderController` → … (`peopleController` done;
-  `categoryController` has nothing to migrate).
+- **Order:** `peopleController`, `billingCycleController`, `settingsController`, `reminderController`, and
+  `placeNameController` are done. Continue with `syncController` → `investmentController` → remaining controllers
+  smallest first; `categoryController` has nothing to migrate.
 - **R12 inside the expense controller slice:** the `createExpense` catch logs the original error, keeps a 4xx
   `statusCode` and message when present, and wraps with `new Error(msg, { cause })` otherwise.
 - **AC per controller:** 0 `catch`, 0 `error.message` matches, identical status codes and bodies (zero assertion changes).

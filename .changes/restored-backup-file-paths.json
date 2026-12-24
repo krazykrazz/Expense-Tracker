@@ -1,1 +1,0 @@
-{ "type": "security", "summary": "A tampered backup can no longer read or delete files outside the invoice and statement folders, or move backups to another folder" }

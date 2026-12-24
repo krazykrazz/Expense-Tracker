@@ -1,1 +1,0 @@
-{ "type": "fixed", "summary": "Restoring a damaged, empty or incompatible backup now fails and keeps your current data intact. Before, it could replace your data, or damage it while undoing the failed restore" }

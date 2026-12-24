@@ -1,1 +1,0 @@
-{ "type": "security", "breaking": true, "summary": "Without a password, the app only opens under local addresses. If you reach it through a public host name (reverse proxy or tunnel), set a password or add the name to ALLOWED_HOSTS. Behind a proxy, also set TRUST_PROXY=1" }

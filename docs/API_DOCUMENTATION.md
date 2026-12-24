@@ -2414,8 +2414,13 @@ HTTP/1.1 400 Bad Request
 { "error": "Missing required field: maxAgeDays" }
 
 HTTP/1.1 400 Bad Request
-{ "error": "maxAgeDays must be an integer between 7 and 365" }
+{ "error": "maxAgeDays must be an integer" }
+
+HTTP/1.1 400 Bad Request
+{ "error": "maxAgeDays must be between 7 and 365" }
 ```
+
+An absent request body is treated as a missing `maxAgeDays` field and returns `400`.
 
 ---
 

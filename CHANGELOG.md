@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1] - 2026-12-24
+
+### Fixed
+
+- Docker no longer reports the app as unhealthy when a password is set
+- Opening the app through a proxy or tunnel no longer writes an X-Forwarded-For error to the log
+
 ## [2.0.0] - 2026-12-24
 
 ### Added

@@ -1,1 +1,0 @@
-{ "type": "fixed", "summary": "Opening the app through a proxy or tunnel no longer writes an X-Forwarded-For error to the log" }

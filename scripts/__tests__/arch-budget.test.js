@@ -113,8 +113,11 @@ describe('report-arch-metrics', () => {
     expect(code).toContain('window.confirm()');
   });
 
-  it('treats SUM inside ROUND or ROUND(COALESCE as rounded, and skips arch:not-money lines', () => {
+  it('treats SUM inside ROUND, ROUND(COALESCE or roundMoney as rounded, and skips arch:not-money lines', () => {
     expect(countUnroundedSums('SUM(a) + ROUND(SUM(b), 2) + ROUND( COALESCE( SUM(c), 0), 2)')).toBe(
+      1
+    );
+    expect(countUnroundedSums("roundMoney('COALESCE(SUM(amount), 0)') + SUM(other_amount)")).toBe(
       1
     );
     expect(countUnroundedSums('SUM(flag) -- arch:not-money')).toBe(0);

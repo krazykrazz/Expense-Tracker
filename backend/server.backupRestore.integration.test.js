@@ -17,9 +17,14 @@ const isolatedConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'http-restore-')
 process.env.CONFIG_DIR = isolatedConfigDir;
 jest.resetModules();
 
+const sqlite3 = require('sqlite3');
 const request = require('supertest');
 const app = require('./server');
 const authService = require('./services/authService');
+const backupService = require('./services/backupService');
+const jwtSecret = require('./config/jwtSecret');
+const archiveUtils = require('./utils/archiveUtils');
+const { getInvoicesPath } = require('./config/paths');
 const { initializeDatabase, getDatabase, closeDatabase, DB_PATH } = require('./database/db');
 
 const PROBE_KEY = 'restore_probe';
@@ -84,5 +89,131 @@ describe('POST /api/backup/restore with a legacy .db file', () => {
     expect(fs.existsSync(path.join(path.dirname(DB_PATH), res.body.preRestoreBackup))).toBe(true);
     expect(await readProbe()).toBe('backup-state');
     await request(app).get('/api/expenses?year=2026&month=1').expect(200);
+  });
+
+  test('applies the password stored in the restored database at once', async () => {
+    await authService.setPassword(null, PASSWORD);
+    const protectedBackup = path.join(workDir, `protected-${Date.now()}.db`);
+    await run(await getDatabase(), 'VACUUM INTO ?', [protectedBackup]);
+    await authService.removePassword(PASSWORD);
+
+    await request(app).post('/api/backup/restore').attach('backup', protectedBackup, 'old.db').expect(200);
+
+    try {
+      await request(app).get('/api/expenses?year=2026&month=1').expect(401);
+      await authService.login(PASSWORD);
+    } finally {
+      await authService.removePassword(PASSWORD);
+    }
+  });
+});
+
+describe('restores and the login signing key', () => {
+  const RESTORES = {
+    'a legacy .db file': async () => {
+      const file = path.join(workDir, `key-${Date.now()}.db`);
+      await run(await getDatabase(), 'VACUUM INTO ?', [file]);
+      return () => backupService.restoreLegacyDatabase(file, 'old.db');
+    },
+    'an archive': async () => {
+      const { path: archive } = await backupService.performBackup();
+      return () => backupService.restoreBackup(archive);
+    }
+  };
+
+  beforeAll(async () => {
+    fs.mkdirSync(workDir, { recursive: true });
+    await initializeDatabase();
+  });
+  afterEach(() => jest.restoreAllMocks());
+  afterAll(() => closeDatabase());
+
+  test.each(Object.keys(RESTORES))('restoring %s replaces the key', async (kind) => {
+    const restore = await RESTORES[kind]();
+    const before = await authService.getJwtSecret();
+
+    await restore();
+
+    expect(await authService.getJwtSecret()).not.toBe(before);
+  });
+
+  test.each(Object.keys(RESTORES))('restoring %s changes nothing when the key cannot be written', async (kind) => {
+    await setProbe('backup-state');
+    const restore = await RESTORES[kind]();
+    await setProbe('live-state');
+    jest.spyOn(jwtSecret, 'rotateJwtSecret').mockImplementation(() => { throw new Error('secrets folder is read-only'); });
+
+    await expect(restore()).rejects.toThrow('read-only');
+
+    expect(await readProbe()).toBe('live-state');
+  });
+
+  describe('a backup without a usable database is refused, and the live data stays', () => {
+    const UNUSABLE = {
+      damaged: (file) => fs.writeFileSync(file, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(8192, 0xff)])),
+      empty: (file) => fs.writeFileSync(file, ''),
+      "another program's": async (file) => {
+        const other = new sqlite3.Database(file);
+        await run(other, 'CREATE TABLE bookmarks (id INTEGER)');
+        await new Promise((resolve) => other.close(resolve));
+      }
+    };
+
+    test.each(Object.keys(UNUSABLE))('%s', async (kind) => {
+      const file = path.join(workDir, `unusable-${Date.now()}.db`);
+      await UNUSABLE[kind](file);
+      const { path: archive } = await backupService.performBackup();
+      await archiveUtils.createArchive(archive, [{ source: file, archivePath: 'database/expenses.db' }]);
+      await setProbe('live-state');
+
+      await expect(backupService.restoreBackup(archive)).rejects.toMatchObject({ statusCode: 400 });
+      await expect(backupService.restoreLegacyDatabase(file, 'old.db')).rejects.toMatchObject({ statusCode: 400 });
+
+      expect(await readProbe()).toBe('live-state');
+    });
+  });
+
+  test('an archive without a database is refused before any file is replaced', async () => {
+    const invoice = path.join(getInvoicesPath(), 'kept.pdf');
+    fs.mkdirSync(path.dirname(invoice), { recursive: true });
+    fs.writeFileSync(invoice, 'live invoice');
+    const other = path.join(workDir, 'other.pdf');
+    fs.writeFileSync(other, 'invoice from the archive');
+    const { path: archive } = await backupService.performBackup();
+    await archiveUtils.createArchive(archive, [{ source: other, archivePath: 'invoices/kept.pdf' }]);
+
+    await expect(backupService.restoreBackup(archive)).rejects.toMatchObject({ statusCode: 400 });
+
+    expect(fs.readFileSync(invoice, 'utf8')).toBe('live invoice');
+  });
+
+  test.each(['archive', '.db file'])('an %s whose schema cannot be updated is rolled back to an intact database', async (kind) => {
+    const file = path.join(workDir, `old-schema-${Date.now()}.db`);
+    const old = new sqlite3.Database(file);
+    // Recognisable as ours, but without columns the current schema builds on
+    await run(old, 'CREATE TABLE expenses (id INTEGER PRIMARY KEY)');
+    await new Promise((resolve) => old.close(resolve));
+    const { path: archive } = await backupService.performBackup();
+    await archiveUtils.createArchive(archive, [{ source: file, archivePath: 'database/expenses.db' }]);
+    await setProbe('live-state');
+
+    const restore = kind === 'archive' ? backupService.restoreBackup(archive) : backupService.restoreLegacyDatabase(file, 'old.db');
+    await expect(restore).rejects.toThrow(/no such column/);
+
+    expect((await get(await getDatabase(), 'PRAGMA integrity_check')).integrity_check).toBe('ok');
+    expect(await readProbe()).toBe('live-state');
+  });
+
+  test('an archive restore that fails later rolls back to a copy with the latest commits', async () => {
+    await setProbe('backup-state');
+    const restore = await RESTORES['an archive']();
+    await setProbe('live-state');
+    // Still only in the WAL: the case a snapshot of the main file alone would lose
+    expect(fs.statSync(`${DB_PATH}-wal`).size).toBeGreaterThan(0);
+    jest.spyOn(backupService, 'loadConfig').mockImplementationOnce(() => { throw new Error('restore failed midway'); });
+
+    await expect(restore()).rejects.toThrow('restore failed midway');
+
+    expect(await readProbe()).toBe('live-state');
   });
 });

@@ -43,8 +43,8 @@ All images live at `ghcr.io/krazykrazz/expense-tracker`.
 | Environment | `-Environment` | Compose service / container | Image | Host port | Data directory |
 |-------------|----------------|-----------------------------|-------|-----------|----------------|
 | Production | `latest` | `expense-tracker` | `:latest` | 2424 | `./config` |
-| Staging | `staging` | `expense-tracker-test` (compose profile `staging`) | `:staging` | 2627 | `./staging-data` |
-| Feature preview | n/a | `expense-tracker-preview` | local `expense-tracker:preview-<branch>` | 3001 | `./preview-data` |
+| Staging | `staging` | `expense-tracker-test` (compose profile `staging`) | `:staging` | 2627 | `../expense-tracker-data/staging` |
+| Feature preview | n/a | `expense-tracker-preview` | local `expense-tracker:preview-<branch>` | 3001 | `../expense-tracker-data/preview` |
 
 Compose files:
 
@@ -192,7 +192,7 @@ Install once after cloning:
 .\scripts\install-git-hooks.ps1
 ```
 
-This copies `scripts/git-hooks/pre-commit` to `.git/hooks/pre-commit`. On `feature/*` and `hotfix/*` branches it blocks a commit that changes the version in `frontend/package.json` or `backend/package.json`, or the newest entry in `frontend/src/utils/changelog.json` (it compares the staged version with `HEAD`'s, so editing an entry is allowed). It does not check `CHANGELOG.md`, and it skips merge commits (merging `main` into a branch brings `main`'s released version along). Bypass with `git commit --no-verify` (not recommended). If the hook does not run, check `Test-Path .git/hooks/pre-commit` and re-run the installer (on Linux/macOS it also needs to be executable).
+This copies `scripts/git-hooks/pre-commit` to `.git/hooks/pre-commit`. On every branch it blocks a commit that contains personal data files or a word from your private list (`scripts/validate-no-personal-data.js`; the list is `~/.expense-tracker-private-words.txt`, one word per line, and a `commit-msg` hook checks the message against it too). On `feature/*` and `hotfix/*` branches it blocks a commit that changes the version in `frontend/package.json` or `backend/package.json`, or the newest entry in `frontend/src/utils/changelog.json` (it compares the staged version with `HEAD`'s, so editing an entry is allowed). It does not check `CHANGELOG.md`, and it skips merge commits (merging `main` into a branch brings `main`'s released version along). Bypass with `git commit --no-verify` (not recommended). If the hook does not run, check `Test-Path .git/hooks/pre-commit` and re-run the installer (on Linux/macOS it also needs to be executable).
 
 ### Version Consistency Check workflow
 

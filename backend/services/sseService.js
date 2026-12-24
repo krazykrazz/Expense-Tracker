@@ -28,6 +28,22 @@ function removeClient(clientId) {
 }
 
 /**
+ * Write a keepalive frame and report whether the connection remains usable.
+ * @param {string} clientId - Unique client identifier
+ * @param {object} res - Express response object
+ * @returns {boolean}
+ */
+function writeKeepalive(clientId, res) {
+  try {
+    if (res.write(': keepalive\n\n') !== false) return true;
+    logger.warn('SSE: Keepalive write backpressure, removing likely stale client', { clientId });
+  } catch (err) {
+    logger.warn('SSE: Keepalive write failed, removing stale client', { clientId, err: err.message });
+  }
+  return false;
+}
+
+/**
  * Broadcast a sync event to all connected clients
  * @param {string} entityType - The entity type that changed
  * @param {string|null} tabId - Originating tab ID (may be null)
@@ -102,4 +118,4 @@ function closeAll() {
   return count;
 }
 
-module.exports = { addClient, removeClient, broadcast, getConnectionCount, closeAll };
+module.exports = { addClient, removeClient, writeKeepalive, broadcast, getConnectionCount, closeAll };

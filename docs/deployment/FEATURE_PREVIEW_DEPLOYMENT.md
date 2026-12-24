@@ -42,7 +42,7 @@ git commit -m "feat: implement my feature"
 - Removes any existing local `expense-tracker:<sha>` image and rebuilds it from the working tree with `docker build`
 - Tags the image locally as `expense-tracker:preview-<branch-name>` (`/` replaced by `-`, e.g. `preview-feature-my-feature`). Nothing is pushed to a registry
 - Starts `expense-tracker-preview` from `docker-compose.preview.yml` on host port 3001
-- Uses the isolated `./preview-data` directory mounted at `/config`
+- Uses the isolated `../expense-tracker-data/preview` directory mounted at `/config`
 
 **Output (abridged):**
 ```
@@ -150,18 +150,18 @@ The app and API share one port in every environment. Preview uses a different ho
 
 Each environment uses a separate data volume:
 
-- **Preview**: `./preview-data/` - Isolated test data
-- **Staging**: `./staging-data/` - Copy of production data for testing
+- **Preview**: `../expense-tracker-data/preview/` - Isolated test data
+- **Staging**: `../expense-tracker-data/staging/` - Copy of production data for testing
 - **Production**: `./config/` - Real production data (when production runs from the repo `docker-compose.yml`)
 
 Each directory is mounted at `/config` and has the same layout (`database/expenses.db`, `backups/`, `config/`, `invoices/`, `statements/`).
 
-If `./preview-data` is empty, the preview starts with an empty database. You can:
+If `../expense-tracker-data/preview` is empty, the preview starts with an empty database. You can:
 - Seed test data manually
 - Copy a backup from staging/production
 - Use the app to create test data
 
-`./preview-data` persists between preview runs.
+`../expense-tracker-data/preview` persists between preview runs.
 
 ## Image Tags
 
@@ -317,11 +317,11 @@ Start with a clean database or copy a recent backup:
 
 ```powershell
 # Option 1: Start fresh (empty database)
-# Just deploy - preview-data will be created empty
+# Just deploy - the preview data folder will be created empty
 
 # Option 2: Copy staging data (stop the preview container first)
-New-Item -ItemType Directory -Force preview-data\database | Out-Null
-Copy-Item -Path "staging-data\database\expenses.db" -Destination "preview-data\database\expenses.db"
+New-Item -ItemType Directory -Force ..\expense-tracker-data\preview\database | Out-Null
+Copy-Item -Path "..\expense-tracker-data\staging\database\expenses.db" -Destination "..\expense-tracker-data\preview\database\expenses.db"
 ```
 
 ### 3. Stop Preview When Done
@@ -339,7 +339,7 @@ Remove preview data between features:
 
 ```powershell
 # Remove preview data directory
-Remove-Item -Recurse -Force preview-data
+Remove-Item -Recurse -Force ..\expense-tracker-data\preview
 ```
 
 ### 5. Document Preview Testing

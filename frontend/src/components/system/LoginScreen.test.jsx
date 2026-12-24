@@ -52,6 +52,16 @@ describe('LoginScreen', () => {
     expect(button).toHaveAttribute('type', 'submit');
   });
 
+  it('explains how to reset a forgotten password, once asked', () => {
+    render(<LoginScreen />);
+    const command = screen.getByText('docker exec expense-tracker node scripts/resetPassword.js');
+    expect(command.closest('details')).not.toHaveAttribute('open');
+
+    fireEvent.click(screen.getByText('Forgot password?'));
+
+    expect(command.closest('details')).toHaveAttribute('open');
+  });
+
   // --- Form submission ---
 
   it('calls login with entered password on form submit', async () => {

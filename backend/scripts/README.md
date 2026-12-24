@@ -7,6 +7,7 @@ take a backup first.
 
 | Script | What it does | Usage |
 |--------|--------------|-------|
+| `resetPassword.js` | Replaces a forgotten password with a temporary one and signs out every device. The app can keep running. | `docker exec expense-tracker node scripts/resetPassword.js`, or `cd backend && node scripts/resetPassword.js` |
 | `seedTestData.js` | Fills a development database with sample expenses, income sources, fixed expenses and payment methods. | `node backend/scripts/seedTestData.js` |
 | `cleanDatabase.js` | **Deletes every record** from every table, keeping the schema. Development only. | `node backend/scripts/cleanDatabase.js` |
 | `cleanupOrphanedInvoices.js` | Removes invoice PDFs on disk that no expense refers to (see [Invoice Maintenance](../../docs/guides/MAINTENANCE_GUIDE_INVOICES.md)). | `node backend/scripts/cleanupOrphanedInvoices.js [--dry-run] [--backup]` |

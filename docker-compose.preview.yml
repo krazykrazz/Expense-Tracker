@@ -9,7 +9,7 @@
 #
 # The preview container:
 #   - Runs on different ports (3001/2425) to avoid conflicts with staging/production
-#   - Uses a separate preview-data volume for isolated testing
+#   - Uses its own data folder (../expense-tracker-data/preview) for isolated testing
 #   - Tagged with branch name for easy identification
 #   - Can run alongside staging and production containers
 
@@ -20,7 +20,8 @@ services:
     ports:
       - "3001:2424"  # Frontend accessible at http://localhost:3001
     volumes:
-      - ./preview-data:/config
+      # Outside the repo on purpose: this can be a copy of real data and the repo is public
+      - ${EXPENSE_TRACKER_DATA_DIR:-../expense-tracker-data}/preview:/config
     environment:
       - LOG_LEVEL=debug
       - TZ=Etc/UTC

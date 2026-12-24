@@ -9,7 +9,7 @@ Nothing becomes an expense without an explicit action. The feature is optional: 
 
 Only the Plaid **Transactions** product is used (balances come with it). See [Limitations](#limitations).
 
-Specs: [Phase 1](../../specs/archive/plaid-integration/spec.md) and the [bank sync roadmap](../../specs/archive/plaid-bank-sync/spec.md) (both archived; the roadmap lists what is left at the top).
+Spec: [Phase 1](../../specs/archive/plaid-integration/spec.md) (archived).
 
 ## Setup
 
@@ -412,7 +412,7 @@ What a bank sends Plaid varies. As measured on the first two connected banks:
 
 ## Limitations
 
-These are deferred to later phases (see the [roadmap's remaining work](../../specs/archive/plaid-bank-sync/spec.md#remaining-work-at-archive-time)):
+These are deferred to later phases:
 
 - **Connection alerts are in-app only:** a bank needing a new login is flagged in the app (header dot, notification), not by email or push, so it is noticed the next time the app is opened.
 - **Not-spending rows:** transfers, investment contributions and loan payments can't be recorded from the inbox yet; ignore them. Credit card payments, income, insurance payouts and refunds or repayments of an expense can be recorded or confirmed.

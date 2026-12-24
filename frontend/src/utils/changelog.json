@@ -1,5 +1,38 @@
 [
   {
+    "version": "2.0.1",
+    "date": "December 24, 2026",
+    "added": [],
+    "changed": [],
+    "fixed": [
+      "Docker no longer reports the app as unhealthy when a password is set",
+      "Opening the app through a proxy or tunnel no longer writes an X-Forwarded-For error to the log"
+    ],
+    "security": [],
+    "removed": []
+  },
+  {
+    "version": "2.0.0",
+    "date": "December 24, 2026",
+    "added": [
+      "Forgot your password? The sign-in screen now shows how to set a temporary one from the computer that runs the app"
+    ],
+    "changed": [
+      "You stay signed in for up to 7 days after closing the browser, instead of having to sign in again each time"
+    ],
+    "fixed": [
+      "Restoring a damaged, empty or incompatible backup now fails and keeps your current data intact. Before, it could replace your data, or damage it while undoing the failed restore"
+    ],
+    "security": [
+      "Other websites can no longer change or replace your data when the app is opened over plain HTTP on your network",
+      "The limit on failed logins can no longer be avoided by faking the client address",
+      "Backups no longer contain the key that signs logins, and changing the password or restoring a backup replaces it. You will need to sign in again once after updating",
+      "Breaking: Without a password, the app only opens under local addresses. If you reach it through a public host name (reverse proxy or tunnel), set a password or add the name to ALLOWED_HOSTS. Behind a proxy, also set TRUST_PROXY=1",
+      "A tampered backup can no longer read or delete files outside the invoice and statement folders, or move backups to another folder"
+    ],
+    "removed": []
+  },
+  {
     "version": "1.41.2",
     "date": "December 22, 2026",
     "added": [],
@@ -88,28 +121,6 @@
     "added": [],
     "changed": [
       "Savings accounts: show a bank account's balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1"
-    ],
-    "fixed": [],
-    "security": [],
-    "removed": []
-  },
-  {
-    "version": "1.38.1",
-    "date": "December 11, 2026",
-    "added": [],
-    "changed": [
-      "Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints"
-    ],
-    "fixed": [],
-    "security": [],
-    "removed": []
-  },
-  {
-    "version": "1.38.0",
-    "date": "December 9, 2026",
-    "added": [],
-    "changed": [
-      "RESP contributions: record contributions on an investment by hand or from bank transfers in the Import Inbox (two identical RESP transfers suggest one RESP each); fuller activity log entries; nightly property-test timeouts scale with the case count; project cleanup of dead code and stale docs"
     ],
     "fixed": [],
     "security": [],

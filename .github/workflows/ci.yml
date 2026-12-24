@@ -773,26 +773,29 @@ jobs:
         id: trivy
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/expense-tracker:${{ steps.meta.outputs.sha_short }}
-          TRIVY_VERSION: '0.57.1'
+          # Pinned by digest (0.57.1): a tag can be moved to a different image
+          TRIVY_IMAGE: aquasec/trivy@sha256:5c59e08f980b5d4d503329773480fcea2c9bdad7e381d846fbf9f2ecb8050f6b
         run: |
           set -euo pipefail
+
+          # Scanned from a file so the scanner never gets the Docker socket, which is root on the runner
+          docker save --output image.tar "$IMAGE"
 
           # Trivy exits 1 both for "found vulnerabilities" and for "failed to start", so the
           # scan itself runs with --exit-code 0 and the gate is applied to the JSON below.
           # That keeps a DB-download outage from masquerading as a CRITICAL finding.
           scan() {
             docker run --rm \
-              -v /var/run/docker.sock:/var/run/docker.sock \
               -v "$PWD:/work" -w /work \
               -v trivy-cache:/root/.cache/trivy \
-              "aquasec/trivy:${TRIVY_VERSION}" image \
+              "$TRIVY_IMAGE" image \
               --db-repository "$1" \
               --format json \
               --output trivy-results.json \
               --exit-code 0 \
               --severity CRITICAL,HIGH,MEDIUM,LOW \
               --vuln-type os,library \
-              "$IMAGE"
+              --input image.tar
           }
 
           DB_REPOS=(
@@ -822,7 +825,7 @@ jobs:
           fi
 
           docker run --rm -v "$PWD:/work" -w /work \
-            "aquasec/trivy:${TRIVY_VERSION}" convert \
+            "$TRIVY_IMAGE" convert \
             --format table --output trivy-results.txt trivy-results.json
 
           if ! jq empty trivy-results.json >/dev/null 2>&1; then
@@ -849,15 +852,15 @@ jobs:
           fi
 
           docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$PWD:/work" -w /work \
             -v trivy-cache:/root/.cache/trivy \
-            "aquasec/trivy:${TRIVY_VERSION}" image \
+            "$TRIVY_IMAGE" image \
             --skip-db-update \
             --format cyclonedx \
             --output trivy-sbom.cdx.json \
             --exit-code 0 \
-            "$IMAGE"
+            --input image.tar
+          rm image.tar
 
           if ! jq empty trivy-sbom.cdx.json >/dev/null 2>&1; then
             echo "::error::Trivy failed to generate a valid CycloneDX SBOM"

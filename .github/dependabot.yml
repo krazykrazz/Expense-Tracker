@@ -15,6 +15,11 @@ updates:
     labels:
       - "dependencies"
       - "backend"
+    # fast-check 5 is ESM only, which Jest can load without a transform only on Node 24.9+. It is a test tool, so stay on 4
+    # everywhere until the Node upgrade, then replace `import fc from` with `import * as fc from` in the frontend tests.
+    ignore:
+      - dependency-name: "fast-check"
+        update-types: ["version-update:semver-major"]
     # Group minor and patch updates to reduce PR noise
     groups:
       minor-and-patch:
@@ -36,6 +41,10 @@ updates:
     labels:
       - "dependencies"
       - "frontend"
+    # See the backend entry above
+    ignore:
+      - dependency-name: "fast-check"
+        update-types: ["version-update:semver-major"]
     # Group minor and patch updates to reduce PR noise
     groups:
       # @vitest/ui pins an exact peer on vitest, so these must move together or
@@ -70,6 +79,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@eslint/js"
         update-types: ["version-update:semver-major"]
+      # See the backend entry above
+      - dependency-name: "fast-check"
+        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         patterns:
@@ -88,6 +100,11 @@ updates:
     labels:
       - "ci"
       - "dependencies"
+    # One PR for all of them: codeql-action's init and analyze steps must run the same version
+    groups:
+      actions:
+        patterns:
+          - "*"
 
   # Base image (the Dockerfile pins node:22-alpine by digest; this keeps the tag and digest current)
   - package-ecosystem: "docker"

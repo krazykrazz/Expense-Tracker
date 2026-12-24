@@ -13,6 +13,9 @@ services:
       # V8 sizes its heap from host RAM, not the cgroup limit, so without this it
       # would grow past 512M and be OOM-killed before ever collecting. ~75% of the limit.
       - NODE_OPTIONS=--max-old-space-size=384
+      # Behind a reverse proxy or tunnel (see docs/guides/DOCKER_DEPLOYMENT.md):
+      # - ALLOWED_HOSTS=expenses.example.com
+      # - TRUST_PROXY=1
       # Plaid bank import is set up in the app (Settings → Bank Import). Only if you prefer
       # environment variables: put the values in an untracked .env next to this file and
       # uncomment (this makes the in-app settings read-only). Never commit the secrets.
@@ -43,7 +46,7 @@ services:
   # GHCR Workflow:
   #   1. CI builds and pushes to GHCR on merge to main
   #   2. Pull staging image: docker compose pull expense-tracker-test
-  #   3. Copy a production backup to ./staging-data/
+  #   3. Copy a production backup to ../expense-tracker-data/staging/
   #   4. docker compose --profile staging up expense-tracker-test
   #   5. Test at http://localhost:2627
   #   6. If good, promote to latest: .\scripts\build-and-push.ps1 -Environment latest
@@ -53,7 +56,8 @@ services:
     ports:
       - "2627:2424"
     volumes:
-      - ./staging-data:/config
+      # Outside the repo on purpose: this is a copy of real data and the repo is public
+      - ${EXPENSE_TRACKER_DATA_DIR:-../expense-tracker-data}/staging:/config
     environment:
       - LOG_LEVEL=debug
       - TZ=Etc/UTC

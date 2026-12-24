@@ -3,6 +3,8 @@ import { useAuthContext } from '../../contexts/AuthContext';
 import logo from '../../assets/logo-mark.svg';
 import './LoginScreen.css';
 
+const RESET_COMMAND = 'docker exec expense-tracker node scripts/resetPassword.js';
+
 /**
  * LoginScreen - Displayed when Password_Gate is active and no valid token exists.
  * 
@@ -50,6 +52,7 @@ const LoginScreen = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-label="Password"
+              autoComplete="current-password"
               placeholder="Password"
               disabled={isLoading}
               autoFocus
@@ -65,6 +68,13 @@ const LoginScreen = () => {
             {isLoading ? 'Logging in...' : 'Log in'}
           </button>
         </form>
+
+        <details className="login-help">
+          <summary>Forgot password?</summary>
+          <p>Run this on the computer that hosts Expense Tracker. It shows a temporary password to sign in with:</p>
+          <code>{RESET_COMMAND}</code>
+          <p>Your data is not affected. Use your own container name if you changed it.</p>
+        </details>
       </div>
     </div>
   );

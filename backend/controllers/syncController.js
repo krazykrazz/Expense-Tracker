@@ -6,17 +6,17 @@
 const crypto = require('crypto');
 const sseService = require('../services/sseService');
 const sseTicketService = require('../services/sseTicketService');
-const logger = require('../config/logger');
+const { asyncHandler } = require('../middleware/errorHandler');
 
 /**
  * Issue a single-use ticket for opening the SSE stream
  * POST /api/sync/ticket
  * Returns: { ticket, expiresInSeconds }
  */
-function issueTicket(req, res) {
+const issueTicket = asyncHandler(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json(sseTicketService.issue());
-}
+});
 
 /**
  * Handle a new SSE connection
@@ -24,7 +24,7 @@ function issueTicket(req, res) {
  * @param {import('express').Request} req
  * @param {import('express').Response} res
  */
-function handleSSEConnection(req, res) {
+const handleSSEConnection = asyncHandler(async (req, res) => {
   // Set SSE + proxy-compatibility headers
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -53,15 +53,7 @@ function handleSSEConnection(req, res) {
       cleanup();
       return;
     }
-    try {
-      const ok = res.write(': keepalive\n\n');
-      // If write returns false, the buffer is full — likely a dead connection
-      if (ok === false) {
-        logger.warn('SSE: Keepalive write backpressure, removing likely stale client', { clientId });
-        cleanup();
-      }
-    } catch (err) {
-      logger.warn('SSE: Keepalive write failed, removing stale client', { clientId, err: err.message });
+    if (!sseService.writeKeepalive(clientId, res)) {
       cleanup();
     }
   }, 15000);
@@ -70,6 +62,6 @@ function handleSSEConnection(req, res) {
   res.on('error', () => cleanup());
 
   req.on('close', () => cleanup());
-}
+});
 
 module.exports = { handleSSEConnection, issueTicket };

@@ -29,6 +29,7 @@ jest.mock('../config/paths', () => ({
 }));
 jest.mock('fs', () => ({
   existsSync: jest.fn().mockReturnValue(true),
+  realpathSync: jest.fn((target) => target),
   mkdirSync: jest.fn(),
   writeFileSync: jest.fn(),
   unlinkSync: jest.fn(),
@@ -620,6 +621,31 @@ describe('BillingCycleController - Unit Tests', () => {
       );
 
       expect(res.status).toHaveBeenCalledWith(200);
+    });
+  });
+
+  describe('a stored PDF path that leaves the statements folder (as a crafted backup could contain)', () => {
+    beforeEach(() => {
+      req.params = { id: '4', cycleId: '1' };
+      billingCycleHistoryService.getBillingCycleHistory.mockResolvedValue([
+        { id: 1, payment_method_id: 4, statement_pdf_path: '../secrets/plaid.key' }
+      ]);
+    });
+
+    test('is not served', async () => {
+      await runHandler(billingCycleController.getBillingCyclePdf, req, res);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(fs.createReadStream).not.toHaveBeenCalled();
+    });
+
+    test('is not deleted with its cycle', async () => {
+      billingCycleHistoryService.deleteBillingCycle.mockResolvedValue(true);
+
+      await runHandler(billingCycleController.deleteBillingCycle, req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(fs.unlinkSync).not.toHaveBeenCalled();
     });
   });
 

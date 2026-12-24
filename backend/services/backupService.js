@@ -6,6 +6,7 @@ const logger = require('../config/logger');
 const archiveUtils = require('../utils/archiveUtils');
 const activityLogService = require('./activityLogService');
 const { fail } = require('../utils/httpError');
+const { assertUsableDatabase } = require('../utils/databaseFile');
 
 /** Loaded on use: the notification service pulls in the settings and Plaid layers. */
 const notifications = () => require('./notificationService');
@@ -35,6 +36,13 @@ class BackupService {
       if (fs.existsSync(configPath)) {
         const data = fs.readFileSync(configPath, 'utf8');
         this.config = JSON.parse(data);
+        // The file may come from a restored backup, so it gets the same check as a change made in the app
+        if (this.config.targetPath && !this._isInsideConfigDir(this.config.targetPath)) {
+          logger.warn('Backup folder in the saved config is outside the configuration directory; using the default', {
+            targetPath: this.config.targetPath
+          });
+          this.config.targetPath = getBackupPath();
+        }
       } else {
         this.config = {
           enabled: false,
@@ -123,6 +131,14 @@ class BackupService {
     return this.config;
   }
 
+  /** Whether a directory is the configuration directory or lies inside it. */
+  _isInsideConfigDir(targetPath) {
+    const { getConfigDir } = require('../config/paths');
+    const resolvedBase = path.resolve(getConfigDir());
+    const resolvedTarget = path.resolve(targetPath);
+    return resolvedTarget === resolvedBase || resolvedTarget.startsWith(resolvedBase + path.sep);
+  }
+
   /**
    * Checks that a requested backup directory lies inside the configuration directory (SEC-004: path traversal
    * prevention), then creates it if needed and checks it is writable. The check sits in the same function as the
@@ -131,11 +147,9 @@ class BackupService {
    * @throws {Error} 400 if it lies outside, can't be created, or isn't writable
    */
   _prepareTargetDirectory(targetPath) {
-    const { getConfigDir } = require('../config/paths');
-    const resolvedBase = path.resolve(getConfigDir());
     const resolvedTarget = path.resolve(targetPath);
 
-    if (!resolvedTarget.startsWith(resolvedBase + path.sep) && resolvedTarget !== resolvedBase) {
+    if (!this._isInsideConfigDir(resolvedTarget)) {
       throw fail('Target path must be within the configuration directory', 400);
     }
 
@@ -578,6 +592,22 @@ class BackupService {
           throw fail('Failed to extract backup archive', 500);
         }
 
+        const extractedDbPath = path.join(tempExtractPath, 'database', 'expenses.db');
+        // Every backup has one. Without it, restoring only the attachments and settings would leave them out of step
+        // with the live data and still be reported as a success.
+        if (!fs.existsSync(extractedDbPath)) {
+          throw fail('The backup archive contains no database. Your current data was not changed.', 400);
+        }
+        await assertUsableDatabase(extractedDbPath);
+        // The restored database may bring back an earlier password, and tokens issued under it
+        require('./authService').endAllSessions();
+
+        // Closing checkpoints the WAL, so the rollback snapshot below holds every committed row. It also releases the
+        // file (EBUSY on Windows) and keeps a stale WAL from replaying over the restored copy. Nothing may await between
+        // here and the overwrite: a request could reopen the database.
+        const { closeDatabase } = require('../database/db');
+        await closeDatabase();
+
         // Snapshot current DB + config for rollback in case restore fails midway.
         const originalDbDir = path.dirname(originalDbSnapshotPath);
         if (!fs.existsSync(originalDbDir)) {
@@ -614,32 +644,21 @@ class BackupService {
         let filesRestored = 0;
 
         // Restore database
-        const extractedDbPath = path.join(tempExtractPath, 'database', 'expenses.db');
-        if (fs.existsSync(extractedDbPath)) {
-          // Close all database connections and checkpoint WAL before overwriting.
-          // Without this, open connections hold the WAL file lock (EBUSY on Windows),
-          // and stale WAL data replays on the next connection, undoing the restore.
-          const { closeDatabase } = require('../database/db');
-          await closeDatabase();
-
-          // Remove stale WAL and SHM files before restoring
-          // These can contain outdated data that conflicts with the restored database
-          const walPath = DB_PATH + '-wal';
-          const shmPath = DB_PATH + '-shm';
-          try {
-            if (fs.existsSync(walPath)) fs.unlinkSync(walPath);
-            if (fs.existsSync(shmPath)) fs.unlinkSync(shmPath);
-          } catch (cleanupErr) {
-            logger.warn('Could not remove WAL/SHM files before restore:', cleanupErr.message);
-          }
-          
-          fs.copyFileSync(extractedDbPath, DB_PATH);
-          dbWasOverwritten = true;
-          filesRestored++;
-          logger.info('Database restored successfully');
-        } else {
-          logger.warn('No database file found in backup archive');
+        // Remove stale WAL and SHM files before restoring
+        // These can contain outdated data that conflicts with the restored database
+        const walPath = DB_PATH + '-wal';
+        const shmPath = DB_PATH + '-shm';
+        try {
+          if (fs.existsSync(walPath)) fs.unlinkSync(walPath);
+          if (fs.existsSync(shmPath)) fs.unlinkSync(shmPath);
+        } catch (cleanupErr) {
+          logger.warn('Could not remove WAL/SHM files before restore:', cleanupErr.message);
         }
+        
+        fs.copyFileSync(extractedDbPath, DB_PATH);
+        dbWasOverwritten = true;
+        filesRestored++;
+        logger.info('Database restored successfully');
 
         // Restore invoices (preserving directory structure)
         // Check for both new 'invoices/' and old 'uploads/' paths for backward compatibility
@@ -693,6 +712,10 @@ class BackupService {
         } else {
           logger.debug('No configuration file found in backup archive');
         }
+
+        // Brings the restored schema up to date. The check below only logs a failure, so without this a database that
+        // cannot be migrated would stay in place and be reported as restored.
+        await require('../database/db').initializeDatabase();
 
         // Check if payment method migration is needed
         // This handles restoring from backups created before the configurable payment methods feature
@@ -1081,6 +1104,9 @@ class BackupService {
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').split('.')[0];
     const preRestoreBackup = path.join(path.dirname(DB_PATH), `pre-restore-backup-${timestamp}.db`);
 
+    await assertUsableDatabase(uploadedPath);
+    // The restored database may bring back an earlier password, and tokens issued under it
+    require('./authService').endAllSessions();
     await closeDatabase();
     fs.copyFileSync(DB_PATH, preRestoreBackup);
 
@@ -1101,7 +1127,6 @@ class BackupService {
       throw restoreError;
     }
 
-    // Re-initialize auth state from the restored database (a stale cache can lock the user out)
     await this._checkAndRunPaymentMethodMigration();
 
     await activityLogService.logEvent(

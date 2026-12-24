@@ -27,7 +27,7 @@ Run from an up-to-date `main` checkout after CI's `Build and Push to GHCR` job h
 
 ```
 Production (port 2424)          Staging (port 2627)
-├── config/                     ├── staging-data/
+├── config/                     ├── staging/
 │   ├── database/               │   ├── database/
 │   │   └── expenses.db         │   │   └── expenses.db (COPY)
 │   ├── invoices/               │   ├── invoices/   (COPY)
@@ -40,25 +40,27 @@ Both containers use the same image (production `:latest`, staging `:staging`, bo
 
 ## Staging Data Setup
 
+Staging data lives outside the repo, in `../expense-tracker-data/staging` (set `EXPENSE_TRACKER_DATA_DIR` to use another parent folder). It is a copy of real data and this repo is public, so it must never sit inside the working tree.
+
 The simplest source is a recent backup archive. Backups are `expense-tracker-backup-*.tar.gz` files whose layout matches `/config` (`database/expenses.db`, `invoices/`, `statements/`, `config/backupConfig.json`), and the backup service checkpoints the SQLite WAL before archiving:
 
 ```powershell
 # Stop staging first if it is running
 docker compose --profile staging stop expense-tracker-test
 
-# Extract a backup archive into staging-data/
-New-Item -ItemType Directory -Force staging-data | Out-Null
-tar -xzf "path\to\expense-tracker-backup-....tar.gz" -C staging-data
+# Extract a backup archive into the staging data folder
+New-Item -ItemType Directory -Force ..\expense-tracker-data\staging | Out-Null
+tar -xzf "path\to\expense-tracker-backup-....tar.gz" -C ..\expense-tracker-data\staging
 ```
 
 To copy the production directory directly instead, stop the production container first so the database file and its `-wal`/`-shm` files are consistent:
 
 ```powershell
 docker compose stop expense-tracker
-New-Item -ItemType Directory -Force staging-data\database, staging-data\invoices, staging-data\statements | Out-Null
-Copy-Item config\database\expenses.db* staging-data\database\
-Copy-Item config\invoices\* staging-data\invoices\ -Recurse
-Copy-Item config\statements\* staging-data\statements\ -Recurse
+New-Item -ItemType Directory -Force ..\expense-tracker-data\staging\database, ..\expense-tracker-data\staging\invoices, ..\expense-tracker-data\staging\statements | Out-Null
+Copy-Item config\database\expenses.db* ..\expense-tracker-data\staging\database\
+Copy-Item config\invoices\* ..\expense-tracker-data\staging\invoices\ -Recurse
+Copy-Item config\statements\* ..\expense-tracker-data\staging\statements\ -Recurse
 docker compose up -d expense-tracker
 ```
 
@@ -124,7 +126,7 @@ When testing migrations, verify:
 | Check health / DB connectivity | `curl http://localhost:2627/api/health` |
 | Check running version | `curl http://localhost:2627/api/version` |
 
-The image does not include the `sqlite3` CLI. To inspect the database, open `staging-data/database/expenses.db` on the host with a SQLite tool while staging is stopped.
+The image does not include the `sqlite3` CLI. To inspect the database, open `../expense-tracker-data/staging/database/expenses.db` on the host with a SQLite tool while staging is stopped.
 
 ## Troubleshooting
 
@@ -140,12 +142,12 @@ netstat -ano | findstr 2627
 1. Check logs: `docker logs expense-tracker-test`
 2. The staging data is isolated - production is safe
 3. Fix the migration code and merge the fix to `main`
-4. After CI builds the new commit, re-run `.\scripts\build-and-push.ps1 -Environment staging` (refresh `staging-data` first if the failed migration modified it)
+4. After CI builds the new commit, re-run `.\scripts\build-and-push.ps1 -Environment staging` (refresh the staging data first if the failed migration modified it)
 
 ### Data looks wrong in staging
 
 The staging data is a copy - any changes in staging don't affect production. You can:
-1. Stop staging and delete `staging-data/database/expenses.db*`
+1. Stop staging and delete `../expense-tracker-data/staging/database/expenses.db*`
 2. Re-copy from a backup or from `config/database/` (see [Staging Data Setup](#staging-data-setup))
 
 ## Best Practices

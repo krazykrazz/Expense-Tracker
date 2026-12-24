@@ -6,7 +6,7 @@
       "target": 0
     },
     "backend.controllerCatchBlocks": {
-      "max": 149,
+      "max": 148,
       "target": "≤ 5, documented"
     },
     "backend.controllerStatus400": {
@@ -26,7 +26,7 @@
       "target": 0
     },
     "backend.sqlSumWithoutRound": {
-      "max": 72,
+      "max": 69,
       "target": 0
     },
     "backend.filesOver800Lines": {

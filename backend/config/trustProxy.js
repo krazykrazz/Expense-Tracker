@@ -16,6 +16,6 @@ function parseTrustProxy(raw) {
  * `validate` option for every rate limiter. Without TRUST_PROXY a forwarded address is ignored on purpose, which
  * express-rate-limit would otherwise log as a misconfiguration when the app is opened through a proxy or tunnel.
  */
-const RATE_LIMIT_VALIDATION = { xForwardedForHeader: false, forwardedHeader: false };
+const RATE_LIMIT_VALIDATION = { xForwardedForHeader: false };
 
 module.exports = { parseTrustProxy, RATE_LIMIT_VALIDATION };

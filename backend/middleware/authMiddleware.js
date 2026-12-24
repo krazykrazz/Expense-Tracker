@@ -26,8 +26,10 @@ const PUBLIC_ENDPOINTS = [
  * @returns {boolean}
  */
 function isPublicEndpoint(method, path) {
+  // HEAD is GET without the body, and Express answers it with the GET route. Docker's health check (wget --spider) sends it
+  const requested = method.toUpperCase() === 'HEAD' ? 'GET' : method.toUpperCase();
   return PUBLIC_ENDPOINTS.some(
-    ep => ep.method === method.toUpperCase() && ep.path === path
+    ep => ep.method === requested && ep.path === path
   );
 }
 

@@ -10,6 +10,7 @@ import { apiGet, apiDelete, apiPatch, ApiError } from '../utils/apiClient';
 import { apiGetWithRetry } from '../utils/fetchWithRetry';
 import { TAB_ID } from '../utils/tabId';
 import { getFetchFn } from '../utils/fetchProvider';
+import { uploadWithProgress } from '../utils/fileTransfer';
 
 const logger = createLogger('InvoiceApi');
 
@@ -20,7 +21,11 @@ const logger = createLogger('InvoiceApi');
  */
 export const getInvoiceMetadata = async (expenseId) => {
   try {
-    const data = await apiGetWithRetry(apiGet, API_ENDPOINTS.INVOICE_METADATA(expenseId), 'fetch invoice metadata');
+    const data = await apiGetWithRetry(
+      apiGet,
+      API_ENDPOINTS.INVOICE_METADATA(expenseId),
+      'fetch invoice metadata'
+    );
     return data.invoice;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
@@ -38,7 +43,11 @@ export const getInvoiceMetadata = async (expenseId) => {
  */
 export const getInvoicesForExpense = async (expenseId) => {
   try {
-    const data = await apiGetWithRetry(apiGet, API_ENDPOINTS.INVOICES_FOR_EXPENSE(expenseId), 'fetch invoices');
+    const data = await apiGetWithRetry(
+      apiGet,
+      API_ENDPOINTS.INVOICES_FOR_EXPENSE(expenseId),
+      'fetch invoices'
+    );
     return data.invoices || [];
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
@@ -85,7 +94,11 @@ export const deleteInvoiceById = async (invoiceId) => {
  */
 export const updateInvoicePersonLink = async (invoiceId, personId) => {
   try {
-    return await apiPatch(API_ENDPOINTS.INVOICE_BY_ID(invoiceId), { personId }, 'update invoice person link');
+    return await apiPatch(
+      API_ENDPOINTS.INVOICE_BY_ID(invoiceId),
+      { personId },
+      'update invoice person link'
+    );
   } catch (error) {
     logger.error('Failed to update invoice person link:', error);
     throw new Error(`Unable to update invoice: ${error.message}`);
@@ -101,63 +114,22 @@ export const updateInvoicePersonLink = async (invoiceId, personId) => {
  * @param {Function} options.onProgress - Progress callback (optional)
  * @returns {Promise<Object>} Upload response with invoice data
  */
-// Custom fetch: cannot use apiClient because XHR is needed for upload progress tracking
+// Not through apiClient, which only sends JSON
 export const uploadInvoice = async (expenseId, file, options = {}) => {
   const { personId = null, onProgress = null } = options;
-  
+
   try {
     const formData = new FormData();
     formData.append('invoice', file);
     formData.append('expenseId', expenseId.toString());
-    
+
     // Add personId if provided
     if (personId !== null && personId !== undefined) {
       formData.append('personId', personId.toString());
     }
 
-    // Use XMLHttpRequest for progress tracking if callback provided
-    if (onProgress && typeof onProgress === 'function') {
-      return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-
-        // Set up progress tracking
-        xhr.upload.addEventListener('progress', (event) => {
-          if (event.lengthComputable) {
-            const progress = Math.round((event.loaded / event.total) * 100);
-            onProgress(progress);
-          }
-        });
-
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              const response = JSON.parse(xhr.responseText);
-              resolve(response);
-            } catch (parseError) {
-              reject(new Error('Invalid server response'));
-            }
-          } else {
-            try {
-              const errorResponse = JSON.parse(xhr.responseText);
-              reject(new Error(errorResponse.error || `Upload failed (${xhr.status})`));
-            } catch (parseError) {
-              reject(new Error(`Upload failed (${xhr.status})`));
-            }
-          }
-        };
-
-        xhr.onerror = () => {
-          reject(new Error('Network error during upload'));
-        };
-
-        xhr.ontimeout = () => {
-          reject(new Error('Upload timed out'));
-        };
-
-        xhr.open('POST', API_ENDPOINTS.INVOICE_UPLOAD);
-        xhr.timeout = 60000; // 60 second timeout
-        xhr.send(formData);
-      });
+    if (typeof onProgress === 'function') {
+      return await uploadWithProgress(API_ENDPOINTS.INVOICE_UPLOAD, formData, { onProgress });
     }
 
     // Fallback to regular fetch for simpler uploads
@@ -165,9 +137,9 @@ export const uploadInvoice = async (expenseId, file, options = {}) => {
     const response = await fn(API_ENDPOINTS.INVOICE_UPLOAD, {
       method: 'POST',
       headers: {
-        'X-Tab-ID': TAB_ID
+        'X-Tab-ID': TAB_ID,
       },
-      body: formData
+      body: formData,
     });
 
     if (!response.ok) {

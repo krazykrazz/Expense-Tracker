@@ -10,6 +10,7 @@ import { changelogEntries, CHANGELOG_URL } from '../../utils/changelog';
 import ReleaseNotesEntry from './ReleaseNotesEntry';
 import { createLogger } from '../../utils/logger';
 import { authAwareFetch } from '../../utils/fetchProvider';
+import { fetchFile, saveFile } from '../../utils/fileTransfer';
 import './SystemModal.css';
 
 const logger = createLogger('SystemModal');
@@ -187,8 +188,15 @@ const SystemModal = () => {
     }
   };
 
-  const handleDownloadBackup = () => {
-    window.location.href = API_ENDPOINTS.BACKUP_DOWNLOAD;
+  const handleDownloadBackup = async () => {
+    setBackupMessage({ text: 'Preparing download...', type: 'info' });
+    try {
+      const { blob, filename } = await fetchFile(API_ENDPOINTS.BACKUP_DOWNLOAD);
+      saveFile(blob, filename || 'expense-tracker-backup.tar.gz');
+      setBackupMessage({ text: '', type: '' });
+    } catch (error) {
+      setBackupMessage({ text: error.message, type: 'error' });
+    }
   };
 
   const handleRestoreBackup = async (event) => {

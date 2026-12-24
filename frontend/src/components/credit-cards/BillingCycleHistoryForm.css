@@ -503,7 +503,6 @@
   outline-offset: 2px;
 }
 
-
 /* PDF Upload Styles */
 .billing-cycle-upload-btn {
   display: flex;
@@ -578,7 +577,6 @@
   cursor: not-allowed;
 }
 
-
 /* Existing PDF Display */
 .billing-cycle-file-existing {
   display: flex;
@@ -605,7 +603,9 @@
   padding: var(--spacing-1) var(--spacing-2);
   font-size: var(--text-xs);
   color: var(--color-primary-text);
-  text-decoration: none;
+  background: transparent;
+  border: none;
+  cursor: pointer;
   border-radius: var(--radius-sm);
   transition: var(--transition-fast);
 }

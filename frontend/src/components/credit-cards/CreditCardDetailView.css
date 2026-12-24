@@ -907,7 +907,6 @@
   }
 }
 
-
 /* Billing Cycle History Tab Styles */
 .billing-history-content {
   display: flex;
@@ -1066,7 +1065,6 @@
   }
 }
 
-
 /* PDF Viewer Modal */
 .cc-pdf-viewer-overlay {
   position: fixed;
@@ -1141,6 +1139,12 @@
   flex: 1;
   min-height: 500px;
   overflow: hidden;
+}
+
+.cc-pdf-viewer-message {
+  padding: var(--spacing-6);
+  color: var(--text-secondary);
+  text-align: center;
 }
 
 .cc-pdf-iframe {

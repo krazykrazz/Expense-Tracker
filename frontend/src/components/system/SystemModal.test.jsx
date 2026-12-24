@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 
 // Mock fetchProvider — authAwareFetch delegates to globalThis.fetch
 vi.mock('../../utils/fetchProvider', () => ({
@@ -11,6 +11,9 @@ vi.mock('../../utils/fetchProvider', () => ({
   getNativeFetch: () => globalThis.fetch,
   setFetchFn: vi.fn(),
 }));
+
+const fileTransfer = vi.hoisted(() => ({ fetchFile: vi.fn(), saveFile: vi.fn() }));
+vi.mock('../../utils/fileTransfer', () => fileTransfer);
 
 // Mock ModalContext
 const mockCloseSystemModal = vi.fn();
@@ -185,6 +188,30 @@ describe('SystemModal', () => {
   });
 
   describe('Backup Information tab', () => {
+    it('downloads a backup under the name the server gave it', async () => {
+      const blob = new Blob(['archive']);
+      fileTransfer.fetchFile.mockResolvedValue({ blob, filename: 'backup-1.tar.gz' });
+      render(<SystemModal />);
+
+      fireEvent.click(await screen.findByText(/Download Backup/));
+
+      await waitFor(() =>
+        expect(fileTransfer.saveFile).toHaveBeenCalledWith(blob, 'backup-1.tar.gz')
+      );
+      expect(fileTransfer.fetchFile).toHaveBeenCalledWith('/api/backup');
+      expect(screen.queryByText('Preparing download...')).not.toBeInTheDocument();
+    });
+
+    it('shows why a backup download failed', async () => {
+      fileTransfer.fetchFile.mockRejectedValue(new Error('Failed to create backup'));
+      render(<SystemModal />);
+
+      fireEvent.click(await screen.findByText(/Download Backup/));
+
+      expect(await screen.findByText('Failed to create backup')).toBeInTheDocument();
+      expect(fileTransfer.saveFile).not.toHaveBeenCalled();
+    });
+
     it('should render manual backup, download, restore, and backups list', async () => {
       render(<SystemModal />);
 

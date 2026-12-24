@@ -1,18 +1,28 @@
 /**
  * Fetch Provider
- * 
+ *
  * Holds a module-level reference to the fetch implementation used across the app.
  * Defaults to native fetch. When Password_Gate is active, AuthContext replaces
  * this with an authFetch wrapper that attaches Bearer tokens and handles
  * TOKEN_EXPIRED with silent refresh + retry.
- * 
+ *
  * Separated into its own module to avoid circular dependencies between
  * apiClient.js and tabId.js.
  */
 
 // Capture the original native fetch before anything can override it.
 // authFetch.js must use this to avoid infinite recursion.
-const _nativeFetch = window.fetch.bind(window);
+const _windowFetch = window.fetch.bind(window);
+
+/**
+ * Native fetch, or `options.transport` instead: a fetch-compatible function for what fetch can't do (upload progress,
+ * see fileTransfer.js). The auth wrapper is built on this, so such a request is signed in and refreshed like any other.
+ */
+const _nativeFetch = (url, options) => {
+  if (!options?.transport) return _windowFetch(url, options);
+  const { transport, ...rest } = options;
+  return transport(url, rest);
+};
 
 let _fetch = _nativeFetch;
 

@@ -13,8 +13,8 @@ vi.mock('../utils/logger', () => ({
     error: vi.fn(),
     warn: vi.fn(),
     info: vi.fn(),
-    debug: vi.fn()
-  })
+    debug: vi.fn(),
+  }),
 }));
 
 // Mock apiClient — ApiError must be defined inline since vi.mock is hoisted
@@ -31,35 +31,38 @@ vi.mock('../utils/apiClient', () => {
     apiGet: vi.fn(),
     apiDelete: vi.fn(),
     apiPatch: vi.fn(),
-    ApiError
+    ApiError,
   };
 });
 
 // Mock fetchWithRetry
 vi.mock('../utils/fetchWithRetry', () => ({
-  apiGetWithRetry: vi.fn()
+  apiGetWithRetry: vi.fn(),
 }));
 
 // Mock fetchProvider
 vi.mock('../utils/fetchProvider', () => ({
-  getFetchFn: vi.fn()
+  getFetchFn: vi.fn(),
 }));
 
 // Mock tabId
+vi.mock('../utils/fileTransfer', () => ({ uploadWithProgress: vi.fn() }));
+
 vi.mock('../utils/tabId', () => ({
-  TAB_ID: 'test-tab-id'
+  TAB_ID: 'test-tab-id',
 }));
 
 import { apiDelete, apiPatch, ApiError } from '../utils/apiClient';
 import { apiGetWithRetry } from '../utils/fetchWithRetry';
 import { getFetchFn } from '../utils/fetchProvider';
+import { uploadWithProgress } from '../utils/fileTransfer';
 import {
   getInvoiceMetadata,
   getInvoicesForExpense,
   deleteInvoice,
   deleteInvoiceById,
   updateInvoicePersonLink,
-  uploadInvoice
+  uploadInvoice,
 } from './invoiceApi';
 
 describe('invoiceApi — GET operations (apiGetWithRetry)', () => {
@@ -90,7 +93,9 @@ describe('invoiceApi — GET operations (apiGetWithRetry)', () => {
   test('getInvoiceMetadata wraps non-404 errors', async () => {
     apiGetWithRetry.mockRejectedValue(new ApiError('Server error', 500));
 
-    await expect(getInvoiceMetadata(1)).rejects.toThrow('Unable to load invoice information: Server error');
+    await expect(getInvoiceMetadata(1)).rejects.toThrow(
+      'Unable to load invoice information: Server error'
+    );
   });
 
   test('getInvoicesForExpense calls apiGetWithRetry and returns invoices array', async () => {
@@ -199,7 +204,9 @@ describe('invoiceApi — mutation operations (apiClient)', () => {
   test('updateInvoicePersonLink wraps errors', async () => {
     apiPatch.mockRejectedValue(new ApiError('Forbidden', 403));
 
-    await expect(updateInvoicePersonLink(1, 2)).rejects.toThrow('Unable to update invoice: Forbidden');
+    await expect(updateInvoicePersonLink(1, 2)).rejects.toThrow(
+      'Unable to update invoice: Forbidden'
+    );
   });
 });
 
@@ -211,7 +218,7 @@ describe('invoiceApi — custom operations', () => {
   test('uploadInvoice fallback path uses getFetchFn with TAB_ID header', async () => {
     const mockResponse = {
       ok: true,
-      json: vi.fn().mockResolvedValue({ invoice: { id: 1 } })
+      json: vi.fn().mockResolvedValue({ invoice: { id: 1 } }),
     };
     const mockFetch = vi.fn().mockResolvedValue(mockResponse);
     getFetchFn.mockReturnValue(mockFetch);
@@ -231,7 +238,7 @@ describe('invoiceApi — custom operations', () => {
   test('uploadInvoice fallback path includes personId in FormData when provided', async () => {
     const mockResponse = {
       ok: true,
-      json: vi.fn().mockResolvedValue({ invoice: { id: 1, person_id: 5 } })
+      json: vi.fn().mockResolvedValue({ invoice: { id: 1, person_id: 5 } }),
     };
     const mockFetch = vi.fn().mockResolvedValue(mockResponse);
     getFetchFn.mockReturnValue(mockFetch);
@@ -249,7 +256,7 @@ describe('invoiceApi — custom operations', () => {
     const mockResponse = {
       ok: false,
       status: 500,
-      json: vi.fn().mockResolvedValue({ error: 'Server error' })
+      json: vi.fn().mockResolvedValue({ error: 'Server error' }),
     };
     const mockFetch = vi.fn().mockResolvedValue(mockResponse);
     getFetchFn.mockReturnValue(mockFetch);
@@ -258,89 +265,25 @@ describe('invoiceApi — custom operations', () => {
     await expect(uploadInvoice(42, file)).rejects.toThrow('Unable to upload invoice: Server error');
   });
 
-  test('uploadInvoice XHR path resolves on successful upload', async () => {
-    const file = new File(['content'], 'receipt.pdf');
-    const progressValues = [];
+  // How it is sent and signed in is covered in utils/fileTransfer.test.js
+  test('uploadInvoice with a progress callback uploads with progress', async () => {
+    const onProgress = vi.fn();
+    uploadWithProgress.mockResolvedValue({ invoice: { id: 1 } });
 
-    // Mock XMLHttpRequest with a proper constructor
-    const mockXhr = {
-      upload: { addEventListener: vi.fn() },
-      open: vi.fn(),
-      send: vi.fn(),
-      timeout: 0,
-      onload: null,
-      onerror: null,
-      ontimeout: null
-    };
+    const result = await uploadInvoice(42, new File(['content'], 'receipt.pdf'), { onProgress });
 
-    const OriginalXHR = globalThis.XMLHttpRequest;
-    globalThis.XMLHttpRequest = function () { return mockXhr; };
-
-    const promise = uploadInvoice(42, file, {
-      onProgress: (p) => progressValues.push(p)
-    });
-
-    // Simulate successful response
-    mockXhr.status = 200;
-    mockXhr.responseText = JSON.stringify({ invoice: { id: 1 } });
-    mockXhr.onload();
-
-    const result = await promise;
+    const [url, formData, options] = uploadWithProgress.mock.calls[0];
+    expect(url).toContain('/api/invoices/upload');
+    expect(formData.get('expenseId')).toBe('42');
+    expect(options.onProgress).toBe(onProgress);
     expect(result).toEqual({ invoice: { id: 1 } });
-    expect(mockXhr.open).toHaveBeenCalledWith('POST', expect.stringContaining('/api/invoices/upload'));
-    expect(mockXhr.timeout).toBe(60000);
-
-    globalThis.XMLHttpRequest = OriginalXHR;
   });
 
-  test('uploadInvoice XHR path rejects on error status', async () => {
-    const file = new File(['content'], 'receipt.pdf');
+  test('uploadInvoice with a progress callback wraps errors', async () => {
+    uploadWithProgress.mockRejectedValue(new Error('Invalid file'));
 
-    const mockXhr = {
-      upload: { addEventListener: vi.fn() },
-      open: vi.fn(),
-      send: vi.fn(),
-      timeout: 0,
-      onload: null,
-      onerror: null,
-      ontimeout: null
-    };
-
-    const OriginalXHR = globalThis.XMLHttpRequest;
-    globalThis.XMLHttpRequest = function () { return mockXhr; };
-
-    const promise = uploadInvoice(42, file, { onProgress: vi.fn() });
-
-    mockXhr.status = 400;
-    mockXhr.responseText = JSON.stringify({ error: 'Invalid file' });
-    mockXhr.onload();
-
-    await expect(promise).rejects.toThrow('Invalid file');
-
-    globalThis.XMLHttpRequest = OriginalXHR;
-  });
-
-  test('uploadInvoice XHR path rejects on network error', async () => {
-    const file = new File(['content'], 'receipt.pdf');
-
-    const mockXhr = {
-      upload: { addEventListener: vi.fn() },
-      open: vi.fn(),
-      send: vi.fn(),
-      timeout: 0,
-      onload: null,
-      onerror: null,
-      ontimeout: null
-    };
-
-    const OriginalXHR = globalThis.XMLHttpRequest;
-    globalThis.XMLHttpRequest = function () { return mockXhr; };
-
-    const promise = uploadInvoice(42, file, { onProgress: vi.fn() });
-    mockXhr.onerror();
-
-    await expect(promise).rejects.toThrow('Network error during upload');
-
-    globalThis.XMLHttpRequest = OriginalXHR;
+    await expect(
+      uploadInvoice(42, new File(['content'], 'receipt.pdf'), { onProgress: vi.fn() })
+    ).rejects.toThrow('Unable to upload invoice: Invalid file');
   });
 });

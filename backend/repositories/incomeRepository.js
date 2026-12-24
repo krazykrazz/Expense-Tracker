@@ -1,5 +1,6 @@
 const { getDatabase } = require('../database/db');
 const { previousMonth } = require('../utils/monthlyRows');
+const { round2, roundMoney } = require('../utils/money');
 
 class IncomeRepository {
   /**
@@ -63,7 +64,7 @@ class IncomeRepository {
     
     return new Promise((resolve, reject) => {
       const sql = `
-        SELECT COALESCE(SUM(amount), 0) as total
+        SELECT ${roundMoney('COALESCE(SUM(amount), 0)')} as total
         FROM income_sources
         WHERE year = ? AND month = ?
       `;
@@ -73,7 +74,7 @@ class IncomeRepository {
           reject(err);
           return;
         }
-        resolve(row ? parseFloat(row.total.toFixed(2)) : 0);
+        resolve(row ? row.total : 0);
       });
     });
   }
@@ -89,7 +90,7 @@ class IncomeRepository {
     
     return new Promise((resolve, reject) => {
       const sql = `
-        SELECT category, COALESCE(SUM(amount), 0) as total
+        SELECT category, ${roundMoney('COALESCE(SUM(amount), 0)')} as total
         FROM income_sources
         WHERE year = ? AND month = ?
         GROUP BY category
@@ -104,7 +105,7 @@ class IncomeRepository {
         // Convert array to object
         const result = {};
         rows.forEach(row => {
-          result[row.category] = parseFloat(row.total.toFixed(2));
+          result[row.category] = row.total;
         });
         
         resolve(result);
@@ -122,7 +123,7 @@ class IncomeRepository {
     
     return new Promise((resolve, reject) => {
       const sql = `
-        SELECT category, COALESCE(SUM(amount), 0) as total
+        SELECT category, ${roundMoney('COALESCE(SUM(amount), 0)')} as total
         FROM income_sources
         WHERE year = ?
         GROUP BY category
@@ -139,14 +140,14 @@ class IncomeRepository {
         let grandTotal = 0;
         
         rows.forEach(row => {
-          const categoryTotal = parseFloat(row.total.toFixed(2));
+          const categoryTotal = row.total;
           byCategory[row.category] = categoryTotal;
-          grandTotal += categoryTotal;
+          grandTotal = round2(grandTotal + categoryTotal);
         });
         
         resolve({
           byCategory,
-          total: parseFloat(grandTotal.toFixed(2))
+          total: grandTotal
         });
       });
     });

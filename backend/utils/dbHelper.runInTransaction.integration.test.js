@@ -9,7 +9,7 @@ jest.mock('../database/db', () => ({
   getDatabase: jest.fn()
 }));
 
-const { getDatabase } = require('../database/db');
+const { getDatabase, withTransaction } = require('../database/db');
 const { runInTransaction, transaction } = require('./dbHelper');
 
 let db;
@@ -116,6 +116,42 @@ describe('runInTransaction', () => {
       throw new Error('outer failed');
     })).rejects.toThrow('outer failed');
     expect(await names()).toEqual(['outer', 'inner']);
+  });
+
+  test('the shared helper rejects a different active connection instead of joining it', async () => {
+    const otherDb = await createIsolatedTestDb();
+    try {
+      await expect(withTransaction(otherDb, () =>
+        runInTransaction((inner) => insert(inner, 'wrong connection'))
+      )).rejects.toThrow('different database connection');
+      expect(await names()).toEqual([]);
+    } finally {
+      cleanupIsolatedTestDb(otherDb);
+    }
+  });
+
+  test('unawaited nested legacy calls stay inside the outer rollback', async () => {
+    await expect(runInTransaction(async (tx) => {
+      runInTransaction(async (inner) => {
+        await pause(20);
+        await insert(inner, 'unawaited nested');
+        throw new Error('nested legacy failure');
+      });
+    })).rejects.toThrow('nested legacy failure');
+
+    expect(await names()).toEqual([]);
+  });
+
+  test('unawaited nested transaction batches stay inside the outer rollback', async () => {
+    await expect(runInTransaction(async () => {
+      transaction([
+        { sql: "INSERT INTO settings (key, value) VALUES (?, 'x')", params: ['tx-test:unawaited batch'] }
+      ]);
+      await pause(20);
+      throw new Error('outer failed');
+    })).rejects.toThrow('outer failed');
+
+    expect(await names()).toEqual([]);
   });
 
   test('work left running after the transaction ended starts a transaction of its own', async () => {

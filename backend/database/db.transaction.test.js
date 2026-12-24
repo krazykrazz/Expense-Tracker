@@ -146,6 +146,19 @@ describe('Database transaction helpers', () => {
     expect(row.count).toBe(0);
   });
 
+  test('an unawaited nested failure rejects the outer transaction and rolls back', async () => {
+    await expect(withTransaction(db, async (txDb) => {
+      withTransaction(txDb, async (nestedDb) => {
+        await pause(10);
+        await dbRun(nestedDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['nested']);
+        throw new Error('forced nested failure');
+      });
+    })).rejects.toThrow('forced nested failure');
+
+    const row = await dbGet(db, 'SELECT COUNT(*) AS count FROM tx_helper_test');
+    expect(row.count).toBe(0);
+  });
+
   test('a caught nested failure still rolls back the joined transaction', async () => {
     await expect(withTransaction(db, async (txDb) => {
       await dbRun(txDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['outer']);
@@ -158,6 +171,34 @@ describe('Database transaction helpers', () => {
         await dbRun(txDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['caught']);
       }
     })).rejects.toThrow('forced nested failure');
+
+    const row = await dbGet(db, 'SELECT COUNT(*) AS count FROM tx_helper_test');
+    expect(row.count).toBe(0);
+  });
+
+  test('a later outer error does not mask an earlier nested failure', async () => {
+    await expect(withTransaction(db, async (txDb) => {
+      try {
+        await withTransaction(txDb, async (nestedDb) => {
+          await dbRun(nestedDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['nested']);
+          throw new Error('forced nested failure');
+        });
+      } catch {
+        throw new Error('later outer failure');
+      }
+    })).rejects.toThrow('forced nested failure');
+
+    const row = await dbGet(db, 'SELECT COUNT(*) AS count FROM tx_helper_test');
+    expect(row.count).toBe(0);
+  });
+
+  test('ordinary queries on the shared connection can see and join uncommitted work', async () => {
+    await expect(withTransaction(db, async (txDb) => {
+      await dbRun(txDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['transactional']);
+      expect((await dbGet(db, 'SELECT COUNT(*) AS count FROM tx_helper_test')).count).toBe(1);
+      await dbRun(db, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['ordinary']);
+      throw new Error('forced rollback');
+    })).rejects.toThrow('forced rollback');
 
     const row = await dbGet(db, 'SELECT COUNT(*) AS count FROM tx_helper_test');
     expect(row.count).toBe(0);

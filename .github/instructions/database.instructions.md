@@ -21,6 +21,28 @@ Background: `docs/DATABASE_MIGRATIONS.md`, `docs/DATABASE_SCHEMA.md`.
 - Index on a migration-added column in `schema.js`: `ALL_STATEMENTS` runs before `runMigrations()`, so startup fails on old DBs. Create that index inside the migration.
 - `runMigrations()` wraps each migration and its `schema_migrations` row in one transaction, so a failed migration leaves no partial change. Do not issue `BEGIN`/`COMMIT` inside a normal migration; one that must toggle `PRAGMA foreign_keys` sets `manageTransaction: true` and owns its transaction (see below).
 
+## Transactions
+
+Use `withTransaction(db, async (txDb) => { ... })` from `backend/database/db.js` for transaction callbacks. It queues
+transactions per connection, starts with `BEGIN IMMEDIATE TRANSACTION`, passes the actual `sqlite3.Database` handle
+to the callback, and commits or rolls back around the callback. A nested call on that same connection and async flow
+joins the open transaction; joined work is tracked until it settles before the outer transaction commits or rolls
+back. A nested rejection marks the joined transaction rollback-only, even if the outer callback catches it; the outer
+call then rejects with that failure. Joins do not create savepoints, so their writes roll back with the outer
+transaction. Await every statement made through `txDb` before returning from the callback.
+
+`dbHelper.runInTransaction` and `dbHelper.transaction` preserve their legacy callback/query-array shapes through
+`withSharedDatabaseTransaction`. It registers a nested join before resolving the shared connection and verifies the
+connection matches the active transaction; otherwise it resolves the process-wide connection and delegates to
+`withTransaction`. Retain these adapters only until their adopters are migrated in P1-T slice 2. Do not add a new raw
+`BEGIN`/`COMMIT` sequence or use the low-level begin/commit functions for request transactions.
+
+The app's request paths use one shared connection. The queue serializes only work that enters `withTransaction`; it
+does not isolate ordinary queries made elsewhere while a transaction is open. A read on that connection can observe
+uncommitted writes, and a write on it can become part of the open transaction; both behaviors are covered by the
+shared-connection test. Keep transaction callbacks short and use `txDb` for every statement belonging to the
+transaction. A connection per transaction is out of scope unless measurement demonstrates this limitation is material.
+
 ## Rebuilding a Referenced Table
 
 With `foreign_keys = ON`, `DROP TABLE` does an implicit `DELETE`: CASCADE children are deleted, SET NULL children are nulled, and no-action children make the drop fail. `PRAGMA foreign_keys` is a no-op inside a transaction, so a rebuild migration declares `manageTransaction: true` (otherwise `runMigrations()` has already opened one) and toggles it outside its own transaction:

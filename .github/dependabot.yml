@@ -88,6 +88,11 @@ updates:
     labels:
       - "ci"
       - "dependencies"
+    # One PR for all of them: codeql-action's init and analyze steps must run the same version
+    groups:
+      actions:
+        patterns:
+          - "*"
 
   # Base image (the Dockerfile pins node:22-alpine by digest; this keeps the tag and digest current)
   - package-ecosystem: "docker"

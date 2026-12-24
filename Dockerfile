@@ -1,7 +1,7 @@
 # Base image pinned by digest (Dependabot's docker ecosystem keeps tag and digest current); `apk upgrade` below
 # still picks up OS security fixes at build time.
 # Stage 1: Frontend Builder
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS frontend-builder
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS frontend-builder
 
 RUN apk upgrade --no-cache
 
@@ -20,7 +20,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Backend Dependencies
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS backend-deps
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS backend-deps
 
 # Install build dependencies for native modules (sqlite3)
 RUN apk upgrade --no-cache && \
@@ -35,7 +35,7 @@ COPY backend/package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
 # Stage 3: Final Runtime
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 
 # Build arguments for version info
 ARG IMAGE_TAG=unknown

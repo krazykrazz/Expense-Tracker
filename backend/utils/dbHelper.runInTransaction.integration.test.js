@@ -10,7 +10,7 @@ jest.mock('../database/db', () => ({
 }));
 
 const { getDatabase } = require('../database/db');
-const { runInTransaction } = require('./dbHelper');
+const { runInTransaction, transaction } = require('./dbHelper');
 
 let db;
 
@@ -132,5 +132,22 @@ describe('runInTransaction', () => {
 
     expect(await names()).toEqual(['main', 'late']);
     expect((await get("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'tx-test:%'")).n).toBe(2);
+  });
+
+  test('transaction query batches use the shared transaction and roll back on failure', async () => {
+    const results = await transaction([
+      { sql: "INSERT INTO settings (key, value) VALUES (?, 'x')", params: ['tx-test:batch'] }
+    ]);
+
+    expect(results).toHaveLength(1);
+    expect(results[0].lastID).toEqual(expect.any(Number));
+    expect(results[0].changes).toBe(1);
+    await expect(transaction([
+      { sql: "INSERT INTO settings (key, value) VALUES (?, 'x')", params: ['tx-test:rolled back'] },
+      { sql: "INSERT INTO settings (key, value) VALUES (?, 'x')", params: ['tx-test:batch'] }
+    ])).rejects.toThrow();
+
+    expect(await names()).toEqual(['batch']);
+    await expect(transaction([])).resolves.toEqual([]);
   });
 });

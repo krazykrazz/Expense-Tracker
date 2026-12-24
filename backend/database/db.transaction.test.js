@@ -30,6 +30,8 @@ function dbGet(db, sql, params = []) {
   });
 }
 
+const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
 describe('Database transaction helpers', () => {
   let db;
 
@@ -87,6 +89,75 @@ describe('Database transaction helpers', () => {
         throw new Error('forced failure');
       })
     ).rejects.toThrow('forced failure');
+
+    const row = await dbGet(db, 'SELECT COUNT(*) AS count FROM tx_helper_test');
+    expect(row.count).toBe(0);
+  });
+
+  test('withTransaction serializes overlapping calls on the same connection', async () => {
+    const order = [];
+    const first = withTransaction(db, async (txDb) => {
+      expect(txDb).toBe(db);
+      order.push('first start');
+      await dbRun(txDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['first']);
+      await pause(30);
+      order.push('first end');
+    });
+    const second = withTransaction(db, async (txDb) => {
+      expect(txDb).toBe(db);
+      order.push('second start');
+      await dbRun(txDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['second']);
+      order.push('second end');
+    });
+
+    await Promise.all([first, second]);
+
+    expect(order).toEqual(['first start', 'first end', 'second start', 'second end']);
+    const rows = await new Promise((resolve, reject) => {
+      db.all('SELECT value FROM tx_helper_test ORDER BY id', (err, result) => (err ? reject(err) : resolve(result)));
+    });
+    expect(rows.map(row => row.value)).toEqual(['first', 'second']);
+  });
+
+  test('nested withTransaction calls join the same handle and roll back with the outer call', async () => {
+    await expect(withTransaction(db, async (txDb) => {
+      await dbRun(txDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['outer']);
+      await withTransaction(txDb, async (nestedDb) => {
+        expect(nestedDb).toBe(txDb);
+        await dbRun(nestedDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['nested']);
+      });
+      throw new Error('forced outer failure');
+    })).rejects.toThrow('forced outer failure');
+
+    const row = await dbGet(db, 'SELECT COUNT(*) AS count FROM tx_helper_test');
+    expect(row.count).toBe(0);
+  });
+
+  test('unawaited nested work finishes before the outer transaction rolls back', async () => {
+    await expect(withTransaction(db, async (txDb) => {
+      withTransaction(txDb, async (nestedDb) => {
+        await pause(30);
+        await dbRun(nestedDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['nested']);
+      });
+      throw new Error('forced outer failure');
+    })).rejects.toThrow('forced outer failure');
+
+    const row = await dbGet(db, 'SELECT COUNT(*) AS count FROM tx_helper_test');
+    expect(row.count).toBe(0);
+  });
+
+  test('a caught nested failure still rolls back the joined transaction', async () => {
+    await expect(withTransaction(db, async (txDb) => {
+      await dbRun(txDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['outer']);
+      try {
+        await withTransaction(txDb, async (nestedDb) => {
+          await dbRun(nestedDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['nested']);
+          throw new Error('forced nested failure');
+        });
+      } catch {
+        await dbRun(txDb, 'INSERT INTO tx_helper_test (value) VALUES (?)', ['caught']);
+      }
+    })).rejects.toThrow('forced nested failure');
 
     const row = await dbGet(db, 'SELECT COUNT(*) AS count FROM tx_helper_test');
     expect(row.count).toBe(0);

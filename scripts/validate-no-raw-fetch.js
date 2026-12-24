@@ -27,22 +27,22 @@ const IGNORE_DIRS = ['node_modules', 'dist', 'build', 'coverage'];
 
 // Files that are allowed to use raw fetch()
 const ALLOWED_FILES = [
-  'services/authApi.js', // Auth endpoints bypass middleware
-  'utils/fetchProvider.js', // The provider itself captures native fetch
-  'utils/fileTransfer.js', // Upload progress needs XMLHttpRequest; the provider signs it in
+  'services/authApi.js',      // Auth endpoints bypass middleware
+  'utils/fetchProvider.js',   // The provider itself captures native fetch
+  'utils/fileTransfer.js',    // Upload progress needs XMLHttpRequest; the provider signs it in
 ];
 
 // Patterns that indicate a raw fetch() call (not a variable/function named *fetch*)
 const RAW_FETCH_PATTERN =
-  /(?<!\w)fetch\s*\(|new\s+XMLHttpRequest\b|(?:location(?:\.href)?\s*=|(?:src|href)=\{|window\.open\()\s*API_ENDPOINTS\b/;
+  /(?<!\w)fetch\s*\(|new\s+XMLHttpRequest\b|(?:(?:\blocation|\.href)\s*=|\b(?:src|href)=\{?|window\.open\()\s*(?:API_ENDPOINTS\b|get\w*Url\(|['"`]\/api\b)/;
 
 // Lines that are comments or part of mock/test setup (false positives)
 const FALSE_POSITIVE_PATTERNS = [
-  /^\s*\/\//, // Single-line comment
-  /^\s*\*/, // Block comment continuation
-  /^\s*\/\*/, // Block comment start
-  /vi\.mock/, // Vitest mock
-  /jest\.mock/, // Jest mock
+  /^\s*\/\//,           // Single-line comment
+  /^\s*\*/,             // Block comment continuation
+  /^\s*\/\*/,           // Block comment start
+  /vi\.mock/,           // Vitest mock
+  /jest\.mock/,         // Jest mock
   /\.mockImplementation/,
   /\.mockResolvedValue/,
   /\.mockRejectedValue/,
@@ -59,7 +59,7 @@ function isTestFile(filePath) {
  * Check if a file is in the allowed list.
  */
 function isAllowedFile(relPath) {
-  return ALLOWED_FILES.some((allowed) => relPath.endsWith(allowed));
+  return ALLOWED_FILES.some(allowed => relPath.endsWith(allowed));
 }
 
 /**
@@ -87,7 +87,7 @@ function findSourceFiles(dir, rootDir) {
  * Check if a line is a false positive (comment, mock setup, etc.)
  */
 function isFalsePositive(line) {
-  return FALSE_POSITIVE_PATTERNS.some((pattern) => pattern.test(line));
+  return FALSE_POSITIVE_PATTERNS.some(pattern => pattern.test(line));
 }
 
 /**
@@ -116,7 +116,7 @@ function validateNoRawFetch(rootDir) {
   const scanDir = path.join(rootDir, SCAN_DIR);
   const allFiles = findSourceFiles(scanDir, rootDir);
 
-  const sourceFiles = allFiles.filter((f) => {
+  const sourceFiles = allFiles.filter(f => {
     const relToSrc = path.relative(SCAN_DIR, f).replace(/\\/g, '/');
     return !isTestFile(f) && !isAllowedFile(relToSrc);
   });
@@ -168,10 +168,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = {
-  findSourceFiles,
-  scanFileForRawFetch,
-  validateNoRawFetch,
-  isTestFile,
-  isAllowedFile,
-};
+module.exports = { findSourceFiles, scanFileForRawFetch, validateNoRawFetch, isTestFile, isAllowedFile };

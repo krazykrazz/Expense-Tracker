@@ -1,9 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import {
-  getCreditCardDetail,
-  deletePayment,
-  deleteBillingCycle,
-} from '../../services/creditCardApi';
+import { getCreditCardDetail, deletePayment, deleteBillingCycle } from '../../services/creditCardApi';
 import { setPaymentMethodActive } from '../../services/paymentMethodApi';
 import { formatCAD as formatCurrency } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
@@ -12,11 +8,7 @@ import CreditCardPaymentForm from './CreditCardPaymentForm';
 import BillingCycleHistoryForm from './BillingCycleHistoryForm';
 import UnifiedBillingCycleList from './UnifiedBillingCycleList';
 import HelpTooltip from '../shared/HelpTooltip';
-import {
-  CardBankBalanceLine,
-  CardBankBalanceCauses,
-  CardBankLimitAction,
-} from '../bank-import/CardBankBalance';
+import { CardBankBalanceLine, CardBankBalanceCauses, CardBankLimitAction } from '../bank-import/CardBankBalance';
 import CardCycleChecks from '../bank-import/CardCycleChecks';
 import CardPaymentBankBadge from '../bank-import/CardPaymentBankBadge';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
@@ -31,13 +23,13 @@ const UTILIZATION_DANGER_THRESHOLD = 70;
 
 /**
  * CreditCardDetailView Component
- *
+ * 
  * Displays detailed information about a credit card including:
  * - Balance, limit, and utilization
  * - Days until payment due
  * - Payment history list
  * - Billing cycle history with statement balances
- *
+ * 
  * Requirements: 3.1, 3.5, 3.8, 3.9, 3.10, 3A.5, 3B.5
  */
 const CreditCardDetailView = ({
@@ -49,7 +41,7 @@ const CreditCardDetailView = ({
   // Deep-link props
   initialTab = null,
   initialAction = null,
-  reminderData = null,
+  reminderData = null
 }) => {
   // State
   const [paymentMethod, setPaymentMethod] = useState(null);
@@ -84,7 +76,7 @@ const CreditCardDetailView = ({
       return date.toLocaleDateString('en-CA', {
         year: 'numeric',
         month: 'short',
-        day: 'numeric',
+        day: 'numeric'
       });
     }
     // Fallback for other date formats
@@ -92,7 +84,7 @@ const CreditCardDetailView = ({
     return date.toLocaleDateString('en-CA', {
       year: 'numeric',
       month: 'short',
-      day: 'numeric',
+      day: 'numeric'
     });
   };
 
@@ -106,12 +98,7 @@ const CreditCardDetailView = ({
   // Fetch all data via unified endpoint. Only the newest request may update the view, so a slow response for a
   // card that was closed or switched away can't overwrite the current one.
   const fetchIdRef = useRef(0);
-  useEffect(
-    () => () => {
-      fetchIdRef.current += 1;
-    },
-    []
-  );
+  useEffect(() => () => { fetchIdRef.current += 1; }, []);
 
   const fetchData = useCallback(async () => {
     if (!paymentMethodId) return;
@@ -168,12 +155,10 @@ const CreditCardDetailView = ({
     if (initialAction === 'enter-statement') {
       // Open BillingCycleHistoryForm pre-populated with reminderData or currentCycleStatus
       setEditingBillingCycle({
-        cycle_start_date:
-          reminderData?.cycleStartDate || currentCycleStatus?.cycleStartDate || null,
+        cycle_start_date: reminderData?.cycleStartDate || currentCycleStatus?.cycleStartDate || null,
         cycle_end_date: reminderData?.cycleEndDate || currentCycleStatus?.cycleEndDate || null,
-        calculated_statement_balance:
-          reminderData?.calculatedBalance ?? currentCycleStatus?.calculatedBalance ?? null,
-        actual_statement_balance: null,
+        calculated_statement_balance: reminderData?.calculatedBalance ?? currentCycleStatus?.calculatedBalance ?? null,
+        actual_statement_balance: null
       });
       setShowBillingCycleForm(true);
     } else if (initialAction === 'log-payment') {
@@ -214,7 +199,7 @@ const CreditCardDetailView = ({
       calculated_statement_balance: cycle.calculated_statement_balance,
       statement_pdf_path: cycle.statement_pdf_path || null,
       // Don't pass actual_statement_balance so the form knows this is a new entry
-      actual_statement_balance: null,
+      actual_statement_balance: null
     });
     setShowBillingCycleForm(true);
   };
@@ -300,10 +285,7 @@ const CreditCardDetailView = ({
   if (showPaymentForm && paymentMethod) {
     return (
       <div className="modal-overlay" onClick={handleClose}>
-        <div
-          className="cc-detail-modal-container cc-detail-form-view"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="cc-detail-modal-container cc-detail-form-view" onClick={(e) => e.stopPropagation()}>
           <CreditCardPaymentForm
             paymentMethodId={paymentMethodId}
             paymentMethodName={paymentMethod.display_name}
@@ -320,21 +302,13 @@ const CreditCardDetailView = ({
   if (showBillingCycleForm && paymentMethod) {
     return (
       <div className="modal-overlay" onClick={handleClose}>
-        <div
-          className="cc-detail-modal-container cc-detail-form-view"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="cc-detail-modal-container cc-detail-form-view" onClick={(e) => e.stopPropagation()}>
           <BillingCycleHistoryForm
             paymentMethodId={paymentMethodId}
             paymentMethodName={paymentMethod.display_name}
-            cycleStartDate={
-              editingBillingCycle?.cycle_start_date || currentCycleStatus?.cycleStartDate
-            }
+            cycleStartDate={editingBillingCycle?.cycle_start_date || currentCycleStatus?.cycleStartDate}
             cycleEndDate={editingBillingCycle?.cycle_end_date || currentCycleStatus?.cycleEndDate}
-            calculatedBalance={
-              editingBillingCycle?.calculated_statement_balance ??
-              currentCycleStatus?.calculatedBalance
-            }
+            calculatedBalance={editingBillingCycle?.calculated_statement_balance ?? currentCycleStatus?.calculatedBalance}
             editingCycle={editingBillingCycle}
             onSubmit={handleBillingCycleSubmitted}
             onCancel={() => {
@@ -359,22 +333,20 @@ const CreditCardDetailView = ({
             )}
           </div>
           <div className="cc-detail-header-actions">
-            <button
+            <button 
               className="financial-action-btn-secondary cc-header-btn"
               onClick={() => onEdit && onEdit(paymentMethod)}
               disabled={!onEdit}
             >
               Edit
             </button>
-            <button
+            <button 
               className="financial-action-btn-danger cc-header-btn"
               onClick={handleDeactivateClick}
             >
               Deactivate
             </button>
-            <button className="cc-detail-close" onClick={handleClose}>
-              ✕
-            </button>
+            <button className="cc-detail-close" onClick={handleClose}>✕</button>
           </div>
         </div>
 
@@ -389,7 +361,7 @@ const CreditCardDetailView = ({
         {/* Partial Failure Warning */}
         {partialErrors.length > 0 && (
           <div className="cc-detail-warning" role="alert">
-            Some data could not be loaded: {partialErrors.map((e) => e.section).join(', ')}
+            Some data could not be loaded: {partialErrors.map(e => e.section).join(', ')}
             <button onClick={() => setPartialErrors([])}>✕</button>
           </div>
         )}
@@ -412,79 +384,60 @@ const CreditCardDetailView = ({
               </div>
 
               {/* Statement Balance Card - Only show if billing cycle configured */}
-              {paymentMethod.statement_balance !== null &&
-                paymentMethod.statement_balance !== undefined && (
-                  <div
-                    className={`cc-overview-card balance-card statement-balance-card ${
-                      statementBalanceInfo?.isPaid ? 'statement-paid' : ''
-                    } ${currentCycleStatus?.hasActualBalance ? 'has-actual-balance' : ''}`}
-                  >
-                    <div className="overview-label">
-                      Last Statement
-                      {statementBalanceInfo?.isPaid && <span className="paid-badge">✓ Paid</span>}
-                      {currentCycleStatus?.hasActualBalance && !statementBalanceInfo?.isPaid && (
-                        <span className="actual-badge">
-                          Actual
-                          <HelpTooltip
-                            content="The statement balance you entered from your credit card statement."
-                            position="top"
-                          />
-                        </span>
-                      )}
-                      {!currentCycleStatus?.hasActualBalance && !statementBalanceInfo?.isPaid && (
-                        <span className="calculated-badge">
-                          Calculated
-                          <HelpTooltip
-                            content="Sum of recorded transactions for this billing cycle. Enter your actual statement balance for a more accurate figure."
-                            position="top"
-                          />
-                        </span>
-                      )}
-                    </div>
-                    <div className="overview-value balance-value">
-                      {/* The statement amount even once paid (the Paid badge says it's settled), so it matches the
-                        Statement column on the Financial page */}
-                      {currentCycleStatus?.hasActualBalance
-                        ? formatCurrency(currentCycleStatus.actualBalance)
-                        : formatCurrency(
-                            currentCycleStatus?.calculatedBalance ??
-                              statementBalanceInfo?.statementBalance ??
-                              paymentMethod.statement_balance
-                          )}
-                    </div>
-                    <div className="balance-description">
-                      {statementBalanceInfo?.isPaid
-                        ? currentCycleStatus?.hasActualBalance
-                          ? 'From your statement · paid in full'
-                          : 'Paid in full'
-                        : currentCycleStatus?.hasActualBalance
-                          ? 'From your statement'
-                          : paymentMethod.payment_due_day
-                            ? `Due by day ${paymentMethod.payment_due_day}`
-                            : 'From previous cycles'}
-                    </div>
-                    {statementBalanceInfo?.cycleStartDate && statementBalanceInfo?.cycleEndDate && (
-                      <div className="statement-cycle-dates">
-                        Statement period: {formatDate(statementBalanceInfo.cycleStartDate)} -{' '}
-                        {formatDate(statementBalanceInfo.cycleEndDate)}
-                      </div>
+              {paymentMethod.statement_balance !== null && paymentMethod.statement_balance !== undefined && (
+                <div className={`cc-overview-card balance-card statement-balance-card ${
+                  statementBalanceInfo?.isPaid ? 'statement-paid' : ''
+                } ${currentCycleStatus?.hasActualBalance ? 'has-actual-balance' : ''}`}>
+                  <div className="overview-label">
+                    Last Statement
+                    {statementBalanceInfo?.isPaid && (
+                      <span className="paid-badge">✓ Paid</span>
+                    )}
+                    {currentCycleStatus?.hasActualBalance && !statementBalanceInfo?.isPaid && (
+                      <span className="actual-badge">
+                        Actual
+                        <HelpTooltip content="The statement balance you entered from your credit card statement." position="top" />
+                      </span>
+                    )}
+                    {!currentCycleStatus?.hasActualBalance && !statementBalanceInfo?.isPaid && (
+                      <span className="calculated-badge">
+                        Calculated
+                        <HelpTooltip content="Sum of recorded transactions for this billing cycle. Enter your actual statement balance for a more accurate figure." position="top" />
+                      </span>
                     )}
                   </div>
-                )}
+                  <div className="overview-value balance-value">
+                    {/* The statement amount even once paid (the Paid badge says it's settled), so it matches the
+                        Statement column on the Financial page */}
+                    {currentCycleStatus?.hasActualBalance
+                      ? formatCurrency(currentCycleStatus.actualBalance)
+                      : formatCurrency(currentCycleStatus?.calculatedBalance ?? statementBalanceInfo?.statementBalance ?? paymentMethod.statement_balance)
+                    }
+                  </div>
+                  <div className="balance-description">
+                    {statementBalanceInfo?.isPaid 
+                      ? (currentCycleStatus?.hasActualBalance ? 'From your statement · paid in full' : 'Paid in full')
+                      : currentCycleStatus?.hasActualBalance
+                        ? 'From your statement'
+                        : paymentMethod.payment_due_day 
+                          ? `Due by day ${paymentMethod.payment_due_day}`
+                          : 'From previous cycles'
+                    }
+                  </div>
+                  {statementBalanceInfo?.cycleStartDate && statementBalanceInfo?.cycleEndDate && (
+                    <div className="statement-cycle-dates">
+                      Statement period: {formatDate(statementBalanceInfo.cycleStartDate)} - {formatDate(statementBalanceInfo.cycleEndDate)}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Projected Balance Card - Only show if different from current */}
               {paymentMethod.has_pending_expenses && (
                 <div className="cc-overview-card balance-card projected-balance-card">
                   <div className="overview-label">
                     Projected Balance
-                    <span
-                      className="pending-indicator"
-                      role="img"
-                      aria-label="Includes entries dated after today"
-                      title="Includes entries dated after today"
-                    >
-                      ⏳
-                    </span>
+                    <span className="pending-indicator" role="img" aria-label="Includes entries dated after today" title="Includes entries dated after today">⏳</span>
                   </div>
                   <div className="overview-value balance-value">
                     {formatCurrency(paymentMethod.projected_balance)}
@@ -501,15 +454,11 @@ const CreditCardDetailView = ({
                 <div className="cc-overview-card utilization-card">
                   <div className="overview-label">Credit Limit</div>
                   <div className="overview-value">{formatCurrency(paymentMethod.credit_limit)}</div>
-                  <div
-                    className={`utilization-indicator ${getUtilizationClass(paymentMethod.utilization_percentage || 0)}`}
-                  >
+                  <div className={`utilization-indicator ${getUtilizationClass(paymentMethod.utilization_percentage || 0)}`}>
                     <div className="utilization-bar">
-                      <div
+                      <div 
                         className="utilization-fill"
-                        style={{
-                          width: `${Math.min(paymentMethod.utilization_percentage || 0, 100)}%`,
-                        }}
+                        style={{ width: `${Math.min(paymentMethod.utilization_percentage || 0, 100)}%` }}
                       />
                     </div>
                     <span className="utilization-text">
@@ -521,47 +470,41 @@ const CreditCardDetailView = ({
               )}
 
               {/* Due Date Card - Only show urgency if statement is NOT paid */}
-              {paymentMethod.days_until_due !== null &&
-                paymentMethod.days_until_due !== undefined && (
-                  <div
-                    className={`cc-overview-card due-date-card ${
-                      !statementBalanceInfo?.isPaid && paymentMethod.days_until_due <= 7
-                        ? 'due-soon'
-                        : ''
-                    }`}
-                  >
-                    <div className="overview-label">Payment Due</div>
-                    <div className="overview-value due-value">
-                      {statementBalanceInfo?.isPaid ? (
-                        // The Statement Balance card already says Paid; say what that means for the due date
-                        <span className="paid-status">Nothing due</span>
-                      ) : paymentMethod.days_until_due <= 0 ? (
-                        <span className="overdue">Overdue!</span>
-                      ) : paymentMethod.days_until_due === 1 ? (
-                        'Tomorrow'
-                      ) : (
-                        `${paymentMethod.days_until_due} days`
-                      )}
-                    </div>
-                    {paymentMethod.payment_due_day && (
-                      <div className="due-day-info">
-                        Day {paymentMethod.payment_due_day} of each month
-                      </div>
+              {paymentMethod.days_until_due !== null && paymentMethod.days_until_due !== undefined && (
+                <div className={`cc-overview-card due-date-card ${
+                  !statementBalanceInfo?.isPaid && paymentMethod.days_until_due <= 7 ? 'due-soon' : ''
+                }`}>
+                  <div className="overview-label">Payment Due</div>
+                  <div className="overview-value due-value">
+                    {statementBalanceInfo?.isPaid ? (
+                      // The Statement Balance card already says Paid; say what that means for the due date
+                      <span className="paid-status">Nothing due</span>
+                    ) : paymentMethod.days_until_due <= 0 ? (
+                      <span className="overdue">Overdue!</span>
+                    ) : paymentMethod.days_until_due === 1 ? (
+                      'Tomorrow'
+                    ) : (
+                      `${paymentMethod.days_until_due} days`
                     )}
                   </div>
-                )}
+                  {paymentMethod.payment_due_day && (
+                    <div className="due-day-info">Day {paymentMethod.payment_due_day} of each month</div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Bank balance check (only for cards linked to a bank through Bank Import): causes only when it differs;
                 a bank limit for a card without one */}
             <CardBankBalanceCauses check={bankCheck} />
-            {!(paymentMethod.credit_limit > 0) && (
-              <CardBankLimitAction check={bankCheck} onLimitChanged={fetchData} />
-            )}
+            {!(paymentMethod.credit_limit > 0) && <CardBankLimitAction check={bankCheck} onLimitChanged={fetchData} />}
 
             {/* Quick Actions */}
             <div className="cc-detail-actions">
-              <button className="cc-action-btn primary" onClick={() => setShowPaymentForm(true)}>
+              <button 
+                className="cc-action-btn primary"
+                onClick={() => setShowPaymentForm(true)}
+              >
                 💳 Log Payment
               </button>
             </div>
@@ -569,19 +512,19 @@ const CreditCardDetailView = ({
             {/* Historical Balance Adjustment Banner */}
             {/* Tabs */}
             <div className="cc-detail-tabs">
-              <button
+              <button 
                 className={`cc-tab ${activeTab === 'overview' ? 'active' : ''}`}
                 onClick={() => setActiveTab('overview')}
               >
                 Overview
               </button>
-              <button
+              <button 
                 className={`cc-tab ${activeTab === 'payments' ? 'active' : ''}`}
                 onClick={() => setActiveTab('payments')}
               >
                 Payments ({payments.length})
               </button>
-              <button
+              <button 
                 className={`cc-tab ${activeTab === 'billing-cycles' ? 'active' : ''}`}
                 onClick={() => setActiveTab('billing-cycles')}
               >
@@ -601,38 +544,27 @@ const CreditCardDetailView = ({
                         <div className="billing-cycle-dates">
                           <span className="cycle-date-label">Period:</span>
                           <span className="cycle-date-value">
-                            {formatDate(paymentMethod.current_cycle.start_date)} -{' '}
-                            {formatDate(paymentMethod.current_cycle.end_date)}
+                            {formatDate(paymentMethod.current_cycle.start_date)} - {formatDate(paymentMethod.current_cycle.end_date)}
                           </span>
                         </div>
                         <div className="billing-cycle-stats">
                           <div className="cycle-stat">
-                            <span className="cycle-stat-value">
-                              {paymentMethod.current_cycle.transaction_count}
-                            </span>
+                            <span className="cycle-stat-value">{paymentMethod.current_cycle.transaction_count}</span>
                             <span className="cycle-stat-label">Transactions</span>
                           </div>
                           <div className="cycle-stat">
-                            <span className="cycle-stat-value">
-                              {formatCurrency(paymentMethod.current_cycle.total_amount)}
-                            </span>
+                            <span className="cycle-stat-value">{formatCurrency(paymentMethod.current_cycle.total_amount)}</span>
                             <span className="cycle-stat-label">Total Spent</span>
                           </div>
                           {paymentMethod.current_cycle.payment_count > 0 && (
                             <div className="cycle-stat payment-stat">
-                              <span className="cycle-stat-value">
-                                {formatCurrency(paymentMethod.current_cycle.payment_total)}
-                              </span>
-                              <span className="cycle-stat-label">
-                                Payments ({paymentMethod.current_cycle.payment_count})
-                              </span>
+                              <span className="cycle-stat-value">{formatCurrency(paymentMethod.current_cycle.payment_total)}</span>
+                              <span className="cycle-stat-label">Payments ({paymentMethod.current_cycle.payment_count})</span>
                             </div>
                           )}
                           {paymentMethod.current_cycle.projected_balance != null && (
                             <div className="cycle-stat">
-                              <span className="cycle-stat-value">
-                                {formatCurrency(paymentMethod.current_cycle.projected_balance)}
-                              </span>
+                              <span className="cycle-stat-value">{formatCurrency(paymentMethod.current_cycle.projected_balance)}</span>
                               <span className="cycle-stat-label">Projected at cycle end</span>
                             </div>
                           )}
@@ -648,8 +580,7 @@ const CreditCardDetailView = ({
                         <span className="info-label">Type</span>
                         <span className="info-value">Credit Card</span>
                       </div>
-                      {(paymentMethod.billing_cycle_day ||
-                        (paymentMethod.billing_cycle_start && paymentMethod.billing_cycle_end)) && (
+                      {(paymentMethod.billing_cycle_day || (paymentMethod.billing_cycle_start && paymentMethod.billing_cycle_end)) && (
                         <div className="cc-info-item">
                           <span className="info-label">Billing Cycle</span>
                           <span className="info-value">
@@ -661,9 +592,7 @@ const CreditCardDetailView = ({
                       )}
                       <div className="cc-info-item">
                         <span className="info-label">Status</span>
-                        <span
-                          className={`info-value status ${paymentMethod.is_active ? 'active' : 'inactive'}`}
-                        >
+                        <span className={`info-value status ${paymentMethod.is_active ? 'active' : 'inactive'}`}>
                           {paymentMethod.is_active ? 'Active' : 'Inactive'}
                         </span>
                       </div>
@@ -679,14 +608,14 @@ const CreditCardDetailView = ({
                     <div className="cc-info-section">
                       <h4>Recent Payments</h4>
                       <div className="cc-recent-list">
-                        {payments.slice(0, 3).map((payment) => (
+                        {payments.slice(0, 3).map(payment => (
                           <div key={payment.id} className="cc-recent-item">
                             <span className="recent-date">{formatDate(payment.payment_date)}</span>
                             <span className="recent-amount">{formatCurrency(payment.amount)}</span>
                           </div>
                         ))}
                         {payments.length > 3 && (
-                          <button
+                          <button 
                             className="view-all-link"
                             onClick={() => setActiveTab('payments')}
                           >
@@ -705,7 +634,7 @@ const CreditCardDetailView = ({
                     <div className="cc-empty-state">
                       <span className="empty-icon">💳</span>
                       <p>No payments recorded yet</p>
-                      <button
+                      <button 
                         className="cc-action-btn primary"
                         onClick={() => setShowPaymentForm(true)}
                       >
@@ -714,7 +643,7 @@ const CreditCardDetailView = ({
                     </div>
                   ) : (
                     <div className="cc-payments-list">
-                      {payments.map((payment) => (
+                      {payments.map(payment => (
                         <div key={payment.id} className="cc-payment-item">
                           <div className="payment-info">
                             <div className="payment-date">
@@ -722,15 +651,13 @@ const CreditCardDetailView = ({
                               <CardPaymentBankBadge links={payment.bankLinks} />
                             </div>
                             {payment.refund ? (
-                              <div className="payment-notes" data-testid="payment-refund-label">
-                                Refund: {payment.refund.place || 'purchase'}
-                              </div>
-                            ) : (
-                              payment.notes && <div className="payment-notes">{payment.notes}</div>
+                              <div className="payment-notes" data-testid="payment-refund-label">Refund: {payment.refund.place || 'purchase'}</div>
+                            ) : payment.notes && (
+                              <div className="payment-notes">{payment.notes}</div>
                             )}
                           </div>
                           <div className="payment-amount">{formatCurrency(payment.amount)}</div>
-                          <button
+                          <button 
                             type="button"
                             className="payment-delete-btn"
                             onClick={() => handleDeletePayment(payment)}
@@ -765,21 +692,13 @@ const CreditCardDetailView = ({
                         formatDate={formatDate}
                         loading={loading}
                       />
-                      {bankCheck && (
-                        <CardCycleChecks
-                          key={paymentMethodId}
-                          paymentMethodId={paymentMethodId}
-                          refreshKey={paymentMethod}
-                        />
-                      )}
+                      {bankCheck && <CardCycleChecks key={paymentMethodId} paymentMethodId={paymentMethodId} refreshKey={paymentMethod} />}
                     </div>
                   ) : (
                     <div className="cc-empty-state">
                       <span className="empty-icon">📊</span>
                       <p>Configure a billing cycle day to track billing cycles</p>
-                      <p className="empty-hint">
-                        Edit this card's settings to set the billing cycle day
-                      </p>
+                      <p className="empty-hint">Edit this card's settings to set the billing cycle day</p>
                     </div>
                   )}
                 </div>
@@ -796,33 +715,25 @@ const CreditCardDetailView = ({
             <div className="cc-confirm-dialog">
               <h3>Delete {deleteConfirm.type === 'payment' ? 'Payment' : 'Billing Cycle'}</h3>
               <p>
-                Are you sure you want to delete this{' '}
-                {deleteConfirm.type === 'billingCycle' ? 'billing cycle record' : 'payment'}?
+                Are you sure you want to delete this {deleteConfirm.type === 'billingCycle' ? 'billing cycle record' : 'payment'}?
                 {deleteConfirm.type === 'payment' && (
                   <span className="confirm-detail">
-                    {formatCurrency(deleteConfirm.item.amount)} on{' '}
-                    {formatDate(deleteConfirm.item.payment_date)}
+                    {formatCurrency(deleteConfirm.item.amount)} on {formatDate(deleteConfirm.item.payment_date)}
                   </span>
                 )}
                 {deleteConfirm.type === 'payment' && deleteConfirm.item.refund && (
                   <span className="confirm-detail" data-testid="payment-refund-note">
-                    A refund for {deleteConfirm.item.refund.place || 'a purchase'}. Deleting it puts
-                    that purchase back to what it cost before the refund.
+                    A refund for {deleteConfirm.item.refund.place || 'a purchase'}. Deleting it puts that purchase back to what it cost before the refund.
                   </span>
                 )}
                 {deleteConfirm.type === 'payment' && deleteConfirm.item.bankLinks?.length > 0 && (
                   <span className="confirm-detail" data-testid="payment-bank-note">
-                    Recorded from your bank. Its{' '}
-                    {deleteConfirm.item.bankLinks.length === 1
-                      ? 'bank transaction returns'
-                      : 'bank transactions return'}{' '}
-                    to the Import Inbox.
+                    Recorded from your bank. Its {deleteConfirm.item.bankLinks.length === 1 ? 'bank transaction returns' : 'bank transactions return'} to the Import Inbox.
                   </span>
                 )}
                 {deleteConfirm.type === 'billingCycle' && (
                   <span className="confirm-detail">
-                    {formatDate(deleteConfirm.item.cycle_start_date)} -{' '}
-                    {formatDate(deleteConfirm.item.cycle_end_date)}
+                    {formatDate(deleteConfirm.item.cycle_start_date)} - {formatDate(deleteConfirm.item.cycle_end_date)}
                     <br />
                     Actual Balance: {formatCurrency(deleteConfirm.item.actual_statement_balance)}
                   </span>
@@ -833,11 +744,7 @@ const CreditCardDetailView = ({
                 <button className="confirm-delete-btn" onClick={confirmDelete} disabled={deleting}>
                   Delete
                 </button>
-                <button
-                  className="confirm-cancel-btn"
-                  onClick={() => setDeleteConfirm(null)}
-                  disabled={deleting}
-                >
+                <button className="confirm-cancel-btn" onClick={() => setDeleteConfirm(null)} disabled={deleting}>
                   Cancel
                 </button>
               </div>
@@ -871,6 +778,7 @@ const CreditCardDetailView = ({
         {/* PDF Viewer Modal */}
         {pdfViewerCycle && (
           <BillingCyclePdfViewer
+            key={pdfViewerCycle.id}
             paymentMethodId={paymentMethodId}
             cycle={pdfViewerCycle}
             onClose={handleClosePdfViewer}

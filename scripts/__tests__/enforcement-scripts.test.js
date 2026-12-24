@@ -10,26 +10,16 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
-const {
-  hasInvariantComment,
-  hasDirectDbImport,
-  isUnitTestFile,
-  validatePbtGuardrails,
-} = require('../validate-pbt-guardrails');
+const { hasInvariantComment, hasDirectDbImport, isUnitTestFile, validatePbtGuardrails } = require('../validate-pbt-guardrails');
 const {
   classifyFile,
   generateReport,
   formatMarkdown,
   formatPlainText,
-  parseTestResult,
+  parseTestResult
 } = require('../report-test-health');
 const { checkBudget, loadBudget } = require('../check-test-budget');
-const {
-  scanFileForRawFetch,
-  validateNoRawFetch,
-  isTestFile,
-  isAllowedFile,
-} = require('../validate-no-raw-fetch');
+const { scanFileForRawFetch, validateNoRawFetch, isTestFile, isAllowedFile } = require('../validate-no-raw-fetch');
 
 // Helper: create a temp directory with test files
 function createTempTestDir(files) {
@@ -58,8 +48,7 @@ describe('validate-pbt-guardrails', () => {
 
     test('detects @invariant in first 30 lines', () => {
       tmpDir = createTempTestDir({
-        'test.pbt.test.js':
-          '/**\n * @invariant Balance must be non-negative\n */\nconst fc = require("fast-check");',
+        'test.pbt.test.js': '/**\n * @invariant Balance must be non-negative\n */\nconst fc = require("fast-check");',
       });
       expect(hasInvariantComment(path.join(tmpDir, 'test.pbt.test.js'), 30)).toBe(true);
     });
@@ -137,16 +126,10 @@ describe('validate-pbt-guardrails', () => {
 
     test('flags a backend PBT test with a bare numeric timeout, not one through pbtTestTimeout or a reduce seed', () => {
       tmpDir = createTempTestDir({
-        'backend/a.pbt.test.js':
-          "// @invariant x\ntest('a', async () => {\n  const t = xs.reduce((s, x) => {\n    return s + x;\n  }, 0);\n}, 15000);\n",
-        'backend/b.pbt.test.js':
-          "// @invariant y\ntest('b', async () => {\n}, pbtTestTimeout(15000));\n",
+        'backend/a.pbt.test.js': "// @invariant x\ntest('a', async () => {\n  const t = xs.reduce((s, x) => {\n    return s + x;\n  }, 0);\n}, 15000);\n",
+        'backend/b.pbt.test.js': "// @invariant y\ntest('b', async () => {\n}, pbtTestTimeout(15000));\n",
         'frontend/src/c.pbt.test.js': "// @invariant z\nit('c', async () => {\n}, 15000);\n",
-        'backend/d.test.js': '',
-        'backend/e.test.js': '',
-        'backend/f.test.js': '',
-        'backend/g.test.js': '',
-        'backend/h.test.js': '',
+        'backend/d.test.js': '', 'backend/e.test.js': '', 'backend/f.test.js': '', 'backend/g.test.js': '', 'backend/h.test.js': ''
       });
       const result = validatePbtGuardrails(tmpDir);
       expect(result.bareTimeouts).toEqual([`${path.join('backend', 'a.pbt.test.js')}:6`]);
@@ -226,10 +209,8 @@ describe('validate-pbt-guardrails', () => {
       tmpDir = createTempTestDir({
         'backend/services/foo.test.js': "const { getDatabase } = require('../database/db');\n",
         'backend/services/bar.test.js': "const service = require('./barService');\n",
-        'backend/services/baz.integration.test.js':
-          "const { getDatabase } = require('../database/db');\n",
-        'backend/services/qux.pbt.test.js':
-          "// @invariant x\nconst { getDatabase } = require('../database/db');\n",
+        'backend/services/baz.integration.test.js': "const { getDatabase } = require('../database/db');\n",
+        'backend/services/qux.pbt.test.js': "// @invariant x\nconst { getDatabase } = require('../database/db');\n",
       });
       const result = validatePbtGuardrails(tmpDir);
       expect(result.unitDbViolations).toHaveLength(1);
@@ -239,8 +220,7 @@ describe('validate-pbt-guardrails', () => {
     test('returns empty violations when no unit tests import database/db', () => {
       tmpDir = createTempTestDir({
         'backend/services/foo.test.js': "const service = require('./fooService');\n",
-        'backend/services/bar.integration.test.js':
-          "const { getDatabase } = require('../database/db');\n",
+        'backend/services/bar.integration.test.js': "const { getDatabase } = require('../database/db');\n",
       });
       const result = validatePbtGuardrails(tmpDir);
       expect(result.unitDbViolations).toHaveLength(0);
@@ -301,27 +281,22 @@ describe('report-test-health', () => {
 
   describe('execution results', () => {
     test('counts passes, failures, skips, retries, unhandled errors, and durations', () => {
-      const result = parseTestResult(
-        {
-          success: false,
+      const result = parseTestResult({
+        success: false,
+        startTime: 1000,
+        numUnhandledErrors: 1,
+        testResults: [{
+          name: 'backend/services/example.test.js',
+          status: 'failed',
           startTime: 1000,
-          numUnhandledErrors: 1,
-          testResults: [
-            {
-              name: 'backend/services/example.test.js',
-              status: 'failed',
-              startTime: 1000,
-              endTime: 2400,
-              assertionResults: [
-                { status: 'passed', duration: 100, invocations: 2, retryReasons: [] },
-                { status: 'failed', duration: 200, invocations: 1, retryReasons: ['transient'] },
-                { status: 'pending', duration: 0 },
-              ],
-            },
-          ],
-        },
-        process.cwd()
-      );
+          endTime: 2400,
+          assertionResults: [
+            { status: 'passed', duration: 100, invocations: 2, retryReasons: [] },
+            { status: 'failed', duration: 200, invocations: 1, retryReasons: ['transient'] },
+            { status: 'pending', duration: 0 }
+          ]
+        }]
+      }, process.cwd());
 
       expect(result).toMatchObject({
         files: 1,
@@ -332,7 +307,7 @@ describe('report-test-health', () => {
         retries: 2,
         unhandledErrors: 1,
         durationMs: 1400,
-        success: false,
+        success: false
       });
       expect(result.slowFiles[0].file).toContain('example.test.js');
     });
@@ -343,32 +318,30 @@ describe('report-test-health', () => {
         counts: { 'Unit (transition)': 1 },
         areaCounts: {
           Backend: { 'Unit (transition)': 1 },
-          Frontend: {},
+          Frontend: {}
         },
         execution: {
-          runs: [
-            {
-              name: 'backend',
-              runner: 'jest',
-              files: 1,
-              passed: 2,
-              failed: 0,
-              skipped: 1,
-              retries: 0,
-              unhandledErrors: 0,
-              durationMs: 2500,
-              slowFiles: [],
-            },
-          ],
+          runs: [{
+            name: 'backend',
+            runner: 'jest',
+            files: 1,
+            passed: 2,
+            failed: 0,
+            skipped: 1,
+            retries: 0,
+            unhandledErrors: 0,
+            durationMs: 2500,
+            slowFiles: []
+          }],
           totals: {
             tests: 3,
             files: 1,
             runs: 1,
             durationMs: 2500,
-            success: true,
+            success: true
           },
-          slowFiles: [],
-        },
+          slowFiles: []
+        }
       };
 
       const markdown = formatMarkdown(report);
@@ -379,6 +352,7 @@ describe('report-test-health', () => {
     });
   });
 });
+
 
 // ─── check-test-budget.js ───
 
@@ -500,6 +474,9 @@ describe('validate-no-raw-fetch', () => {
       'window.location.href = API_ENDPOINTS.BACKUP_DOWNLOAD;',
       '<iframe src={API_ENDPOINTS.INVOICE_FILE(1, 2)} />',
       '<a href={API_ENDPOINTS.INVOICE_FILE(1, 2)}>View</a>',
+      'href={getBillingCyclePdfUrl(paymentMethodId, editingCycle?.id)}',
+      'link.href = getInvoiceFileUrl(1, 2);',
+      '<a href="/api/backup">Download</a>',
     ])('detects a request that skips sign-in: %s', (line) => {
       tmpDir = createTempTestDir({ 'source.js': `${line}\n` });
       expect(scanFileForRawFetch(path.join(tmpDir, 'source.js'))).toHaveLength(1);
@@ -554,8 +531,7 @@ describe('validate-no-raw-fetch', () => {
     test('passes when no raw fetch calls exist', () => {
       tmpDir = createTempTestDir({
         'frontend/src/utils/apiClient.js': 'const response = await authAwareFetch("/api");\n',
-        'frontend/src/components/App.jsx':
-          'import { authAwareFetch } from "../utils/fetchProvider";\n',
+        'frontend/src/components/App.jsx': 'import { authAwareFetch } from "../utils/fetchProvider";\n',
       });
       const result = validateNoRawFetch(tmpDir);
       expect(result.violations).toHaveLength(0);

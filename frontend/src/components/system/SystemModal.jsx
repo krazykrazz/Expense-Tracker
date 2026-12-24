@@ -189,6 +189,7 @@ const SystemModal = () => {
   };
 
   const handleDownloadBackup = async () => {
+    setBackupLoading(true);
     setBackupMessage({ text: 'Preparing download...', type: 'info' });
     try {
       const { blob, filename } = await fetchFile(API_ENDPOINTS.BACKUP_DOWNLOAD);
@@ -196,6 +197,8 @@ const SystemModal = () => {
       setBackupMessage({ text: '', type: '' });
     } catch (error) {
       setBackupMessage({ text: error.message, type: 'error' });
+    } finally {
+      setBackupLoading(false);
     }
   };
 
@@ -263,7 +266,11 @@ const SystemModal = () => {
             <button onClick={handleManualBackup} className="backup-button" disabled={backupLoading}>
               💾 Create Backup Now
             </button>
-            <button onClick={handleDownloadBackup} className="download-button">
+            <button
+              onClick={handleDownloadBackup}
+              className="download-button"
+              disabled={backupLoading}
+            >
               📥 Download Backup
             </button>
           </div>

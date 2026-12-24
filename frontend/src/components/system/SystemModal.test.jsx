@@ -193,12 +193,15 @@ describe('SystemModal', () => {
       fileTransfer.fetchFile.mockResolvedValue({ blob, filename: 'backup-1.tar.gz' });
       render(<SystemModal />);
 
-      fireEvent.click(await screen.findByText(/Download Backup/));
+      const button = await screen.findByText(/Download Backup/);
+      fireEvent.click(button);
+      expect(button).toBeDisabled();
 
       await waitFor(() =>
         expect(fileTransfer.saveFile).toHaveBeenCalledWith(blob, 'backup-1.tar.gz')
       );
       expect(fileTransfer.fetchFile).toHaveBeenCalledWith('/api/backup');
+      expect(button).toBeEnabled();
       expect(screen.queryByText('Preparing download...')).not.toBeInTheDocument();
     });
 

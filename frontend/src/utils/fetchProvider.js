@@ -1,11 +1,11 @@
 /**
  * Fetch Provider
- *
+ * 
  * Holds a module-level reference to the fetch implementation used across the app.
  * Defaults to native fetch. When Password_Gate is active, AuthContext replaces
  * this with an authFetch wrapper that attaches Bearer tokens and handles
  * TOKEN_EXPIRED with silent refresh + retry.
- *
+ * 
  * Separated into its own module to avoid circular dependencies between
  * apiClient.js and tabId.js.
  */

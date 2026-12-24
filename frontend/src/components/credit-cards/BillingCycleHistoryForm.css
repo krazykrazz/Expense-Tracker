@@ -503,6 +503,7 @@
   outline-offset: 2px;
 }
 
+
 /* PDF Upload Styles */
 .billing-cycle-upload-btn {
   display: flex;
@@ -576,6 +577,7 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
+
 
 /* Existing PDF Display */
 .billing-cycle-file-existing {

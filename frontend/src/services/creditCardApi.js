@@ -17,6 +17,7 @@ const logger = createLogger('CreditCardApi');
 // Credit Card Payment Functions
 // ==========================================
 
+
 /**
  * Record a credit card payment
  * @param {number} paymentMethodId - Payment method ID (must be credit_card type)
@@ -52,11 +53,11 @@ export const getPayments = async (paymentMethodId, options = {}) => {
     const params = new URLSearchParams();
     if (options.startDate) params.append('startDate', options.startDate);
     if (options.endDate) params.append('endDate', options.endDate);
-
+    
     const url = params.toString()
       ? `${API_ENDPOINTS.PAYMENT_METHOD_PAYMENTS(paymentMethodId)}?${params.toString()}`
       : API_ENDPOINTS.PAYMENT_METHOD_PAYMENTS(paymentMethodId);
-
+    
     const data = await apiGetWithRetry(apiGet, url, 'fetch payments');
     return data.payments || [];
   } catch (error) {
@@ -95,7 +96,7 @@ export const getTotalPayments = async (paymentMethodId, startDate, endDate) => {
     const params = new URLSearchParams();
     params.append('startDate', startDate);
     params.append('endDate', endDate);
-
+    
     const data = await apiGetWithRetry(
       apiGet,
       `${API_ENDPOINTS.PAYMENT_METHOD_PAYMENTS_TOTAL(paymentMethodId)}?${params.toString()}`,
@@ -142,11 +143,14 @@ export const uploadStatement = async (paymentMethodId, file, metadata, onProgres
 
     // Fallback to regular fetch (no progress tracking)
     const fn = getFetchFn();
-    const response = await fn(API_ENDPOINTS.PAYMENT_METHOD_STATEMENTS(paymentMethodId), {
-      method: 'POST',
-      headers: { 'X-Tab-ID': TAB_ID },
-      body: formData,
-    });
+    const response = await fn(
+      API_ENDPOINTS.PAYMENT_METHOD_STATEMENTS(paymentMethodId),
+      {
+        method: 'POST',
+        headers: { 'X-Tab-ID': TAB_ID },
+        body: formData
+      }
+    );
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
@@ -201,12 +205,12 @@ export const downloadStatement = async (paymentMethodId, statementId) => {
     const response = await fetchWithRetry(
       API_ENDPOINTS.PAYMENT_METHOD_STATEMENT(paymentMethodId, statementId)
     );
-
+    
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       throw new Error(errorData.error || `Failed to download statement (${response.status})`);
     }
-
+    
     return await response.blob();
   } catch (error) {
     logger.error('Failed to download statement:', error);
@@ -248,11 +252,11 @@ export const getBillingCycles = async (paymentMethodId, count = 6) => {
     if (count && count !== 6) {
       params.append('count', count.toString());
     }
-
+    
     const url = params.toString()
       ? `${API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLES(paymentMethodId)}?${params.toString()}`
       : API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLES(paymentMethodId);
-
+    
     const data = await apiGetWithRetry(apiGet, url, 'fetch billing cycles');
     return data.cycles || [];
   } catch (error) {
@@ -281,7 +285,7 @@ export const createBillingCycle = async (paymentMethodId, data) => {
   try {
     const fn = getFetchFn();
     let response;
-
+    
     // If there's a PDF file, use FormData
     if (data.statement) {
       const formData = new FormData();
@@ -296,29 +300,35 @@ export const createBillingCycle = async (paymentMethodId, data) => {
         formData.append('notes', data.notes);
       }
       formData.append('statement', data.statement);
-
-      response = await fn(API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLES(paymentMethodId), {
-        method: 'POST',
-        headers: { 'X-Tab-ID': TAB_ID },
-        body: formData,
-      });
+      
+      response = await fn(
+        API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLES(paymentMethodId),
+        {
+          method: 'POST',
+          headers: { 'X-Tab-ID': TAB_ID },
+          body: formData
+        }
+      );
     } else {
       // No file, use JSON
-      response = await fn(API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLES(paymentMethodId), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Tab-ID': TAB_ID,
-        },
-        body: JSON.stringify(data),
-      });
+      response = await fn(
+        API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLES(paymentMethodId),
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Tab-ID': TAB_ID
+          },
+          body: JSON.stringify(data)
+        }
+      );
     }
-
+    
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       throw new Error(errorData.error || `Failed to create billing cycle (${response.status})`);
     }
-
+    
     return await response.json();
   } catch (error) {
     logger.error('Failed to create billing cycle:', error);
@@ -341,11 +351,11 @@ export const getBillingCycleHistory = async (paymentMethodId, options = {}) => {
     if (options.limit) params.append('limit', options.limit.toString());
     if (options.startDate) params.append('startDate', options.startDate);
     if (options.endDate) params.append('endDate', options.endDate);
-
+    
     const url = params.toString()
       ? `${API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLE_HISTORY(paymentMethodId)}?${params.toString()}`
       : API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLE_HISTORY(paymentMethodId);
-
+    
     const data = await apiGetWithRetry(apiGet, url, 'fetch billing cycle history');
     return data;
   } catch (error) {
@@ -370,7 +380,7 @@ export const updateBillingCycle = async (paymentMethodId, cycleId, data) => {
   try {
     const fn = getFetchFn();
     let fetchOptions;
-
+    
     // If there's a PDF file, use FormData (same pattern as createBillingCycle)
     if (data.statement) {
       const formData = new FormData();
@@ -384,11 +394,11 @@ export const updateBillingCycle = async (paymentMethodId, cycleId, data) => {
         formData.append('notes', data.notes);
       }
       formData.append('statement', data.statement);
-
+      
       fetchOptions = {
         method: 'PUT',
         headers: { 'X-Tab-ID': TAB_ID },
-        body: formData,
+        body: formData
       };
     } else {
       // No file, use JSON
@@ -396,22 +406,22 @@ export const updateBillingCycle = async (paymentMethodId, cycleId, data) => {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'X-Tab-ID': TAB_ID,
+          'X-Tab-ID': TAB_ID
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify(data)
       };
     }
-
+    
     const response = await fn(
       API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLE_UPDATE(paymentMethodId, cycleId),
       fetchOptions
     );
-
+    
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       throw new Error(errorData.error || `Failed to update billing cycle (${response.status})`);
     }
-
+    
     return await response.json();
   } catch (error) {
     logger.error('Failed to update billing cycle:', error);
@@ -606,11 +616,11 @@ export const getUnifiedBillingCycles = async (paymentMethodId, options = {}) => 
     if (options.includeAutoGenerate !== undefined) {
       params.append('include_auto_generate', options.includeAutoGenerate.toString());
     }
-
+    
     const url = params.toString()
       ? `${API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLES_UNIFIED(paymentMethodId)}?${params.toString()}`
       : API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLES_UNIFIED(paymentMethodId);
-
+    
     const data = await apiGetWithRetry(apiGet, url, 'fetch unified billing cycles');
     return data;
   } catch (error) {

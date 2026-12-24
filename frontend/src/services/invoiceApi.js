@@ -21,11 +21,7 @@ const logger = createLogger('InvoiceApi');
  */
 export const getInvoiceMetadata = async (expenseId) => {
   try {
-    const data = await apiGetWithRetry(
-      apiGet,
-      API_ENDPOINTS.INVOICE_METADATA(expenseId),
-      'fetch invoice metadata'
-    );
+    const data = await apiGetWithRetry(apiGet, API_ENDPOINTS.INVOICE_METADATA(expenseId), 'fetch invoice metadata');
     return data.invoice;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
@@ -43,11 +39,7 @@ export const getInvoiceMetadata = async (expenseId) => {
  */
 export const getInvoicesForExpense = async (expenseId) => {
   try {
-    const data = await apiGetWithRetry(
-      apiGet,
-      API_ENDPOINTS.INVOICES_FOR_EXPENSE(expenseId),
-      'fetch invoices'
-    );
+    const data = await apiGetWithRetry(apiGet, API_ENDPOINTS.INVOICES_FOR_EXPENSE(expenseId), 'fetch invoices');
     return data.invoices || [];
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
@@ -94,11 +86,7 @@ export const deleteInvoiceById = async (invoiceId) => {
  */
 export const updateInvoicePersonLink = async (invoiceId, personId) => {
   try {
-    return await apiPatch(
-      API_ENDPOINTS.INVOICE_BY_ID(invoiceId),
-      { personId },
-      'update invoice person link'
-    );
+    return await apiPatch(API_ENDPOINTS.INVOICE_BY_ID(invoiceId), { personId }, 'update invoice person link');
   } catch (error) {
     logger.error('Failed to update invoice person link:', error);
     throw new Error(`Unable to update invoice: ${error.message}`);
@@ -117,12 +105,12 @@ export const updateInvoicePersonLink = async (invoiceId, personId) => {
 // Not through apiClient, which only sends JSON
 export const uploadInvoice = async (expenseId, file, options = {}) => {
   const { personId = null, onProgress = null } = options;
-
+  
   try {
     const formData = new FormData();
     formData.append('invoice', file);
     formData.append('expenseId', expenseId.toString());
-
+    
     // Add personId if provided
     if (personId !== null && personId !== undefined) {
       formData.append('personId', personId.toString());
@@ -137,9 +125,9 @@ export const uploadInvoice = async (expenseId, file, options = {}) => {
     const response = await fn(API_ENDPOINTS.INVOICE_UPLOAD, {
       method: 'POST',
       headers: {
-        'X-Tab-ID': TAB_ID,
+        'X-Tab-ID': TAB_ID
       },
-      body: formData,
+      body: formData
     });
 
     if (!response.ok) {

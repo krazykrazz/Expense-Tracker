@@ -1,8 +1,7 @@
 ---
-description: 'Use when editing React frontend code: components, contexts, hooks, API services, auth/fetch wiring, styling.'
-applyTo: 'frontend/src/**'
+description: "Use when editing React frontend code: components, contexts, hooks, API services, auth/fetch wiring, styling."
+applyTo: "frontend/src/**"
 ---
-
 # Frontend Conventions
 
 ## Structure

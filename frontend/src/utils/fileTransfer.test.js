@@ -81,6 +81,12 @@ describe('fileTransfer', () => {
       expect(sent[1].headers.Authorization).toBe('Bearer new-token');
       expect(sent[1].body).toBe(sent[0].body);
     });
+
+    it("passes on the server's reason when sign-in is refused", async () => {
+      replies = [{ status: 401, body: { error: 'Authentication required', code: 'AUTH_REQUIRED' } }];
+
+      await expect(upload()).rejects.toThrow('Authentication required');
+    });
   });
 
   describe('uploadWithProgress without a password', () => {

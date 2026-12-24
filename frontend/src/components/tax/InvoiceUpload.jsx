@@ -11,7 +11,7 @@ const logger = createLogger('InvoiceUpload');
 
 /**
  * InvoiceUpload Component
- *
+ * 
  * A reusable component for uploading PDF invoices to medical expenses.
  * Supports multiple invoices per expense with optional person linking.
  * Features:
@@ -24,22 +24,23 @@ const logger = createLogger('InvoiceUpload');
  * - Add Invoice button when invoices exist
  * - Mobile-friendly touch interface
  * - Accessibility features
- *
+ * 
  * Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5, 5.1, 5.2, 8.1, 8.2, 8.3, 8.4, 8.5
  */
 const InvoiceUpload = ({
   expenseId = null,
-  existingInvoices = [], // Changed from existingInvoice to support multiple invoices
+  existingInvoices = [],  // Changed from existingInvoice to support multiple invoices
   existingInvoice = null, // Backward compatibility - will be converted to array
-  people = [], // People assigned to the expense for person dropdown
+  people = [],            // People assigned to the expense for person dropdown
   onInvoiceUploaded = () => {},
   onInvoiceDeleted = () => {},
   onPersonLinkUpdated = () => {},
-  disabled = false,
+  disabled = false
 }) => {
   // Normalize invoices - support both old single invoice and new array format
-  const invoices =
-    existingInvoices.length > 0 ? existingInvoices : existingInvoice ? [existingInvoice] : [];
+  const invoices = existingInvoices.length > 0 
+    ? existingInvoices 
+    : (existingInvoice ? [existingInvoice] : []);
 
   // Component state
   const [uploading, setUploading] = useState(false);
@@ -72,26 +73,26 @@ const InvoiceUpload = ({
 
     // Check file size
     if (file.size > MAX_FILE_SIZE) {
-      return {
-        isValid: false,
-        error: `File size (${(file.size / 1024 / 1024).toFixed(1)}MB) exceeds the 10MB limit`,
+      return { 
+        isValid: false, 
+        error: `File size (${(file.size / 1024 / 1024).toFixed(1)}MB) exceeds the 10MB limit` 
       };
     }
 
     // Check file type by MIME type
     if (!ALLOWED_TYPES.includes(file.type)) {
-      return {
-        isValid: false,
-        error: `Invalid file type. Only PDF files are allowed. Selected: ${file.type || 'unknown'}`,
+      return { 
+        isValid: false, 
+        error: `Invalid file type. Only PDF files are allowed. Selected: ${file.type || 'unknown'}` 
       };
     }
 
     // Check file extension as additional validation
     const extension = file.name.toLowerCase().substring(file.name.lastIndexOf('.'));
     if (!ALLOWED_EXTENSIONS.includes(extension)) {
-      return {
-        isValid: false,
-        error: `Invalid file extension. Only .pdf files are allowed. Selected: ${extension}`,
+      return { 
+        isValid: false, 
+        error: `Invalid file extension. Only .pdf files are allowed. Selected: ${extension}` 
       };
     }
 
@@ -107,111 +108,97 @@ const InvoiceUpload = ({
    * Upload file to server
    * @param {File} file - File to upload
    */
-  const uploadFile = useCallback(
-    async (file) => {
-      if (!expenseId) {
-        setError('Cannot upload invoice: expense ID is required');
-        return;
+  const uploadFile = useCallback(async (file) => {
+    if (!expenseId) {
+      setError('Cannot upload invoice: expense ID is required');
+      return;
+    }
+
+    setUploading(true);
+    setUploadProgress(0);
+    setError(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('invoice', file);
+      formData.append('expenseId', expenseId.toString());
+      
+      // Add personId - use selected person, or auto-use single person if only one assigned
+      const effectivePersonId = selectedPersonId || (people.length === 1 ? people[0].id.toString() : '');
+      if (effectivePersonId) {
+        formData.append('personId', effectivePersonId);
       }
 
-      setUploading(true);
+      const response = await uploadWithProgress(API_ENDPOINTS.INVOICE_UPLOAD, formData, { onProgress: setUploadProgress });
+
+      if (response.success && response.invoice) {
+        setUploadProgress(100);
+        
+        // Notify parent component with invoice data
+        onInvoiceUploaded(response.invoice);
+        notifyInvoicesChanged(expenseId);
+        
+        // Clear file input
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
+        
+        // Reset form state
+        setError(null);
+        setShowUploadForm(false);
+        setSelectedPersonId('');
+      } else {
+        throw new Error(response.error || 'Upload failed');
+      }
+
+    } catch (uploadError) {
+      logger.error('Invoice upload failed:', uploadError);
+      setError(uploadError.message || 'Upload failed. Please try again.');
       setUploadProgress(0);
-      setError(null);
-
-      try {
-        const formData = new FormData();
-        formData.append('invoice', file);
-        formData.append('expenseId', expenseId.toString());
-
-        // Add personId - use selected person, or auto-use single person if only one assigned
-        const effectivePersonId =
-          selectedPersonId || (people.length === 1 ? people[0].id.toString() : '');
-        if (effectivePersonId) {
-          formData.append('personId', effectivePersonId);
-        }
-
-        const response = await uploadWithProgress(API_ENDPOINTS.INVOICE_UPLOAD, formData, {
-          onProgress: setUploadProgress,
-        });
-
-        if (response.success && response.invoice) {
-          setUploadProgress(100);
-
-          // Notify parent component with invoice data
-          onInvoiceUploaded(response.invoice);
-          notifyInvoicesChanged(expenseId);
-
-          // Clear file input
-          if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-          }
-
-          // Reset form state
-          setError(null);
-          setShowUploadForm(false);
-          setSelectedPersonId('');
-        } else {
-          throw new Error(response.error || 'Upload failed');
-        }
-      } catch (uploadError) {
-        logger.error('Invoice upload failed:', uploadError);
-        setError(uploadError.message || 'Upload failed. Please try again.');
-        setUploadProgress(0);
-      } finally {
-        setUploading(false);
-      }
-    },
-    [expenseId, selectedPersonId, people, onInvoiceUploaded]
-  );
+    } finally {
+      setUploading(false);
+    }
+  }, [expenseId, selectedPersonId, people, onInvoiceUploaded]);
 
   /**
    * Handle file selection (from input or drop)
    * @param {File} file - Selected file
    */
-  const handleFileSelect = useCallback(
-    async (file) => {
-      if (disabled) return;
+  const handleFileSelect = useCallback(async (file) => {
+    if (disabled) return;
 
-      const validation = validateFile(file);
-      if (!validation.isValid) {
-        setError(validation.error);
-        return;
-      }
+    const validation = validateFile(file);
+    if (!validation.isValid) {
+      setError(validation.error);
+      return;
+    }
 
-      await uploadFile(file);
-    },
-    [disabled, validateFile, uploadFile]
-  );
+    await uploadFile(file);
+  }, [disabled, validateFile, uploadFile]);
 
   /**
    * Handle file input change
    * @param {Event} event - Input change event
    */
-  const handleFileInputChange = useCallback(
-    (event) => {
-      const file = event.target.files?.[0];
-      if (file) {
-        handleFileSelect(file);
-      }
-    },
-    [handleFileSelect]
-  );
+  const handleFileInputChange = useCallback((event) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      handleFileSelect(file);
+    }
+  }, [handleFileSelect]);
 
   /**
    * Handle drag over event
    * @param {DragEvent} event - Drag event
    */
-  const handleDragOver = useCallback(
-    (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-
-      if (!disabled && !dragOver) {
-        setDragOver(true);
-      }
-    },
-    [disabled, dragOver]
-  );
+  const handleDragOver = useCallback((event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    
+    if (!disabled && !dragOver) {
+      setDragOver(true);
+    }
+  }, [disabled, dragOver]);
 
   /**
    * Handle drag leave event
@@ -220,7 +207,7 @@ const InvoiceUpload = ({
   const handleDragLeave = useCallback((event) => {
     event.preventDefault();
     event.stopPropagation();
-
+    
     // Only set dragOver to false if we're leaving the drop zone itself
     if (event.target === dropZoneRef.current) {
       setDragOver(false);
@@ -231,29 +218,26 @@ const InvoiceUpload = ({
    * Handle drop event
    * @param {DragEvent} event - Drop event
    */
-  const handleDrop = useCallback(
-    (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      setDragOver(false);
+  const handleDrop = useCallback((event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setDragOver(false);
 
-      if (disabled) return;
+    if (disabled) return;
 
-      const files = event.dataTransfer?.files;
-      if (files && files.length > 0) {
-        const file = files[0];
-        handleFileSelect(file);
-      }
-    },
-    [disabled, handleFileSelect]
-  );
+    const files = event.dataTransfer?.files;
+    if (files && files.length > 0) {
+      const file = files[0];
+      handleFileSelect(file);
+    }
+  }, [disabled, handleFileSelect]);
 
   /**
    * Handle click to select file
    */
   const handleClickToSelect = useCallback(() => {
     if (disabled || uploading) return;
-
+    
     if (fileInputRef.current) {
       fileInputRef.current.click();
     }
@@ -290,23 +274,17 @@ const InvoiceUpload = ({
   /**
    * Handle invoice deleted from list
    */
-  const handleInvoiceDeleted = useCallback(
-    (invoiceId) => {
-      onInvoiceDeleted(invoiceId);
-      notifyInvoicesChanged(expenseId);
-    },
-    [onInvoiceDeleted, expenseId]
-  );
+  const handleInvoiceDeleted = useCallback((invoiceId) => {
+    onInvoiceDeleted(invoiceId);
+    notifyInvoicesChanged(expenseId);
+  }, [onInvoiceDeleted, expenseId]);
 
   /**
    * Handle person link updated from list
    */
-  const handlePersonLinkUpdated = useCallback(
-    (invoiceId, personId) => {
-      onPersonLinkUpdated(invoiceId, personId);
-    },
-    [onPersonLinkUpdated]
-  );
+  const handlePersonLinkUpdated = useCallback((invoiceId, personId) => {
+    onPersonLinkUpdated(invoiceId, personId);
+  }, [onPersonLinkUpdated]);
 
   /**
    * Get operation status text for accessibility
@@ -391,8 +369,8 @@ const InvoiceUpload = ({
               <div className="upload-text">Uploading...</div>
               <div className="upload-progress">
                 <div className="progress-bar">
-                  <div
-                    className="progress-fill"
+                  <div 
+                    className="progress-fill" 
                     style={{ width: `${uploadProgress}%` }}
                     role="progressbar"
                     aria-valuenow={uploadProgress}
@@ -415,7 +393,9 @@ const InvoiceUpload = ({
                   or click to select file
                 </div>
               </div>
-              <div className="upload-requirements">PDF files only • Max 10MB</div>
+              <div className="upload-requirements">
+                PDF files only • Max 10MB
+              </div>
             </>
           )}
         </div>

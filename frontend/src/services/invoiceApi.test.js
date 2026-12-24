@@ -13,8 +13,8 @@ vi.mock('../utils/logger', () => ({
     error: vi.fn(),
     warn: vi.fn(),
     info: vi.fn(),
-    debug: vi.fn(),
-  }),
+    debug: vi.fn()
+  })
 }));
 
 // Mock apiClient — ApiError must be defined inline since vi.mock is hoisted
@@ -31,25 +31,25 @@ vi.mock('../utils/apiClient', () => {
     apiGet: vi.fn(),
     apiDelete: vi.fn(),
     apiPatch: vi.fn(),
-    ApiError,
+    ApiError
   };
 });
 
 // Mock fetchWithRetry
 vi.mock('../utils/fetchWithRetry', () => ({
-  apiGetWithRetry: vi.fn(),
+  apiGetWithRetry: vi.fn()
 }));
 
 // Mock fetchProvider
 vi.mock('../utils/fetchProvider', () => ({
-  getFetchFn: vi.fn(),
+  getFetchFn: vi.fn()
 }));
 
-// Mock tabId
 vi.mock('../utils/fileTransfer', () => ({ uploadWithProgress: vi.fn() }));
 
+// Mock tabId
 vi.mock('../utils/tabId', () => ({
-  TAB_ID: 'test-tab-id',
+  TAB_ID: 'test-tab-id'
 }));
 
 import { apiDelete, apiPatch, ApiError } from '../utils/apiClient';
@@ -62,7 +62,7 @@ import {
   deleteInvoice,
   deleteInvoiceById,
   updateInvoicePersonLink,
-  uploadInvoice,
+  uploadInvoice
 } from './invoiceApi';
 
 describe('invoiceApi — GET operations (apiGetWithRetry)', () => {
@@ -93,9 +93,7 @@ describe('invoiceApi — GET operations (apiGetWithRetry)', () => {
   test('getInvoiceMetadata wraps non-404 errors', async () => {
     apiGetWithRetry.mockRejectedValue(new ApiError('Server error', 500));
 
-    await expect(getInvoiceMetadata(1)).rejects.toThrow(
-      'Unable to load invoice information: Server error'
-    );
+    await expect(getInvoiceMetadata(1)).rejects.toThrow('Unable to load invoice information: Server error');
   });
 
   test('getInvoicesForExpense calls apiGetWithRetry and returns invoices array', async () => {
@@ -204,9 +202,7 @@ describe('invoiceApi — mutation operations (apiClient)', () => {
   test('updateInvoicePersonLink wraps errors', async () => {
     apiPatch.mockRejectedValue(new ApiError('Forbidden', 403));
 
-    await expect(updateInvoicePersonLink(1, 2)).rejects.toThrow(
-      'Unable to update invoice: Forbidden'
-    );
+    await expect(updateInvoicePersonLink(1, 2)).rejects.toThrow('Unable to update invoice: Forbidden');
   });
 });
 
@@ -218,7 +214,7 @@ describe('invoiceApi — custom operations', () => {
   test('uploadInvoice fallback path uses getFetchFn with TAB_ID header', async () => {
     const mockResponse = {
       ok: true,
-      json: vi.fn().mockResolvedValue({ invoice: { id: 1 } }),
+      json: vi.fn().mockResolvedValue({ invoice: { id: 1 } })
     };
     const mockFetch = vi.fn().mockResolvedValue(mockResponse);
     getFetchFn.mockReturnValue(mockFetch);
@@ -238,7 +234,7 @@ describe('invoiceApi — custom operations', () => {
   test('uploadInvoice fallback path includes personId in FormData when provided', async () => {
     const mockResponse = {
       ok: true,
-      json: vi.fn().mockResolvedValue({ invoice: { id: 1, person_id: 5 } }),
+      json: vi.fn().mockResolvedValue({ invoice: { id: 1, person_id: 5 } })
     };
     const mockFetch = vi.fn().mockResolvedValue(mockResponse);
     getFetchFn.mockReturnValue(mockFetch);
@@ -256,7 +252,7 @@ describe('invoiceApi — custom operations', () => {
     const mockResponse = {
       ok: false,
       status: 500,
-      json: vi.fn().mockResolvedValue({ error: 'Server error' }),
+      json: vi.fn().mockResolvedValue({ error: 'Server error' })
     };
     const mockFetch = vi.fn().mockResolvedValue(mockResponse);
     getFetchFn.mockReturnValue(mockFetch);

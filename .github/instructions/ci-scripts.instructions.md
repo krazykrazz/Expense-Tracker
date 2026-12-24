@@ -1,24 +1,23 @@
 ---
-description: 'Use when editing CI workflows or the CI enforcement scripts in scripts/: test naming, raw fetch check, PBT guardrails, runtime budgets, path filtering.'
-applyTo: 'scripts/**,.github/workflows/**,test-budget.json,arch-budget.json'
+description: "Use when editing CI workflows or the CI enforcement scripts in scripts/: test naming, raw fetch check, PBT guardrails, runtime budgets, path filtering."
+applyTo: "scripts/**,.github/workflows/**,test-budget.json,arch-budget.json"
 ---
-
 # CI Workflows and Enforcement Scripts
 
 Full CI reference: `docs/development/GITHUB_ACTIONS_CICD.md`.
 
 ## Enforcement Scripts (`scripts/`, run by `.github/workflows/ci.yml`)
 
-| Script                                    | Job(s)                                                   | Fails when                                                                                                                                                                                                                           |
-| ----------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `validate-no-raw-fetch.js`                | Frontend Tests                                           | bare `fetch(`, `XMLHttpRequest`, or a link, iframe or navigation to `API_ENDPOINTS` in `frontend/src` source                                                                                                                         |
-| `validate-pbt-guardrails.js`              | Backend PBT Shard 1/3                                    | missing invariant comment, PBT share > 48%, unit test importing `database/db`                                                                                                                                                        |
-| `check-test-budget.js <job> <seconds>`    | every test job (last step)                               | elapsed > `budgets.<job>.maxSeconds` in `test-budget.json`, even if all tests passed                                                                                                                                                 |
-| `check-bundle-size.js [dist]`             | Frontend Production Build                                | entry JS, up-front JS or up-front CSS (entry chunk, its static imports and their CSS, from the Vite manifest written by `vite build --manifest`) exceeds `bundle-budget.json`; lazy modal chunks are not counted                     |
-| `validate-no-personal-data.js [--staged]` | Change File (every PR), pre-commit hook (`--staged`)     | a tracked/staged file looks like personal app data (database, backup, statement, export, key, `.env`), by name, folder or content                                                                                                    |
-| `check-change-file.js <base-ref>`         | Change File (`change-file.yml`, PRs incl. label changes) | a PR changes app code (`backend/`, `frontend/src/`; not tests or maintenance scripts) with no `.changes/*.json` and no `no-changelog` label, or any change file is invalid. Release/Dependabot branches exempt                       |
-| `check-arch-budget.js [--tighten]`        | ESLint                                                   | a count from `report-arch-metrics.js` (non-test source) is above its limit in `arch-budget.json`, or the file's metric list is out of date. Limits only go down: a PR that removes occurrences runs `--tighten` and commits the file |
-| `report-test-health.js`                   | Test Health Report                                       | (never; reports inventory plus uploaded pass/fail/skip/retry/unhandled/duration data)                                                                                                                                                |
+| Script | Job(s) | Fails when |
+|---|---|---|
+| `validate-no-raw-fetch.js` | Frontend Tests | bare `fetch(`, `XMLHttpRequest`, or a link, iframe or navigation to `API_ENDPOINTS` in `frontend/src` source |
+| `validate-pbt-guardrails.js` | Backend PBT Shard 1/3 | missing invariant comment, PBT share > 48%, unit test importing `database/db` |
+| `check-test-budget.js <job> <seconds>` | every test job (last step) | elapsed > `budgets.<job>.maxSeconds` in `test-budget.json`, even if all tests passed |
+| `check-bundle-size.js [dist]` | Frontend Production Build | entry JS, up-front JS or up-front CSS (entry chunk, its static imports and their CSS, from the Vite manifest written by `vite build --manifest`) exceeds `bundle-budget.json`; lazy modal chunks are not counted |
+| `validate-no-personal-data.js [--staged]` | Change File (every PR), pre-commit hook (`--staged`) | a tracked/staged file looks like personal app data (database, backup, statement, export, key, `.env`), by name, folder or content |
+| `check-change-file.js <base-ref>` | Change File (`change-file.yml`, PRs incl. label changes) | a PR changes app code (`backend/`, `frontend/src/`; not tests or maintenance scripts) with no `.changes/*.json` and no `no-changelog` label, or any change file is invalid. Release/Dependabot branches exempt |
+| `check-arch-budget.js [--tighten]` | ESLint | a count from `report-arch-metrics.js` (non-test source) is above its limit in `arch-budget.json`, or the file's metric list is out of date. Limits only go down: a PR that removes occurrences runs `--tighten` and commits the file |
+| `report-test-health.js` | Test Health Report | (never; reports inventory plus uploaded pass/fail/skip/retry/unhandled/duration data) |
 
 Tests for these scripts live in `scripts/__tests__/` and run in Backend Unit Tests via `npx jest --config ../scripts/jest.config.js` (from `backend/`, which supplies jest and fast-check). Run the same command locally after changing a script.
 

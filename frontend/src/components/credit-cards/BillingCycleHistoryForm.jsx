@@ -1,11 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import BillingCyclePdfViewer from './BillingCyclePdfViewer';
-import {
-  createBillingCycle,
-  updateBillingCycle,
-  getCurrentCycleStatus,
-  recalculateCycleBalance,
-} from '../../services/creditCardApi';
+import { createBillingCycle, updateBillingCycle, getCurrentCycleStatus, recalculateCycleBalance } from '../../services/creditCardApi';
 import { formatCAD as formatCurrency } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
 import HelpTooltip from '../shared/HelpTooltip';
@@ -15,7 +10,7 @@ const logger = createLogger('BillingCycleHistoryForm');
 
 /**
  * BillingCycleHistoryForm Component
- *
+ * 
  * A form for entering actual statement balance from credit card statements.
  * Features:
  * - Pre-populated cycle dates from most recent completed cycle
@@ -25,7 +20,7 @@ const logger = createLogger('BillingCycleHistoryForm');
  * - Display calculated balance for reference
  * - Show discrepancy after successful submission
  * - Handle duplicate entry error
- *
+ * 
  * Requirements: 6.1, 6.2, 6.3, 6.4, 6.5
  */
 const BillingCycleHistoryForm = ({
@@ -36,12 +31,12 @@ const BillingCycleHistoryForm = ({
   calculatedBalance: propCalculatedBalance = null,
   editingCycle = null,
   onSubmit = () => {},
-  onCancel = () => {},
+  onCancel = () => {}
 }) => {
   // Determine if we're in edit mode (has an id to update)
   // Note: When entering statement for auto-generated cycle, editingCycle has id but no actual_statement_balance
   const isEditMode = !!editingCycle?.id;
-
+  
   // Form state - initialize from editingCycle if in edit mode
   // For auto-generated cycles, actual_statement_balance will be null, so form starts empty
   const [actualBalance, setActualBalance] = useState(
@@ -57,10 +52,10 @@ const BillingCycleHistoryForm = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [successResult, setSuccessResult] = useState(null);
-
+  
   // File input ref
   const fileInputRef = useRef(null);
-
+  
   // Cycle info state (fetched or from props)
   const [cycleStartDate, setCycleStartDate] = useState(propCycleStartDate || '');
   const [cycleEndDate, setCycleEndDate] = useState(propCycleEndDate || '');
@@ -76,7 +71,7 @@ const BillingCycleHistoryForm = ({
       return date.toLocaleDateString('en-CA', {
         year: 'numeric',
         month: 'short',
-        day: 'numeric',
+        day: 'numeric'
       });
     }
     return dateString;
@@ -97,11 +92,7 @@ const BillingCycleHistoryForm = ({
         }
         // Always fetch live calculated balance for accuracy
         try {
-          const liveBalance = await recalculateCycleBalance(
-            paymentMethodId,
-            propCycleStartDate,
-            propCycleEndDate
-          );
+          const liveBalance = await recalculateCycleBalance(paymentMethodId, propCycleStartDate, propCycleEndDate);
           setCalculatedBalance(liveBalance);
         } catch (err) {
           logger.warn('Failed to recalculate live balance, using provided value:', err);
@@ -152,7 +143,7 @@ const BillingCycleHistoryForm = ({
   // Handle form submission
   const handleSubmit = async (e) => {
     e.preventDefault();
-
+    
     if (submitting) return;
 
     // Validate form
@@ -168,7 +159,7 @@ const BillingCycleHistoryForm = ({
 
     try {
       const data = {
-        actual_statement_balance: parseFloat(actualBalance),
+        actual_statement_balance: parseFloat(actualBalance)
       };
 
       // Add optional fields if provided
@@ -190,25 +181,20 @@ const BillingCycleHistoryForm = ({
         result = await createBillingCycle(paymentMethodId, data);
         logger.info('Billing cycle created successfully:', result);
       }
-
+      
       // Show success with discrepancy info
       setSuccessResult(result.billingCycle);
-
+      
       // Notify parent component
       onSubmit(result);
     } catch (err) {
       logger.error(`Failed to ${isEditMode ? 'update' : 'create'} billing cycle:`, err);
-
+      
       // Check for duplicate entry error
       if (err.message && err.message.toLowerCase().includes('duplicate')) {
-        setError(
-          'A billing cycle record already exists for this period. Please edit the existing record instead.'
-        );
+        setError('A billing cycle record already exists for this period. Please edit the existing record instead.');
       } else {
-        setError(
-          err.message ||
-            `Failed to ${isEditMode ? 'update' : 'save'} billing cycle. Please try again.`
-        );
+        setError(err.message || `Failed to ${isEditMode ? 'update' : 'save'} billing cycle. Please try again.`);
       }
     } finally {
       setSubmitting(false);
@@ -218,10 +204,10 @@ const BillingCycleHistoryForm = ({
   // Handle amount input change
   const handleAmountChange = (setter) => (e) => {
     let value = e.target.value;
-
+    
     // Sanitize pasted values: remove currency symbols, commas, spaces
     const sanitized = value.replace(/[$,\s]/g, '');
-
+    
     // Allow empty, numbers, and decimal point (up to 2 decimal places)
     if (sanitized === '' || /^\d*\.?\d{0,2}$/.test(sanitized)) {
       setter(sanitized);
@@ -276,10 +262,9 @@ const BillingCycleHistoryForm = ({
   };
 
   // Calculate preview discrepancy
-  const previewDiscrepancy =
-    actualBalance !== '' && calculatedBalance !== null
-      ? parseFloat(actualBalance) - calculatedBalance
-      : null;
+  const previewDiscrepancy = actualBalance !== '' && calculatedBalance !== null
+    ? parseFloat(actualBalance) - calculatedBalance
+    : null;
 
   // Get discrepancy type
   const getDiscrepancyType = (amount) => {
@@ -314,21 +299,16 @@ const BillingCycleHistoryForm = ({
             <div className="success-row">
               <span className="success-label">Billing Period:</span>
               <span className="success-value">
-                {formatDate(successResult.cycle_start_date)} -{' '}
-                {formatDate(successResult.cycle_end_date)}
+                {formatDate(successResult.cycle_start_date)} - {formatDate(successResult.cycle_end_date)}
               </span>
             </div>
             <div className="success-row">
               <span className="success-label">Actual Balance:</span>
-              <span className="success-value">
-                {formatCurrency(successResult.actual_statement_balance)}
-              </span>
+              <span className="success-value">{formatCurrency(successResult.actual_statement_balance)}</span>
             </div>
             <div className="success-row">
               <span className="success-label">Calculated Balance:</span>
-              <span className="success-value">
-                {formatCurrency(successResult.calculated_statement_balance)}
-              </span>
+              <span className="success-value">{formatCurrency(successResult.calculated_statement_balance)}</span>
             </div>
           </div>
 
@@ -341,8 +321,7 @@ const BillingCycleHistoryForm = ({
                   <>
                     <span className="discrepancy-label">Discrepancy:</span>
                     <span className={`discrepancy-value ${discrepancy.type}`}>
-                      {discrepancy.amount > 0 ? '+' : ''}
-                      {formatCurrency(discrepancy.amount)}
+                      {discrepancy.amount > 0 ? '+' : ''}{formatCurrency(discrepancy.amount)}
                     </span>
                   </>
                 )}
@@ -352,7 +331,11 @@ const BillingCycleHistoryForm = ({
           )}
 
           <div className="success-actions">
-            <button type="button" className="billing-cycle-done-btn" onClick={onCancel}>
+            <button
+              type="button"
+              className="billing-cycle-done-btn"
+              onClick={onCancel}
+            >
               Done
             </button>
           </div>
@@ -370,7 +353,9 @@ const BillingCycleHistoryForm = ({
 
       {/* Cycle Info */}
       {loadingCycleInfo ? (
-        <div className="billing-cycle-info loading">Loading billing cycle information...</div>
+        <div className="billing-cycle-info loading">
+          Loading billing cycle information...
+        </div>
       ) : cycleStartDate && cycleEndDate ? (
         <div className="billing-cycle-info">
           <div className="cycle-info-row">
@@ -382,9 +367,7 @@ const BillingCycleHistoryForm = ({
           {calculatedBalance !== null && (
             <div className="cycle-info-row">
               <span className="cycle-info-label">Calculated Balance:</span>
-              <span className="cycle-info-value calculated">
-                {formatCurrency(calculatedBalance)}
-              </span>
+              <span className="cycle-info-value calculated">{formatCurrency(calculatedBalance)}</span>
             </div>
           )}
         </div>
@@ -395,10 +378,7 @@ const BillingCycleHistoryForm = ({
         <div className="billing-cycle-field">
           <label htmlFor="actual-balance" className="billing-cycle-label">
             Actual Statement Balance <span className="required">*</span>
-            <HelpTooltip
-              content="Enter the balance from your credit card statement"
-              position="right"
-            />
+            <HelpTooltip content="Enter the balance from your credit card statement" position="right" />
           </label>
           <div className="billing-cycle-amount-input">
             <span className="currency-symbol">$</span>
@@ -418,17 +398,12 @@ const BillingCycleHistoryForm = ({
 
         {/* Discrepancy Preview */}
         {previewDiscrepancy !== null && (
-          <div
-            className={`discrepancy-preview discrepancy-${getDiscrepancyType(previewDiscrepancy)}`}
-          >
+          <div className={`discrepancy-preview discrepancy-${getDiscrepancyType(previewDiscrepancy)}`}>
             <span className="preview-label">Discrepancy Preview:</span>
             <span className={`preview-value ${getDiscrepancyType(previewDiscrepancy)}`}>
-              {previewDiscrepancy > 0 ? '+' : ''}
-              {formatCurrency(previewDiscrepancy)}
+              {previewDiscrepancy > 0 ? '+' : ''}{formatCurrency(previewDiscrepancy)}
             </span>
-            <span className="preview-description">
-              {getDiscrepancyDescription(previewDiscrepancy)}
-            </span>
+            <span className="preview-description">{getDiscrepancyDescription(previewDiscrepancy)}</span>
           </div>
         )}
 
@@ -471,10 +446,7 @@ const BillingCycleHistoryForm = ({
         <div className="billing-cycle-field">
           <label className="billing-cycle-label">
             Statement PDF <span className="optional">(optional)</span>
-            <HelpTooltip
-              content="Attach your credit card statement PDF for record keeping"
-              position="right"
-            />
+            <HelpTooltip content="Attach your credit card statement PDF for record keeping" position="right" />
           </label>
           <input
             type="file"
@@ -523,17 +495,15 @@ const BillingCycleHistoryForm = ({
                 ✕
               </button>
             </div>
-          ) : (
-            !existingPdfPath && (
-              <button
-                type="button"
-                className="billing-cycle-upload-btn"
-                onClick={handleBrowseClick}
-                disabled={submitting}
-              >
-                📎 Attach PDF Statement
-              </button>
-            )
+          ) : !existingPdfPath && (
+            <button
+              type="button"
+              className="billing-cycle-upload-btn"
+              onClick={handleBrowseClick}
+              disabled={submitting}
+            >
+              📎 Attach PDF Statement
+            </button>
           )}
         </div>
 
@@ -559,11 +529,7 @@ const BillingCycleHistoryForm = ({
             className="billing-cycle-submit-btn"
             disabled={submitting || actualBalance === ''}
           >
-            {submitting
-              ? 'Saving...'
-              : isEditMode
-                ? 'Update Statement Balance'
-                : 'Save Statement Balance'}
+            {submitting ? 'Saving...' : isEditMode ? 'Update Statement Balance' : 'Save Statement Balance'}
           </button>
           <button
             type="button"
@@ -577,6 +543,7 @@ const BillingCycleHistoryForm = ({
       </form>
       {showPdf && (
         <BillingCyclePdfViewer
+          key={editingCycle.id}
           paymentMethodId={paymentMethodId}
           cycle={editingCycle}
           onClose={() => setShowPdf(false)}

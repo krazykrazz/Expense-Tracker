@@ -1,64 +1,30 @@
 const reminderService = require('../services/reminderService');
 const autoPaymentLoggerService = require('../services/autoPaymentLoggerService');
-const { sendServerError } = require('../middleware/errorHandler');
+const { asyncHandler } = require('../middleware/errorHandler');
+const { fail } = require('../utils/httpError');
 
-/**
- * Get reminder status for a specific month
- * GET /api/reminders/status/:year/:month
- */
-async function getReminderStatus(req, res) {
-  try {
-    const year = parseInt(req.params.year);
-    const month = parseInt(req.params.month);
-
-    if (isNaN(year) || isNaN(month)) {
-      return res.status(400).json({ error: 'Invalid year or month' });
-    }
-
-    if (month < 1 || month > 12) {
-      return res.status(400).json({ error: 'Month must be between 1 and 12' });
-    }
-
-    const reminderStatus = await reminderService.getReminderStatus(year, month);
-    res.status(200).json(reminderStatus);
-  } catch (error) {
-    sendServerError(req, res, error);
-  }
+/** The route's year and month as integers, or a 400 when either isn't a number or the month is outside 1–12. */
+function parseYearMonth(params) {
+  const year = parseInt(params.year, 10);
+  const month = parseInt(params.month, 10);
+  if (isNaN(year) || isNaN(month)) throw fail('Invalid year or month', 400);
+  if (month < 1 || month > 12) throw fail('Month must be between 1 and 12', 400);
+  return { year, month };
 }
 
+/** GET /api/reminders/status/:year/:month — every reminder type for the month */
+const getReminderStatus = asyncHandler(async (req, res) => {
+  const { year, month } = parseYearMonth(req.params);
+  res.json(await reminderService.getReminderStatus(year, month));
+});
+
 /**
- * Get pending auto-log suggestions for a specific month
- * GET /api/reminders/auto-log-suggestions/:year/:month
- * 
- * Returns linked fixed expenses that are eligible for auto-logging:
- * - Have a linked_loan_id
- * - Have a payment_due_day
- * - Due day has passed (or is today)
- * - No loan payment exists for the current month
- * 
- * _Requirements: 4.1_
+ * GET /api/reminders/auto-log-suggestions/:year/:month — fixed expenses linked to a loan whose due day has passed
+ * and that have no loan payment logged this month yet
  */
-async function getAutoLogSuggestions(req, res) {
-  try {
-    const year = parseInt(req.params.year);
-    const month = parseInt(req.params.month);
+const getAutoLogSuggestions = asyncHandler(async (req, res) => {
+  const { year, month } = parseYearMonth(req.params);
+  res.json(await autoPaymentLoggerService.getPendingAutoLogSuggestions(year, month));
+});
 
-    if (isNaN(year) || isNaN(month)) {
-      return res.status(400).json({ error: 'Invalid year or month' });
-    }
-
-    if (month < 1 || month > 12) {
-      return res.status(400).json({ error: 'Month must be between 1 and 12' });
-    }
-
-    const suggestions = await autoPaymentLoggerService.getPendingAutoLogSuggestions(year, month);
-    res.status(200).json(suggestions);
-  } catch (error) {
-    sendServerError(req, res, error);
-  }
-}
-
-module.exports = {
-  getReminderStatus,
-  getAutoLogSuggestions
-};
+module.exports = { getReminderStatus, getAutoLogSuggestions };

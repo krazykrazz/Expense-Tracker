@@ -20,6 +20,20 @@ const login = async (password = PASSWORD) => {
 };
 const expenses = (token) => request(app).get('/api/expenses?year=2026&month=1').set('Authorization', `Bearer ${token}`);
 
+// First: each limiter checks this only on the first request it ever gets
+describe('requests that come through a proxy or tunnel', () => {
+  test('do not make a rate limiter report a misconfiguration', async () => {
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const proxied = { 'X-Forwarded-For': '203.0.113.7' };
+
+    await request(app).get('/api/auth/status').set(proxied).expect(200);
+    await request(app).post('/api/sync/ticket').set(proxied).expect(200);
+
+    expect(errors.mock.calls.flat().filter((entry) => String(entry?.code).startsWith('ERR_ERL'))).toEqual([]);
+    errors.mockRestore();
+  });
+});
+
 describe('sessions', () => {
   beforeAll(async () => {
     await authService.initializeDefaultUser();

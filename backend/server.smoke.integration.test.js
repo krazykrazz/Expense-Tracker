@@ -39,6 +39,9 @@ describe('server.js wiring', () => {
       const res = await request(app).get('/api/health').expect(200);
 
       expect(res.body).toEqual({ status: 'ok', database: 'connected' });
+      // What the health check really sends: wget --spider
+      await request(app).head('/api/health').expect(200);
+      await request(app).head('/api/backup').expect(401);
     });
 
     test('GET /api/health gives a signed-in caller the details, and treats a bad token as anonymous', async () => {

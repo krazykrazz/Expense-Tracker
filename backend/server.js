@@ -47,7 +47,7 @@ const loanPaymentBankCheckService = require('./services/loanPaymentBankCheckServ
 const plaidRetentionService = require('./services/plaidRetentionService');
 const versionCheckService = require('./services/versionCheckService');
 const logger = require('./config/logger');
-const { parseTrustProxy } = require('./config/trustProxy');
+const { parseTrustProxy, RATE_LIMIT_VALIDATION } = require('./config/trustProxy');
 const { BANK_FILE_IMPORT_PATH, BANK_FILE_IMPORT_LIMIT } = require('./config/requestLimits');
 const { errorHandler } = require('./middleware/errorHandler');
 const { requestContextMiddleware } = require('./utils/requestContext');
@@ -104,9 +104,6 @@ const RATE_LIMITS = {
   authFailures: 10, // per 15 minutes
   authFailuresTotal: 100 // per 15 minutes, all clients together
 };
-
-// Without TRUST_PROXY a forwarded address is ignored on purpose; the library would report that as a misconfiguration
-const RATE_LIMIT_VALIDATION = { xForwardedForHeader: false };
 
 // General API rate limit: per minute per IP
 // Note: The app fires ~8 parallel requests on page load/month change,

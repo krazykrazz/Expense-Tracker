@@ -10,6 +10,9 @@
  *   - authAwareFetch (from fetchProvider)
  *   - fetchWithRetry (uses getFetchFn from fetchProvider)
  *
+ * Also refuses the other ways to reach the API without the sign-in token, which fail once a password is set:
+ * XMLHttpRequest, and links, iframes or navigation to an API address. Use utils/fileTransfer.js for those.
+ *
  * Exits with code 1 if violations are found.
  *
  * Usage:
@@ -26,10 +29,12 @@ const IGNORE_DIRS = ['node_modules', 'dist', 'build', 'coverage'];
 const ALLOWED_FILES = [
   'services/authApi.js',      // Auth endpoints bypass middleware
   'utils/fetchProvider.js',   // The provider itself captures native fetch
+  'utils/fileTransfer.js',    // Upload progress needs XMLHttpRequest; the provider signs it in
 ];
 
 // Patterns that indicate a raw fetch() call (not a variable/function named *fetch*)
-const RAW_FETCH_PATTERN = /(?<!\w)fetch\s*\(/;
+const RAW_FETCH_PATTERN =
+  /(?<!\w)fetch\s*\(|new\s+XMLHttpRequest\b|(?:(?:\blocation|\.href)\s*=|\b(?:src|href)=\{?|window\.open\()\s*(?:API_ENDPOINTS\b|get\w*Url\(|['"`]\/api\b)/;
 
 // Lines that are comments or part of mock/test setup (false positives)
 const FALSE_POSITIVE_PATTERNS = [
@@ -136,7 +141,7 @@ function main() {
   console.log('Raw fetch() Usage Validation');
   console.log('='.repeat(50));
   console.log(`Source files scanned: ${scannedFiles}`);
-  console.log(`Excluded: authApi.js, fetchProvider.js, test files`);
+  console.log(`Excluded: authApi.js, fetchProvider.js, fileTransfer.js, test files`);
   console.log();
 
   if (violations.length > 0) {

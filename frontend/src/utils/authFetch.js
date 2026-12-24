@@ -46,7 +46,8 @@ export function createAuthFetch(getToken, refreshToken, onAuthFailure) {
 
     // On TOKEN_EXPIRED, attempt one silent refresh then retry
     if (response.status === 401) {
-      const body = await response.json().catch(() => ({}));
+      // From a copy, so the caller can still read the server's explanation
+      const body = await response.clone().json().catch(() => ({}));
 
       if (body.code === 'TOKEN_EXPIRED') {
         const refreshed = await doRefresh(refreshToken);

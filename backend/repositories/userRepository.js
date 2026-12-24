@@ -51,13 +51,14 @@ async function createUser(username, hash) {
 
 /**
  * Get the current authentication state.
- * @returns {Promise<{hasPassword: boolean}>}
+ * @returns {Promise<{hasPassword: boolean, passwordHash: string}>} passwordHash is '' when no password is set
  */
 async function getAuthState() {
   const user = await queryOne(
     "SELECT password_hash FROM users WHERE username = 'admin'"
   );
-  return { hasPassword: !!(user && user.password_hash && user.password_hash.length > 0) };
+  const passwordHash = user?.password_hash || '';
+  return { hasPassword: passwordHash !== '', passwordHash };
 }
 
 module.exports = {

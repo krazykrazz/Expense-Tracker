@@ -19,6 +19,13 @@ Self-hosted household finance app. React 19 + Vite frontend (`frontend/`), Node/
 
 - Quality bar: personal app, public-product standard (robust, secure, performant, usable). Code is written to be read: clear names and structure, comments explain *why* (no narration, changelog or commented-out code), no speculative abstractions, defensive noise or duplicated helpers. Full standard: "Quality Bar" in `specs/architecture-modernization/spec.md`.
 
+## Personal Data (this repo is public)
+
+- Never put real data in anything that gets committed or posted: code, tests, fixtures, specs, docs, commit messages, PRs, issues. That covers family names, birth dates, lenders and banks tied to the owner, neighbourhoods, account digits, balances, and real purchases.
+- When a bug comes from production data, reproduce it with made-up names and amounts and describe the pattern ("a charge entered as two expenses"), not the real case.
+- Real data (staging, preview, backups, exports) stays outside the working tree, in `../expense-tracker-data`. Tests create the files they need in a temp directory.
+- `scripts/validate-no-personal-data.js` enforces this in the git hooks and on every PR. Never bypass it with `--no-verify`; fix the content.
+
 ## Git and Releases
 
 - Check branch state with `git status --branch --short`.

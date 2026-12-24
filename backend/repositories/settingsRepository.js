@@ -53,6 +53,25 @@ async function setSetting(key, value) {
 }
 
 /**
+ * Delete a setting; does nothing if it isn't set
+ * @param {string} key - Setting key
+ * @returns {Promise<void>}
+ */
+async function deleteSetting(key) {
+  const db = await getDatabase();
+  return new Promise((resolve, reject) => {
+    db.run('DELETE FROM settings WHERE key = ?', [key], (err) => {
+      if (err) {
+        logger.error('Error deleting setting:', err);
+        reject(err);
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+/**
  * Get multiple settings at once
  * @param {string[]} keys - Array of setting keys
  * @returns {Promise<Object>} - Map of key -> value
@@ -87,5 +106,6 @@ async function getMultiple(keys) {
 module.exports = {
   getSetting,
   setSetting,
+  deleteSetting,
   getMultiple
 };

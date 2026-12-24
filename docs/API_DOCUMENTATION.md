@@ -16,9 +16,10 @@ http://localhost:2626/api  # Local backend (default PORT); the Vite dev server p
 Authentication is optional (see [Authentication API](#authentication-api)).
 
 - **Open mode** (no password set): every endpoint is accessible without credentials.
-- **Password gate** (password set): every `/api` endpoint requires `Authorization: Bearer <accessToken>`, except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login` and `POST /api/auth/refresh`. The access token (15 minutes) comes from login/refresh; the refresh token (7 days) is an HTTP-only cookie, which is `Secure` when the request arrived over HTTPS (behind a reverse proxy). A refresh token is not accepted as an access token. The SSE stream (`/api/sync/events`) takes a single-use ticket as `?ticket=` (see `POST /api/sync/ticket`); the access token is not accepted in the URL.
+- **Password gate** (password set): every `/api` endpoint requires `Authorization: Bearer <accessToken>`, except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login` and `POST /api/auth/refresh`. The access token (15 minutes) comes from login/refresh; the refresh token (7 days) is an HTTP-only cookie that survives closing the browser, which is `Secure` when the request arrived over HTTPS (behind a reverse proxy, with `TRUST_PROXY` set). A refresh token is not accepted as an access token. The SSE stream (`/api/sync/events`) takes a single-use ticket as `?ticket=` (see `POST /api/sync/ticket`); the access token is not accepted in the URL.
 - **Sessions end** when the password is set, changed or removed (every earlier access and refresh token stops working), when that session logs out (its refresh token is revoked; an access token already issued stays valid until it expires), and 30 days after the login that started it (refreshing does not extend this).
-- **Cross-site requests** (both modes): a `POST`, `PUT`, `PATCH` or `DELETE` that a browser marks `Sec-Fetch-Site: cross-site` (a page on another site submitting a form to the app) is refused with `403 { error: 'Cross-site requests are not allowed' }`, unless its `Origin` is the one set in `CORS_ORIGIN`. The app's own pages send `same-origin`; clients that send no `Sec-Fetch-Site` (scripts, curl) are not affected.
+- **Cross-site requests** (both modes): a `POST`, `PUT`, `PATCH` or `DELETE` that a browser sent from another site or another app on the same host is refused with `403 { error: 'Cross-site requests are not allowed' }`, unless its `Origin` is the one set in `CORS_ORIGIN`. It is recognised by `Sec-Fetch-Site` (`cross-site` or `same-site`) or, where browsers leave that out (plain HTTP on a LAN address), by an `Origin` that differs from the request's host. Clients that send neither header (scripts, curl) are not affected.
+- **Host names** (open mode only): requests for a public host name are refused with `403` unless it is listed in `ALLOWED_HOSTS`, which stops DNS rebinding. IP addresses, `localhost`, single-word names and local suffixes such as `.local` and `.lan` always work.
 
 ### Rate Limiting
 
@@ -27,7 +28,7 @@ Authentication is optional (see [Authentication API](#authentication-api)).
 | All `/api` routes (except `GET /api/health` and `/api/sync`) | 1000 requests | 1 minute |
 | `POST /api/invoices/upload`, `POST /api/payment-methods/:id/statements` | 30 requests | 15 minutes |
 | `POST /api/backup/manual`, `/api/backup/restore`, `/api/backup/restore-archive` | 5 requests | 1 hour |
-| `POST /api/auth/login`, `PUT /api/auth/password`, `DELETE /api/auth/password` | 10 **failed** requests per IP (successful ones are not counted) | 15 minutes |
+| `POST /api/auth/login`, `PUT /api/auth/password`, `DELETE /api/auth/password` | 10 **failed** requests per IP and 100 across all clients (successful ones are not counted) | 15 minutes |
 
 Rate-limited requests get `429` with `{ "error": "Too many requests, please try again later" }` (message varies by limiter) and standard `RateLimit-*` headers.
 

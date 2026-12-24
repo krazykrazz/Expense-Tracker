@@ -12,7 +12,7 @@ This document describes the GitHub Actions workflows used by the Expense Tracker
 | CI | `ci.yml` | Push / PR to `main`, `workflow_dispatch` | Tests, security audit, lockfile check; on `main` also Docker build, Trivy scan, GHCR push and deployment health check |
 | Version Consistency Check | `version-check.yml` | PRs to `main` that touch version files | Blocks version bumps outside `release/*` branches; validates version consistency on `release/*` PRs |
 | Create Release PR | `release.yml` | `workflow_dispatch` | Bumps the version and writes the release notes from `.changes/`, opens a `release/vX.Y.Z` PR |
-| Change File | `change-file.yml` | PRs (also on label changes) | `scripts/check-change-file.js`: a PR changing `backend/` or `frontend/src/` (not tests or maintenance scripts) must add a `.changes/*.json` change file or carry the `no-changelog` label; validates every change file. Release and Dependabot branches are exempt |
+| Change File | `change-file.yml` | PRs (also on label changes) | `scripts/validate-no-personal-data.js`: no databases, backups, statements, exports or keys in the repo. `scripts/check-change-file.js`: a PR changing `backend/` or `frontend/src/` (not tests or maintenance scripts) must add a `.changes/*.json` change file or carry the `no-changelog` label; validates every change file. Release and Dependabot branches are exempt |
 | GHCR Cleanup | `ghcr-cleanup.yml` | Weekly (Sunday 00:00 UTC), `workflow_dispatch` | Deletes untagged and old GHCR image versions |
 
 Dependabot (`.github/dependabot.yml`) opens dependency PRs, which go through the same CI workflow.
@@ -75,12 +75,12 @@ A `security-audit` job runs `npm audit --audit-level=high` on both backend and f
 
 ### Docker Image Scanning (Trivy)
 
-The `build-and-push-ghcr` job scans every Docker image with Trivy before pushing to GHCR. Trivy runs as a container (`aquasec/trivy:0.57.1` via `docker run`), not through `aquasecurity/trivy-action`. The image is built and loaded locally, scanned, then pushed only if the gate passes.
+The `build-and-push-ghcr` job scans every Docker image with Trivy before pushing to GHCR. Trivy runs as a container (`aquasec/trivy` 0.57.1 pinned by digest, via `docker run`), not through `aquasecurity/trivy-action`. The image is built and loaded locally, scanned, then pushed only if the gate passes.
 
 **Build → Scan → Push Flow:**
 
 1. **Build + Load** — `docker/build-push-action@v7` with `load: true`, `push: false` builds the image once into the local Docker daemon (tagged with the short SHA and `v<version>`), using the GitHub Actions build cache
-2. **Scan** — a single Trivy run with `--format json --exit-code 0`, severities `CRITICAL,HIGH,MEDIUM,LOW`, vuln types `os,library`. The vulnerability DB is fetched from `ghcr.io/aquasecurity/trivy-db:2` with `mirror.gcr.io/aquasec/trivy-db:2` as fallback — up to 3 attempts across both, with 15s/30s backoff
+2. **Scan** — the image is exported with `docker save` and scanned from that file, so the scanner container never gets the Docker socket (root on the runner). A single Trivy run with `--format json --exit-code 0`, severities `CRITICAL,HIGH,MEDIUM,LOW`, vuln types `os,library`. The vulnerability DB is fetched from `ghcr.io/aquasecurity/trivy-db:2` with `mirror.gcr.io/aquasec/trivy-db:2` as fallback — up to 3 attempts across both, with 15s/30s backoff
 3. **Gate** — `jq` validates `trivy-results.json` and counts findings by severity; the job fails on any CRITICAL or HIGH finding. MEDIUM and LOW findings are reported but do not block
 4. **Table Report** — `trivy convert` writes `trivy-results.txt` from the JSON
 5. **Artifact Upload** — `actions/upload-artifact@v7` uploads `trivy-scan-<sha>` (`trivy-results.txt`, `trivy-results.json`, and a CycloneDX SBOM) with 30-day retention (`if: always()`)

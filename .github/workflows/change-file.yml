@@ -25,5 +25,9 @@ jobs:
         with:
           node-version: '22'
 
+      # Here rather than in CI's lint job because this check is required and never skipped by a path filter
+      - name: Check for personal data files
+        run: node scripts/validate-no-personal-data.js
+
       - name: Check for a change file
         run: node scripts/check-change-file.js "origin/${{ github.base_ref }}"

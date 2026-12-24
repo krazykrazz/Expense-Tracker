@@ -14,6 +14,8 @@ jest.mock('../repositories/expensePeopleRepository');
 jest.mock('../utils/fileStorage');
 jest.mock('../utils/fileValidation');
 jest.mock('fs');
+// Checked against real files in utils/storedPath.test.js; `fs` and `path` are fakes here
+jest.mock('../utils/storedPath', () => ({ resolveStoredPath: (baseDir, storedPath) => `${baseDir}/${storedPath}` }));
 jest.mock('../database/db', () => ({
   getDatabase: jest.fn()
 }));

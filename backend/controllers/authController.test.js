@@ -59,7 +59,7 @@ describe('Auth HTTP contract', () => {
     expect(response.body).toEqual({ accessToken: 'access-token' });
     expect(authService.login).toHaveBeenCalledWith('secret');
     expect(response.headers['set-cookie']).toEqual([
-      expect.stringMatching(/^refreshToken=refresh-token; Path=\/; HttpOnly; SameSite=Strict$/)
+      expect.stringMatching(/^refreshToken=refresh-token; Max-Age=604800; Path=\/; Expires=[^;]+; HttpOnly; SameSite=Strict$/)
     ]);
   });
 

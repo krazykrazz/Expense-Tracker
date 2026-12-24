@@ -1,0 +1,8 @@
+#!/bin/bash
+# Commit-msg hook: keeps private words out of commit messages in this public repo
+
+# Hooks are shared by all worktrees, and a branch from before the guard existed does not have the script
+GUARD="$(git rev-parse --show-toplevel)/scripts/validate-no-personal-data.js"
+if [ -f "$GUARD" ]; then
+    node "$GUARD" --message "$1" || exit 1
+fi

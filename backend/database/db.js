@@ -146,7 +146,7 @@ function initializeDatabase() {
           db.run(ALL_STATEMENTS[i], (err) => {
             if (err) {
               logger.error('Error executing schema statement:', err);
-              reject(err);
+              closeFailedConnection(db).then(() => reject(err));
               return;
             }
             i++;
@@ -154,7 +154,22 @@ function initializeDatabase() {
           });
         };
         executeNext();
-      }).catch(reject);
+      }).catch((err) => closeFailedConnection(db).then(() => reject(err)));
+    });
+  });
+}
+
+/**
+ * Close a connection whose initialization failed. Left open, it would keep its WAL while a failed restore puts the
+ * previous database file back, and corrupt it.
+ */
+function closeFailedConnection(db) {
+  return new Promise((resolve) => {
+    db.close((closeError) => {
+      if (closeError) {
+        logger.error('Failed to close database after an initialization error:', closeError);
+      }
+      resolve();
     });
   });
 }
@@ -166,14 +181,7 @@ async function applyPendingMigrations(db) {
     await runMigrations(db);
   } catch (error) {
     logger.error('Migration error:', error);
-    await new Promise((resolve) => {
-      db.close((closeError) => {
-        if (closeError) {
-          logger.error('Failed to close database after migration error:', closeError);
-        }
-        resolve();
-      });
-    });
+    await closeFailedConnection(db);
     throw error;
   }
 }

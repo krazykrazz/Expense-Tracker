@@ -8,6 +8,7 @@ const fs = require('fs');
 const { getStatementsPath } = require('../config/paths');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { fail } = require('../utils/httpError');
+const { resolveStoredPath } = require('../utils/storedPath');
 
 /**
  * HTTP handlers for credit card billing cycle history. Errors are thrown (`fail()` here and in the services) and
@@ -37,16 +38,20 @@ function parseLimit(limit) {
   return parsed;
 }
 
-/** Deletes a file, logging instead of failing: the request it belongs to has already succeeded or failed. */
-function removeFileQuietly(filePath, reason) {
+/**
+ * Deletes a statement PDF by its stored name, logging instead of failing: the request it belongs to has already
+ * succeeded or failed.
+ */
+function removeStatementQuietly(storedPath, reason) {
   try {
+    const filePath = resolveStoredPath(getStatementsPath(), storedPath);
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
   } catch (error) {
     logger.error(`Failed to delete statement PDF (${reason}):`, error);
   }
 }
 
-/** Writes an uploaded statement PDF under a unique name and returns that name and its path. */
+/** Writes an uploaded statement PDF under a unique name and returns that name. */
 function saveStatementPdf(file, paymentMethodId, cycleEndDate) {
   try {
     const statementsDir = getStatementsPath();
@@ -57,7 +62,7 @@ function saveStatementPdf(file, paymentMethodId, cycleEndDate) {
     const filePath = path.join(statementsDir, filename);
     fs.writeFileSync(filePath, file.buffer);
     logger.info('Saved billing cycle statement PDF:', { filename, paymentMethodId });
-    return { filename, filePath };
+    return filename;
   } catch (error) {
     logger.error('Failed to save statement PDF:', error);
     throw fail('Failed to save statement PDF', 500);
@@ -70,11 +75,11 @@ function saveStatementPdf(file, paymentMethodId, cycleEndDate) {
  */
 async function withStatementFile(file, paymentMethodId, cycleEndDate, write) {
   if (!file) return write(undefined);
-  const { filename, filePath } = saveStatementPdf(file, paymentMethodId, cycleEndDate);
+  const filename = saveStatementPdf(file, paymentMethodId, cycleEndDate);
   try {
     return await write(filename);
   } catch (error) {
-    removeFileQuietly(filePath, 'the write it belonged to failed');
+    removeStatementQuietly(filename, 'the write it belonged to failed');
     throw error;
   }
 }
@@ -189,7 +194,7 @@ const updateBillingCycle = asyncHandler(async (req, res) => {
   // Only once the update succeeded (the service has checked the cycle belongs to this card): a rejected update must
   // keep the PDF its record still points to
   if (req.file && existingCycle?.statement_pdf_path) {
-    removeFileQuietly(path.join(getStatementsPath(), existingCycle.statement_pdf_path), 'replaced by a new statement');
+    removeStatementQuietly(existingCycle.statement_pdf_path, 'replaced by a new statement');
   }
 
   logger.info('Billing cycle updated via API:', { id: cycleId, paymentMethodId });
@@ -207,7 +212,7 @@ const deleteBillingCycle = asyncHandler(async (req, res) => {
   await billingCycleHistoryService.deleteBillingCycle(paymentMethodId, cycleId);
 
   if (cycleToDelete?.statement_pdf_path) {
-    removeFileQuietly(path.join(getStatementsPath(), cycleToDelete.statement_pdf_path), 'its billing cycle was deleted');
+    removeStatementQuietly(cycleToDelete.statement_pdf_path, 'its billing cycle was deleted');
   }
 
   logger.info('Billing cycle deleted via API:', { id: cycleId, paymentMethodId });
@@ -224,7 +229,7 @@ const getBillingCyclePdf = asyncHandler(async (req, res) => {
   if (!cycle) throw fail('Billing cycle not found', 404);
   if (!cycle.statement_pdf_path) throw fail('No PDF attached to this billing cycle', 404);
 
-  const pdfPath = path.join(getStatementsPath(), cycle.statement_pdf_path);
+  const pdfPath = resolveStoredPath(getStatementsPath(), cycle.statement_pdf_path);
   if (!fs.existsSync(pdfPath)) {
     logger.error('Billing cycle PDF file not found:', { pdfPath });
     throw fail('PDF file not found', 404);

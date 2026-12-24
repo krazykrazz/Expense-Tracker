@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const userRepository = require('../repositories/userRepository');
 const settingsRepository = require('../repositories/settingsRepository');
 const logger = require('../config/logger');
+const jwtSecret = require('../config/jwtSecret');
 
 // Lazy require to avoid circular dependency
 let _activityLogService = null;
@@ -19,14 +20,13 @@ function getActivityLogService() {
 const BCRYPT_COST_FACTOR = 10;
 const MIN_PASSWORD_LENGTH = 8;
 const ACCESS_TOKEN_EXPIRY = '15m';
-const REFRESH_TOKEN_EXPIRY = '7d';
+const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // A refresh keeps a session alive, but no chain of refreshes outlives the login that started it by more than this
 const MAX_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const JWT_ALGORITHM = 'HS256';
-const JWT_SECRET_KEY = 'jwt_secret';
-// Bumped whenever the password is set or removed; tokens carry the value they were issued under (`ver`), so every
-// token issued before a password change stops working
-const TOKEN_VERSION_KEY = 'auth_token_version';
+// Settings of earlier versions, deleted at startup: the signing key (now in a file, so backups don't carry it) and the
+// token version (now derived from the password hash)
+const LEGACY_SETTINGS = ['jwt_secret', 'auth_token_version'];
 // Refresh tokens that were logged out: JSON object of jti -> expiry (seconds), pruned once expired
 const REVOKED_REFRESH_KEY = 'auth_revoked_refresh_tokens';
 
@@ -37,24 +37,18 @@ const DUMMY_HASH = '$2b$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ012';
 
 let _authStateCache = {
   passwordGateActive: false,
-  tokenVersion: 0,
+  passwordVersion: '',
   initialized: false
 };
 
 // ─── JWT Secret Management ───
 
 /**
- * Get or generate the JWT signing secret from the settings table.
+ * The JWT signing secret (see config/jwtSecret.js), generated on first use.
  * @returns {Promise<string>} 128-char hex string
  */
 async function getJwtSecret() {
-  let secret = await settingsRepository.getSetting(JWT_SECRET_KEY);
-  if (!secret) {
-    secret = crypto.randomBytes(64).toString('hex');
-    await settingsRepository.setSetting(JWT_SECRET_KEY, secret);
-    logger.info('Auth: Generated new JWT signing secret');
-  }
-  return secret;
+  return jwtSecret.getJwtSecret();
 }
 
 // ─── Auth State Cache ───
@@ -82,9 +76,11 @@ function invalidateAuthCache() {
  */
 async function refreshAuthCache() {
   const state = await userRepository.getAuthState();
-  const storedVersion = await settingsRepository.getSetting(TOKEN_VERSION_KEY);
+  const passwordVersion = passwordVersionOf(state.passwordHash);
+  // A password this process didn't set means scripts/resetPassword.js ran, which replaced the signing key too
+  if (_authStateCache.initialized && passwordVersion !== _authStateCache.passwordVersion) jwtSecret.forgetCachedJwtSecret();
   _authStateCache.passwordGateActive = state.hasPassword;
-  _authStateCache.tokenVersion = Number.parseInt(storedVersion, 10) || 0;
+  _authStateCache.passwordVersion = passwordVersion;
   _authStateCache.initialized = true;
 }
 
@@ -101,38 +97,47 @@ async function ensureCacheInitialized() {
 // ─── Token lifecycle helpers ───
 
 /**
- * Whether a verified token was issued under the current token version. Tokens without a version predate it and count
- * as version 0, so they stay valid until the first password change.
+ * Identifies the password a token was issued under (`ver` in the token). Derived from the salted hash, so storing a new
+ * hash is the single write that outdates every earlier token.
+ * @param {string} passwordHash
+ * @returns {string}
+ */
+function passwordVersionOf(passwordHash) {
+  return crypto.createHash('sha256').update(passwordHash).digest('hex').slice(0, 16);
+}
+
+/**
+ * Whether a verified token was issued under the current password.
  * @param {object} payload - Decoded JWT payload
  * @returns {boolean}
  */
 function isCurrentTokenVersion(payload) {
-  return (payload.ver ?? 0) === _authStateCache.tokenVersion;
+  return payload.ver === _authStateCache.passwordVersion;
 }
 
-/** Invalidate every token issued so far (password set/removed). */
-async function bumpTokenVersion() {
-  await ensureCacheInitialized();
-  const next = _authStateCache.tokenVersion + 1;
-  await settingsRepository.setSetting(TOKEN_VERSION_KEY, String(next));
-  _authStateCache.tokenVersion = next;
+/**
+ * Invalidate every token issued so far, including any signed with a leaked key. Call it before the change that calls for
+ * it (new password, restored database): if the key can't be written, this throws while nothing has changed yet.
+ */
+function endAllSessions() {
+  jwtSecret.rotateJwtSecret();
 }
 
 /**
  * Sign an access/refresh pair for a user.
  * @param {{id: number, username: string}} user
  * @param {number} authAt - Epoch ms of the login that started this session; carried over by refreshes
+ * @param {string} ver - Version of the password that was checked, not the current one: it may have changed meanwhile
  */
-async function issueTokenPair(user, authAt) {
+async function issueTokenPair(user, authAt, ver) {
   const secret = await getJwtSecret();
-  const ver = _authStateCache.tokenVersion;
   const base = { sub: user.id, username: user.username, ver };
 
   const accessToken = jwt.sign(base, secret, { expiresIn: ACCESS_TOKEN_EXPIRY, algorithm: JWT_ALGORITHM });
   const refreshToken = jwt.sign(
     { ...base, type: 'refresh', authAt, jti: crypto.randomUUID() },
     secret,
-    { expiresIn: REFRESH_TOKEN_EXPIRY, algorithm: JWT_ALGORITHM }
+    { expiresIn: REFRESH_TOKEN_MAX_AGE_MS / 1000, algorithm: JWT_ALGORITHM }
   );
   return { accessToken, refreshToken };
 }
@@ -196,6 +201,7 @@ async function initializeDefaultUser() {
     } else {
       logger.debug('Auth: Default admin user already exists');
     }
+    for (const key of LEGACY_SETTINGS) await settingsRepository.deleteSetting(key);
     // Initialize the cache
     await refreshAuthCache();
   } catch (error) {
@@ -211,7 +217,7 @@ async function initializeDefaultUser() {
  * @returns {Promise<{passwordRequired: boolean, username: string}>}
  */
 async function getAuthStatus() {
-  await ensureCacheInitialized();
+  await refreshAuthCache();
   return {
     passwordRequired: _authStateCache.passwordGateActive,
     username: 'admin'
@@ -260,8 +266,8 @@ async function setPassword(currentPassword, newPassword) {
 
   // Hash and store new password
   const hash = await bcrypt.hash(newPassword, BCRYPT_COST_FACTOR);
+  endAllSessions();
   await userRepository.updatePasswordHash(user.id, hash);
-  await bumpTokenVersion();
   invalidateAuthCache();
   await refreshAuthCache();
 
@@ -326,8 +332,8 @@ async function removePassword(currentPassword) {
   }
 
   // Clear password hash
+  endAllSessions();
   await userRepository.updatePasswordHash(user.id, '');
-  await bumpTokenVersion();
   invalidateAuthCache();
   await refreshAuthCache();
 
@@ -347,6 +353,31 @@ async function removePassword(currentPassword) {
   }
 }
 
+/**
+ * Replace a forgotten password with a random temporary one. Only for scripts/resetPassword.js: it asks for no current
+ * password, so it must never be reachable through the API.
+ * @returns {Promise<string>} The temporary password
+ */
+async function resetPassword() {
+  const user = await userRepository.findByUsername('admin');
+  if (!user) throw new Error('no user found; start the app once first');
+  if (!user.password_hash) throw new Error('no password is set, so there is nothing to reset. Set one in the app, in Settings');
+
+  const temporaryPassword = crypto.randomBytes(12).toString('base64url');
+  const hash = await bcrypt.hash(temporaryPassword, BCRYPT_COST_FACTOR);
+  endAllSessions();
+  await userRepository.updatePasswordHash(user.id, hash);
+  // Nothing after this may fail: the operator still has to be told the password. logEvent never throws.
+  await getActivityLogService().logEvent(
+    'auth_password_changed',
+    'auth',
+    null,
+    "Password reset from the server for user 'admin'",
+    { username: 'admin' }
+  );
+  return temporaryPassword;
+}
+
 // ─── Login & Token Lifecycle ───
 
 /**
@@ -355,7 +386,8 @@ async function removePassword(currentPassword) {
  * @returns {Promise<{accessToken: string, refreshToken: string}>}
  */
 async function login(password) {
-  await ensureCacheInitialized();
+  // Read again rather than trusting the cache: scripts/resetPassword.js changes the password from another process
+  await refreshAuthCache();
   const user = await userRepository.findByUsername('admin');
 
   // Constant-time comparison even when no user found
@@ -381,7 +413,7 @@ async function login(password) {
     throw err;
   }
 
-  const { accessToken, refreshToken } = await issueTokenPair(user, Date.now());
+  const { accessToken, refreshToken } = await issueTokenPair(user, Date.now(), passwordVersionOf(user.password_hash));
 
   // Log successful login
   try {
@@ -400,8 +432,7 @@ async function login(password) {
 }
 
 /**
- * Refresh an access token using a valid refresh token. The token must be of the current token version (no password
- * change since), not logged out, and within the session cap; the password gate must still be on and the user must exist.
+ * Refresh an access token using a valid refresh token. The token must be of the current password (no change since), not logged out, and within the session cap; the password gate must still be on and the user must exist.
  * @param {string} refreshToken
  * @returns {Promise<{accessToken: string, refreshToken: string}>}
  */
@@ -430,19 +461,22 @@ async function refreshAccessToken(refreshToken) {
   const user = await userRepository.findByUsername(payload.username);
   if (!user) throw invalid();
 
-  return issueTokenPair(user, authAt);
+  return issueTokenPair(user, authAt, payload.ver);
 }
 
 // ─── Exports ───
 
 module.exports = {
+  REFRESH_TOKEN_MAX_AGE_MS,
   initializeDefaultUser,
   login,
   refreshAccessToken,
   revokeRefreshToken,
   isCurrentTokenVersion,
+  endAllSessions,
   setPassword,
   removePassword,
+  resetPassword,
   getAuthStatus,
   getJwtSecret,
   isPasswordGateActive,
@@ -452,6 +486,6 @@ module.exports = {
   // Exposed for testing
   _getAuthStateCache: () => _authStateCache,
   _resetAuthStateCache: () => {
-    _authStateCache = { passwordGateActive: false, tokenVersion: 0, initialized: false };
+    _authStateCache = { passwordGateActive: false, passwordVersion: '', initialized: false };
   }
 };

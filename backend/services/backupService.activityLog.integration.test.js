@@ -1,14 +1,19 @@
+// Backups copy the real database file, so (like the other backup suites) skip the in-memory test database
+process.env.SKIP_TEST_DB = 'true';
+
 const backupService = require('./backupService');
 const activityLogService = require('./activityLogService');
 const fs = require('fs');
 const path = require('path');
-const { getDatabase } = require('../database/db');
+const { initializeDatabase } = require('../database/db');
 
 // Feature: activity-log, Property 6: System Event Null Entity ID
 // Validates: Requirements 6D.1, 6D.2, 6D.3, 6D.4, 6D.5
 
 describe('BackupService - Activity Log Integration', () => {
   let testBackupPath;
+
+  beforeAll(() => initializeDatabase());
 
   beforeEach(() => {
     // Create a temporary backup directory for tests

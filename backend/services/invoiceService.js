@@ -5,6 +5,7 @@ const activityLogService = require('./activityLogService');
 const fileStorage = require('../utils/fileStorage');
 const fileValidation = require('../utils/fileValidation');
 const logger = require('../config/logger');
+const { resolveStoredPath } = require('../utils/storedPath');
 const fs = require('fs');
 const path = require('path');
 
@@ -208,7 +209,7 @@ class InvoiceService {
       }
 
       // Build full file path
-      const fullFilePath = path.join(fileStorage.baseInvoiceDir, invoice.filePath);
+      const fullFilePath = resolveStoredPath(fileStorage.baseInvoiceDir, invoice.filePath);
 
       // Verify file exists
       const fileExists = await fileStorage.fileExists(fullFilePath);
@@ -254,12 +255,9 @@ class InvoiceService {
         return false;
       }
 
-      // Build full file path
-      const fullFilePath = path.join(fileStorage.baseInvoiceDir, invoice.filePath);
-
       // Delete file from storage (don't fail if file doesn't exist)
       try {
-        await fileStorage.deleteFile(fullFilePath);
+        await fileStorage.deleteFile(resolveStoredPath(fileStorage.baseInvoiceDir, invoice.filePath));
       } catch (fileError) {
         logger.warn('Failed to delete invoice file (continuing with database cleanup):', fileError);
       }
@@ -372,12 +370,9 @@ class InvoiceService {
       // Verify expense exists and user has access
       await this.validateExpenseAccess(invoice.expenseId, userId);
 
-      // Build full file path
-      const fullFilePath = path.join(fileStorage.baseInvoiceDir, invoice.filePath);
-
       // Delete file from storage (don't fail if file doesn't exist)
       try {
-        await fileStorage.deleteFile(fullFilePath);
+        await fileStorage.deleteFile(resolveStoredPath(fileStorage.baseInvoiceDir, invoice.filePath));
       } catch (fileError) {
         logger.warn('Failed to delete invoice file (continuing with database cleanup):', fileError);
       }
@@ -481,7 +476,7 @@ class InvoiceService {
       await this.validateExpenseAccess(invoice.expenseId, userId);
 
       // Build full file path
-      const fullFilePath = path.join(fileStorage.baseInvoiceDir, invoice.filePath);
+      const fullFilePath = resolveStoredPath(fileStorage.baseInvoiceDir, invoice.filePath);
 
       // Verify file exists
       const fileExists = await fileStorage.fileExists(fullFilePath);
@@ -681,7 +676,7 @@ class InvoiceService {
       }
 
       // Check if file exists
-      const fullFilePath = path.join(fileStorage.baseInvoiceDir, invoice.filePath);
+      const fullFilePath = resolveStoredPath(fileStorage.baseInvoiceDir, invoice.filePath);
       const fileExists = await fileStorage.fileExists(fullFilePath);
       
       if (!fileExists) {
@@ -784,7 +779,7 @@ class InvoiceService {
         throw new Error('No invoice found for this expense');
       }
 
-      const fullFilePath = path.join(fileStorage.baseInvoiceDir, invoice.filePath);
+      const fullFilePath = resolveStoredPath(fileStorage.baseInvoiceDir, invoice.filePath);
       
       // Get comprehensive file info
       const [fileExists, fileStats, contentValidation] = await Promise.all([

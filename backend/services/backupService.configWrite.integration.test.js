@@ -3,7 +3,27 @@
  */
 const fs = require('fs');
 const backupService = require('./backupService');
-const { getBackupConfigPath } = require('../config/paths');
+const path = require('path');
+const { getBackupConfigPath, getBackupPath, getConfigDir } = require('../config/paths');
+
+describe('BackupService.loadConfig', () => {
+  const configPath = getBackupConfigPath();
+
+  test('ignores a backup folder outside the configuration directory, as a crafted backup could contain', () => {
+    backupService.saveConfig();
+    const original = fs.readFileSync(configPath, 'utf8');
+    try {
+      fs.writeFileSync(configPath, JSON.stringify({ ...JSON.parse(original), keepLastN: 3, targetPath: path.join(getConfigDir(), '..', 'frontend', 'dist') }));
+
+      backupService.loadConfig();
+
+      expect(backupService.getConfig()).toMatchObject({ keepLastN: 3, targetPath: getBackupPath() });
+    } finally {
+      fs.writeFileSync(configPath, original);
+      backupService.loadConfig();
+    }
+  });
+});
 
 describe('BackupService.saveConfig', () => {
   const configPath = getBackupConfigPath();

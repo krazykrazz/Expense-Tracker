@@ -26,9 +26,29 @@ describe('crossSiteGuard', () => {
     }
   });
 
-  test('lets through the app\'s own requests, reads, and clients that send no Sec-Fetch-Site', async () => {
-    await request(app()).post('/api/thing').set('Sec-Fetch-Site', 'same-origin').expect(200);
-    await request(app()).post('/api/thing').set('Sec-Fetch-Site', 'same-site').expect(200);
+  test('refuses a change sent by another app on the same machine or parent domain', async () => {
+    await request(app()).post('/api/thing').set('Sec-Fetch-Site', 'same-site').expect(403);
+  });
+
+  // Browsers leave Sec-Fetch-Site out on a plain-HTTP LAN address, so Origin has to give the other site away
+  test.each([
+    ['another site', 'https://evil.example'],
+    ['another port on this host', 'http://192.168.1.10:8080'],
+    ['a sandboxed page', 'null']
+  ])('without Sec-Fetch-Site, refuses a change from %s', async (label, origin) => {
+    await request(app()).post('/api/thing').set('Host', '192.168.1.10:2424').set('Origin', origin).expect(403);
+  });
+
+  test.each([
+    ['192.168.1.10:2424', 'http://192.168.1.10:2424'],
+    ['Expenses.lan', 'http://expenses.lan'],
+    ['expenses.example:443', 'https://expenses.example']
+  ])('without Sec-Fetch-Site, accepts the app\'s own page on %s', async (host, origin) => {
+    await request(app()).post('/api/thing').set('Host', host).set('Origin', origin).expect(200);
+  });
+
+  test('lets through the app\'s own requests, reads, and clients that send neither header', async () => {
+    await request(app()).post('/api/thing').set('Sec-Fetch-Site', 'same-origin').set('Origin', 'http://proxy-name').expect(200);
     await request(app()).post('/api/thing').expect(200);
     await request(app()).get('/api/thing').set('Sec-Fetch-Site', 'cross-site').expect(200);
   });

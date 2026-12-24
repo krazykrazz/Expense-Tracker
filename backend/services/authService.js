@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const userRepository = require('../repositories/userRepository');
 const settingsRepository = require('../repositories/settingsRepository');
 const logger = require('../config/logger');
+const jwtSecret = require('../config/jwtSecret');
 
 // Lazy require to avoid circular dependency
 let _activityLogService = null;
@@ -23,7 +24,8 @@ const REFRESH_TOKEN_EXPIRY = '7d';
 // A refresh keeps a session alive, but no chain of refreshes outlives the login that started it by more than this
 const MAX_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const JWT_ALGORITHM = 'HS256';
-const JWT_SECRET_KEY = 'jwt_secret';
+// Signing key of versions before it moved to a file; deleted at startup so backups stop carrying it
+const LEGACY_JWT_SECRET_KEY = 'jwt_secret';
 // Bumped whenever the password is set or removed; tokens carry the value they were issued under (`ver`), so every
 // token issued before a password change stops working
 const TOKEN_VERSION_KEY = 'auth_token_version';
@@ -44,17 +46,11 @@ let _authStateCache = {
 // ─── JWT Secret Management ───
 
 /**
- * Get or generate the JWT signing secret from the settings table.
+ * The JWT signing secret (see config/jwtSecret.js), generated on first use.
  * @returns {Promise<string>} 128-char hex string
  */
 async function getJwtSecret() {
-  let secret = await settingsRepository.getSetting(JWT_SECRET_KEY);
-  if (!secret) {
-    secret = crypto.randomBytes(64).toString('hex');
-    await settingsRepository.setSetting(JWT_SECRET_KEY, secret);
-    logger.info('Auth: Generated new JWT signing secret');
-  }
-  return secret;
+  return jwtSecret.getJwtSecret();
 }
 
 // ─── Auth State Cache ───
@@ -110,12 +106,22 @@ function isCurrentTokenVersion(payload) {
   return (payload.ver ?? 0) === _authStateCache.tokenVersion;
 }
 
-/** Invalidate every token issued so far (password set/removed). */
-async function bumpTokenVersion() {
+/** Invalidate every token issued so far (password set/removed), including any signed with a leaked key. */
+async function endAllSessions() {
   await ensureCacheInitialized();
+  jwtSecret.rotateJwtSecret();
   const next = _authStateCache.tokenVersion + 1;
   await settingsRepository.setSetting(TOKEN_VERSION_KEY, String(next));
   _authStateCache.tokenVersion = next;
+}
+
+/**
+ * After a restore replaced the database: its password (or lack of one) applies at once, and earlier sessions end, since
+ * the restored token version may be one that had already been revoked.
+ */
+async function onDatabaseRestored() {
+  jwtSecret.rotateJwtSecret();
+  await initializeDefaultUser();
 }
 
 /**
@@ -196,6 +202,7 @@ async function initializeDefaultUser() {
     } else {
       logger.debug('Auth: Default admin user already exists');
     }
+    await settingsRepository.deleteSetting(LEGACY_JWT_SECRET_KEY);
     // Initialize the cache
     await refreshAuthCache();
   } catch (error) {
@@ -261,7 +268,7 @@ async function setPassword(currentPassword, newPassword) {
   // Hash and store new password
   const hash = await bcrypt.hash(newPassword, BCRYPT_COST_FACTOR);
   await userRepository.updatePasswordHash(user.id, hash);
-  await bumpTokenVersion();
+  await endAllSessions();
   invalidateAuthCache();
   await refreshAuthCache();
 
@@ -327,7 +334,7 @@ async function removePassword(currentPassword) {
 
   // Clear password hash
   await userRepository.updatePasswordHash(user.id, '');
-  await bumpTokenVersion();
+  await endAllSessions();
   invalidateAuthCache();
   await refreshAuthCache();
 
@@ -441,6 +448,7 @@ module.exports = {
   refreshAccessToken,
   revokeRefreshToken,
   isCurrentTokenVersion,
+  onDatabaseRestored,
   setPassword,
   removePassword,
   getAuthStatus,

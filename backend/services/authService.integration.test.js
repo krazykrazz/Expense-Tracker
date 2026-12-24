@@ -112,6 +112,16 @@ describe('Auth Service Integration Tests', () => {
     });
   });
 
+  test('the signing key is not in the database, and one left by an earlier version is deleted at startup', async () => {
+    const settingsRepository = require('../repositories/settingsRepository');
+    await settingsRepository.setSetting('jwt_secret', 'from-an-earlier-version');
+
+    await authService.initializeDefaultUser();
+
+    expect(await settingsRepository.getSetting('jwt_secret')).toBeNull();
+    expect(await authService.getJwtSecret()).not.toBe('from-an-earlier-version');
+  });
+
   // ─── Auth Status ───
 
   describe('getAuthStatus', () => {

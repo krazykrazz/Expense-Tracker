@@ -85,4 +85,22 @@ describe('POST /api/backup/restore with a legacy .db file', () => {
     expect(await readProbe()).toBe('backup-state');
     await request(app).get('/api/expenses?year=2026&month=1').expect(200);
   });
+
+  test('applies the password stored in the restored database at once, and ends earlier sessions', async () => {
+    await authService.setPassword(null, PASSWORD);
+    const protectedBackup = path.join(workDir, `protected-${Date.now()}.db`);
+    await run(await getDatabase(), 'VACUUM INTO ?', [protectedBackup]);
+    const { accessToken } = await authService.login(PASSWORD);
+    await authService.removePassword(PASSWORD);
+
+    await request(app).post('/api/backup/restore').attach('backup', protectedBackup, 'old.db').expect(200);
+
+    try {
+      await request(app).get('/api/expenses?year=2026&month=1').expect(401);
+      await request(app).get('/api/expenses?year=2026&month=1').set('Authorization', `Bearer ${accessToken}`).expect(401);
+      await authService.login(PASSWORD);
+    } finally {
+      await authService.removePassword(PASSWORD);
+    }
+  });
 });

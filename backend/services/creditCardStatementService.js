@@ -5,6 +5,7 @@ const fileStorage = require('../utils/fileStorage');
 const fileValidation = require('../utils/fileValidation');
 const { getStatementsPath } = require('../config/paths');
 const logger = require('../config/logger');
+const { resolveStoredPath } = require('../utils/storedPath');
 const fs = require('fs');
 const path = require('path');
 
@@ -238,7 +239,7 @@ class CreditCardStatementService {
     }
 
     // Build full file path
-    const fullFilePath = path.join(this.baseStatementDir, statement.filePath);
+    const fullFilePath = resolveStoredPath(this.baseStatementDir, statement.filePath);
 
     // Verify file exists
     try {
@@ -274,13 +275,12 @@ class CreditCardStatementService {
       return false;
     }
 
-    // Build full file path
-    const fullFilePath = path.join(this.baseStatementDir, statement.filePath);
-
-    // Delete file from storage
-    await this.deleteFile(fullFilePath).catch(err =>
-      logger.warn('Failed to delete statement file:', { fullFilePath, error: err.message })
-    );
+    // Delete file from storage (a failure must not keep the record)
+    try {
+      await this.deleteFile(resolveStoredPath(this.baseStatementDir, statement.filePath));
+    } catch (err) {
+      logger.warn('Failed to delete statement file:', { filePath: statement.filePath, error: err.message });
+    }
 
     // Delete database record
     const deleted = await creditCardStatementRepository.delete(statementId);

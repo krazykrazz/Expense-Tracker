@@ -35,6 +35,13 @@ class BackupService {
       if (fs.existsSync(configPath)) {
         const data = fs.readFileSync(configPath, 'utf8');
         this.config = JSON.parse(data);
+        // The file may come from a restored backup, so it gets the same check as a change made in the app
+        if (this.config.targetPath && !this._isInsideConfigDir(this.config.targetPath)) {
+          logger.warn('Backup folder in the saved config is outside the configuration directory; using the default', {
+            targetPath: this.config.targetPath
+          });
+          this.config.targetPath = getBackupPath();
+        }
       } else {
         this.config = {
           enabled: false,
@@ -123,6 +130,14 @@ class BackupService {
     return this.config;
   }
 
+  /** Whether a directory is the configuration directory or lies inside it. */
+  _isInsideConfigDir(targetPath) {
+    const { getConfigDir } = require('../config/paths');
+    const resolvedBase = path.resolve(getConfigDir());
+    const resolvedTarget = path.resolve(targetPath);
+    return resolvedTarget === resolvedBase || resolvedTarget.startsWith(resolvedBase + path.sep);
+  }
+
   /**
    * Checks that a requested backup directory lies inside the configuration directory (SEC-004: path traversal
    * prevention), then creates it if needed and checks it is writable. The check sits in the same function as the
@@ -131,11 +146,9 @@ class BackupService {
    * @throws {Error} 400 if it lies outside, can't be created, or isn't writable
    */
   _prepareTargetDirectory(targetPath) {
-    const { getConfigDir } = require('../config/paths');
-    const resolvedBase = path.resolve(getConfigDir());
     const resolvedTarget = path.resolve(targetPath);
 
-    if (!resolvedTarget.startsWith(resolvedBase + path.sep) && resolvedTarget !== resolvedBase) {
+    if (!this._isInsideConfigDir(resolvedTarget)) {
       throw fail('Target path must be within the configuration directory', 400);
     }
 
@@ -698,6 +711,8 @@ class BackupService {
         // This handles restoring from backups created before the configurable payment methods feature
         await this._checkAndRunPaymentMethodMigration();
 
+        await require('./authService').onDatabaseRestored();
+
         // The restored database may hold different Plaid keys (or none); refresh the cached copy
         try {
           await require('./plaidSettingsService').load();
@@ -1101,8 +1116,8 @@ class BackupService {
       throw restoreError;
     }
 
-    // Re-initialize auth state from the restored database (a stale cache can lock the user out)
     await this._checkAndRunPaymentMethodMigration();
+    await require('./authService').onDatabaseRestored();
 
     await activityLogService.logEvent(
       'backup_restored',

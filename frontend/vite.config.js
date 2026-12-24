@@ -21,7 +21,8 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:2626',
-        changeOrigin: true
+        // Keep the browser's Host: the backend compares it with Origin to refuse cross-site requests
+        changeOrigin: false
       }
     }
   }

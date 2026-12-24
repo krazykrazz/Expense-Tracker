@@ -8,6 +8,16 @@ test-pbt-retention/
 
 # Database
 *.db
+*.db-*
+*.db.*
+
+# Data exports and archives (never commit; scripts/validate-no-personal-data.js enforces this)
+*.csv
+*.pdf
+*.gz
+*.zip
+backend/config/database/
+backend/config/backupConfig.json
 backend/database/*.db
 backend/data/*.db
 backend/config/database/*.db

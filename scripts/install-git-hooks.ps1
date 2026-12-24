@@ -1,37 +1,28 @@
 #!/usr/bin/env pwsh
-# Install Git Hooks for Workflow Enforcement
+# Installs the hooks from scripts/git-hooks. They are shared by all worktrees of this clone.
 
-Write-Host "Installing Git Hooks..." -ForegroundColor Cyan
+$ErrorActionPreference = 'Stop'
 
-# Create .git/hooks directory if it doesn't exist
-$hooksDir = ".git/hooks"
-if (-not (Test-Path $hooksDir)) {
-    New-Item -ItemType Directory -Path $hooksDir | Out-Null
+$sourceDir = Join-Path $PSScriptRoot 'git-hooks'
+$hooksDir = git -C $PSScriptRoot rev-parse --path-format=absolute --git-path hooks
+New-Item -ItemType Directory -Force -Path $hooksDir | Out-Null
+
+foreach ($hook in Get-ChildItem -File $sourceDir) {
+    $target = Join-Path $hooksDir $hook.Name
+    Copy-Item $hook.FullName $target -Force
+    if ($IsLinux -or $IsMacOS) { chmod +x $target }
+    Write-Host "✅ Installed $($hook.Name) hook" -ForegroundColor Green
 }
 
-# Copy pre-commit hook
-$sourceHook = "scripts/git-hooks/pre-commit"
-$targetHook = "$hooksDir/pre-commit"
+Write-Host ''
+Write-Host 'Commits are now checked for:' -ForegroundColor Cyan
+Write-Host '  • Personal data files (databases, backups, statements, exports, keys)' -ForegroundColor Gray
+Write-Host '  • Private words, in files and commit messages' -ForegroundColor Gray
+Write-Host '  • Version bumps on feature/hotfix branches (only the Release workflow changes versions)' -ForegroundColor Gray
 
-if (Test-Path $sourceHook) {
-    Copy-Item $sourceHook $targetHook -Force
-    
-    # Make executable on Unix-like systems
-    if ($IsLinux -or $IsMacOS) {
-        chmod +x $targetHook
-    }
-    
-    Write-Host "✅ Installed pre-commit hook" -ForegroundColor Green
-    Write-Host "   Prevents version bumps on feature branches" -ForegroundColor Gray
-} else {
-    Write-Host "❌ Source hook not found: $sourceHook" -ForegroundColor Red
-    exit 1
+$wordList = if ($env:EXPENSE_TRACKER_PRIVATE_WORDS) { $env:EXPENSE_TRACKER_PRIVATE_WORDS } else { Join-Path $HOME '.expense-tracker-private-words.txt' }
+if (-not (Test-Path $wordList)) {
+    Write-Host ''
+    Write-Host "⚠️ No private word list at $wordList, so names are not checked." -ForegroundColor Yellow
+    Write-Host '   Create it with one word per line: family names, lenders, neighbourhood, email addresses.' -ForegroundColor Yellow
 }
-
-Write-Host ""
-Write-Host "Git hooks installed successfully!" -ForegroundColor Green
-Write-Host ""
-Write-Host "The pre-commit hook will now:" -ForegroundColor Cyan
-Write-Host "  • Block version bumps on feature/hotfix branches" -ForegroundColor Gray
-Write-Host "  • Versions change only via the Release workflow" -ForegroundColor Gray
-Write-Host ""

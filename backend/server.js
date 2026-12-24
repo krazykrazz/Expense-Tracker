@@ -47,11 +47,13 @@ const loanPaymentBankCheckService = require('./services/loanPaymentBankCheckServ
 const plaidRetentionService = require('./services/plaidRetentionService');
 const versionCheckService = require('./services/versionCheckService');
 const logger = require('./config/logger');
+const { parseTrustProxy } = require('./config/trustProxy');
 const { BANK_FILE_IMPORT_PATH, BANK_FILE_IMPORT_LIMIT } = require('./config/requestLimits');
 const { errorHandler } = require('./middleware/errorHandler');
 const { requestContextMiddleware } = require('./utils/requestContext');
 const { createGracefulShutdown } = require('./utils/gracefulShutdown');
 const { authMiddleware } = require('./middleware/authMiddleware');
+const hostGuard = require('./middleware/hostGuard');
 const crossSiteGuard = require('./middleware/crossSiteGuard');
 
 // Wire SSE service into activityLogService (avoids circular dependency)
@@ -71,9 +73,8 @@ try {
 }
 logger.info(`Startup ID generated: ${app.locals.startupId}`);
 
-// Trust proxy - required when running behind Docker/nginx/reverse proxy
-// This allows express-rate-limit to correctly identify client IPs from X-Forwarded-For header
-app.set('trust proxy', 1);
+// Whose X-Forwarded-* headers to believe: decides the client IP for rate limits and whether a request counts as HTTPS
+app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 
 // Security middleware - Helmet sets various HTTP headers for security
 app.use(helmet({
@@ -100,8 +101,12 @@ const RATE_LIMITS = {
   general: 1000, // per minute
   upload: 30, // per 15 minutes
   backup: 5, // per hour
-  authFailures: 10 // per 15 minutes
+  authFailures: 10, // per 15 minutes
+  authFailuresTotal: 100 // per 15 minutes, all clients together
 };
+
+// Without TRUST_PROXY a forwarded address is ignored on purpose; the library would report that as a misconfiguration
+const RATE_LIMIT_VALIDATION = { xForwardedForHeader: false };
 
 // General API rate limit: per minute per IP
 // Note: The app fires ~8 parallel requests on page load/month change,
@@ -110,6 +115,7 @@ const generalLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   max: RATE_LIMITS.general,
   message: { error: 'Too many requests, please try again later' },
+  validate: RATE_LIMIT_VALIDATION,
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => req.path === '/api/health' // Skip health checks
@@ -120,6 +126,7 @@ const uploadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: RATE_LIMITS.upload,
   message: { error: 'Too many file uploads, please try again later' },
+  validate: RATE_LIMIT_VALIDATION,
   standardHeaders: true,
   legacyHeaders: false
 });
@@ -129,6 +136,7 @@ const backupLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: RATE_LIMITS.backup,
   message: { error: 'Too many backup operations, please try again later' },
+  validate: RATE_LIMIT_VALIDATION,
   standardHeaders: true,
   legacyHeaders: false
 });
@@ -140,9 +148,24 @@ const authLimiter = rateLimit({
   max: RATE_LIMITS.authFailures,
   skipSuccessfulRequests: true,
   message: { error: 'Too many failed attempts, please try again in 15 minutes' },
+  validate: RATE_LIMIT_VALIDATION,
   standardHeaders: true,
   legacyHeaders: false
 });
+
+// The same guard across all clients, so guessing from many addresses does not multiply the allowance
+const authTotalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: RATE_LIMITS.authFailuresTotal,
+  keyGenerator: () => 'all',
+  skipSuccessfulRequests: true,
+  message: { error: 'Too many failed attempts, please try again in 15 minutes' },
+  standardHeaders: false,
+  legacyHeaders: false
+});
+
+// Refuse unknown host names in open mode. First, so it also covers the sync routes below.
+app.use('/api', hostGuard);
 
 // SSE sync route — registered BEFORE generalLimiter so persistent connections
 // are not counted against the per-IP rate limit.
@@ -184,9 +207,9 @@ app.use('/api', requestContextMiddleware);
 app.use('/api', crossSiteGuard);
 
 // Auth routes — registered BEFORE authMiddleware (public endpoints)
-app.post('/api/auth/login', authLimiter);
-app.put('/api/auth/password', authLimiter);
-app.delete('/api/auth/password', authLimiter);
+app.post('/api/auth/login', authTotalLimiter, authLimiter);
+app.put('/api/auth/password', authTotalLimiter, authLimiter);
+app.delete('/api/auth/password', authTotalLimiter, authLimiter);
 app.use('/api/auth', authRoutes);
 
 // Auth middleware — enforces JWT auth when Password_Gate is active

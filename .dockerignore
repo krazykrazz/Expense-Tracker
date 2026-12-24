@@ -85,5 +85,16 @@ backend/config/backups/
 backend/config/database/
 backend/config/invoices/
 backend/config/statements/
+backend/config/config/
+backend/config/secrets/
+backend/config/backupConfig.json
+backend/invoices/
+backend/uploads/
+backend/reports/
+backend/test-backups/
+backend/.test-config/
+**/*.db
+**/*.db-*
+**/*.db.*
 test-pbt-backups/
 test-pbt-retention/

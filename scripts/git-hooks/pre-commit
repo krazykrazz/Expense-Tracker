@@ -1,5 +1,11 @@
 #!/bin/bash
-# Pre-commit hook to prevent version bumps on feature and hotfix branches
+# Pre-commit hook: keeps personal data files out of this public repo, and version bumps off feature/hotfix branches
+
+# Hooks are shared by all worktrees, and a branch from before the guard existed does not have the script
+GUARD="$(git rev-parse --show-toplevel)/scripts/validate-no-personal-data.js"
+if [ -f "$GUARD" ]; then
+    node "$GUARD" --staged || exit 1
+fi
 
 # Get current branch
 BRANCH=$(git rev-parse --abbrev-ref HEAD)

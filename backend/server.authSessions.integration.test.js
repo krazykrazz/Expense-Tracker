@@ -71,11 +71,15 @@ describe('sessions', () => {
   test('changing the password signs out every earlier session', async () => {
     const { accessToken, cookie } = await login();
     await expenses(accessToken).expect(200);
+    const oldSecret = await authService.getJwtSecret();
 
     await authService.setPassword(PASSWORD, NEW_PASSWORD);
 
     await expenses(accessToken).expect(401);
     await request(app).post('/api/auth/refresh').set('Cookie', cookie).expect(401);
+    // Not even with a raised token version: the signing key itself changed
+    const { iat, exp, ...claims } = jwt.decode(accessToken);
+    await expenses(jwt.sign({ ...claims, ver: claims.ver + 1 }, oldSecret)).expect(401);
     // The new password works and gets a working session
     const fresh = await login(NEW_PASSWORD);
     await expenses(fresh.accessToken).expect(200);
@@ -100,9 +104,11 @@ describe('refresh cookie', () => {
     await authService.removePassword(PASSWORD);
   });
 
-  test('is Secure only when the request arrived over HTTPS (behind a proxy)', async () => {
-    const plain = await request(app).post('/api/auth/login').send({ password: PASSWORD }).expect(200);
+  test('is Secure only when a trusted proxy says the request arrived over HTTPS', async () => {
+    const plain = await request(app).post('/api/auth/login').set('X-Forwarded-Proto', 'https').send({ password: PASSWORD }).expect(200);
+    app.set('trust proxy', 1);
     const proxied = await request(app).post('/api/auth/login').set('X-Forwarded-Proto', 'https').send({ password: PASSWORD }).expect(200);
+    app.set('trust proxy', false);
 
     expect(plain.headers['set-cookie'][0]).toMatch(/HttpOnly/i);
     expect(plain.headers['set-cookie'][0]).not.toMatch(/;\s*Secure/i);
@@ -115,7 +121,8 @@ describe('login limiter', () => {
   test('refuses after 10 failed attempts, but only the password routes', async () => {
     const statuses = [];
     for (let attempt = 0; attempt < 12; attempt++) {
-      statuses.push((await request(app).post('/api/auth/login').send({ password: 'wrong-password' })).status);
+      // A made-up client address must not start a new allowance
+      statuses.push((await request(app).post('/api/auth/login').set('X-Forwarded-For', `203.0.113.${attempt}`).send({ password: 'wrong-password' })).status);
     }
 
     expect(statuses.slice(0, 10)).toEqual(Array(10).fill(401));

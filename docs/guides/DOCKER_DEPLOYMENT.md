@@ -58,6 +58,8 @@ The repo also includes [docker-compose.ghcr.yml](../../docker-compose.ghcr.yml) 
 | `LOG_LEVEL` | `info` | Logging verbosity (e.g. `debug`) |
 | `TZ` | `Etc/UTC` | Process timezone; leave as UTC. The business timezone used for dates is an in-app setting (default `America/Toronto`) |
 | `CORS_ORIGIN` | unset | Allowed cross-origin browser origin. Unset means same-origin only (a warning is logged in production) |
+| `ALLOWED_HOSTS` | unset | Comma-separated public host names the app may be opened under while no password is set (e.g. `expenses.example.com`). Local addresses always work, and with a password set any name does |
+| `TRUST_PROXY` | unset (off) | Set to `1` when the app is reached only through one reverse proxy or tunnel, so rate limits see the real client address and the login cookie is marked `Secure` over HTTPS. Also takes a number of proxies or a list of proxy addresses/subnets. Leave unset when clients connect to the port directly: they could fake their address |
 | `APP_ENV` | unset | Overrides the environment name reported by `/api/version` and shown in the UI banner |
 | `CONFIG_DIR` | unset (`/config` is used) | Root of persistent data |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`, `PLAID_TOKEN_KEY` | unset | Optional. Plaid bank import is normally set up in **Settings → Bank Import**; these override it (and make that screen read-only). See [Plaid Bank Import](../features/PLAID_INTEGRATION.md#optional-environment-variables). Keep them in an untracked `.env` |
@@ -87,6 +89,7 @@ Typical structure:
 ├── database/
 │   └── expenses.db
 ├── invoices/
+├── secrets/          # generated keys (login tokens, Plaid); never included in backups
 └── statements/
 ```
 
@@ -106,6 +109,17 @@ The container can run in either:
 - **Password gate**: a password has already been configured and users must log in.
 
 From a deployment perspective there is no extra startup flag required for normal use. If password protection is already enabled, the login screen appears automatically.
+
+**Set a password unless every device on your network is trusted.** In open mode anyone who can reach the port can read, back up and replace all data.
+
+### Behind a reverse proxy or tunnel
+
+Set these on the container (nginx, Traefik, Cloudflare Tunnel and similar):
+
+- `ALLOWED_HOSTS=<public host name>` if no password is set; otherwise API requests under that name get `403`.
+- `TRUST_PROXY=1`, if the port is not also reachable directly.
+
+The proxy must pass on the original `Host` header (nginx: `proxy_set_header Host $host;`).
 
 ## Updating the Container
 

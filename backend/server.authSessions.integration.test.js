@@ -124,6 +124,19 @@ describe('refresh cookie', () => {
   });
 });
 
+describe('requests that come through a proxy or tunnel', () => {
+  test('do not make a rate limiter report a misconfiguration', async () => {
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const proxied = { 'X-Forwarded-For': '203.0.113.7', Forwarded: 'for=203.0.113.7' };
+
+    await request(app).get('/api/auth/status').set(proxied).expect(200);
+    await request(app).post('/api/sync/ticket').set(proxied).expect(200);
+
+    expect(errors.mock.calls.flat().filter((entry) => String(entry?.code).startsWith('ERR_ERL'))).toEqual([]);
+    errors.mockRestore();
+  });
+});
+
 // Last: a tripped limiter stays tripped for 15 minutes for this IP
 describe('login limiter', () => {
   test('refuses after 10 failed attempts, but only the password routes', async () => {

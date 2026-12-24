@@ -1,5 +1,6 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
+const { RATE_LIMIT_VALIDATION } = require('../config/trustProxy');
 const router = express.Router();
 const syncController = require('../controllers/syncController');
 const { authMiddleware, sseAuthMiddleware } = require('../middleware/authMiddleware');
@@ -7,6 +8,7 @@ const crossSiteGuard = require('../middleware/crossSiteGuard');
 
 // A tab asks for one ticket per (re)connect, which the client already spaces out with a backoff; this only caps a runaway loop.
 const ticketLimiter = rateLimit({
+  validate: RATE_LIMIT_VALIDATION,
   windowMs: 60 * 1000,
   max: 60,
   message: { error: 'Too many requests, please try again later' },

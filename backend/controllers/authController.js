@@ -19,7 +19,9 @@ const cookieOptions = (req) => ({
   httpOnly: true,
   sameSite: 'strict',
   secure: req.secure,
-  path: '/'
+  path: '/',
+  // Without it the browser drops the cookie when it closes, long before the token expires
+  maxAge: authService.REFRESH_TOKEN_MAX_AGE_MS
 });
 
 /**

@@ -20,7 +20,7 @@ function getActivityLogService() {
 const BCRYPT_COST_FACTOR = 10;
 const MIN_PASSWORD_LENGTH = 8;
 const ACCESS_TOKEN_EXPIRY = '15m';
-const REFRESH_TOKEN_EXPIRY = '7d';
+const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // A refresh keeps a session alive, but no chain of refreshes outlives the login that started it by more than this
 const MAX_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const JWT_ALGORITHM = 'HS256';
@@ -78,9 +78,11 @@ function invalidateAuthCache() {
  */
 async function refreshAuthCache() {
   const state = await userRepository.getAuthState();
-  const storedVersion = await settingsRepository.getSetting(TOKEN_VERSION_KEY);
+  const tokenVersion = Number.parseInt(await settingsRepository.getSetting(TOKEN_VERSION_KEY), 10) || 0;
+  // A version this process didn't set means scripts/resetPassword.js ran, which replaced the signing key too
+  if (_authStateCache.initialized && tokenVersion !== _authStateCache.tokenVersion) jwtSecret.forgetCachedJwtSecret();
   _authStateCache.passwordGateActive = state.hasPassword;
-  _authStateCache.tokenVersion = Number.parseInt(storedVersion, 10) || 0;
+  _authStateCache.tokenVersion = tokenVersion;
   _authStateCache.initialized = true;
 }
 
@@ -106,22 +108,20 @@ function isCurrentTokenVersion(payload) {
   return (payload.ver ?? 0) === _authStateCache.tokenVersion;
 }
 
-/** Invalidate every token issued so far (password set/removed), including any signed with a leaked key. */
-async function endAllSessions() {
-  await ensureCacheInitialized();
+/**
+ * Invalidate every token issued so far, including any signed with a leaked key. Call it before the change that calls for
+ * it (new password, restored database): if the key can't be written, this throws while nothing has changed yet.
+ */
+function endAllSessions() {
   jwtSecret.rotateJwtSecret();
+}
+
+/** Mark tokens issued up to now as outdated. Covers a login with the old password during the change itself. */
+async function bumpTokenVersion() {
+  await ensureCacheInitialized();
   const next = _authStateCache.tokenVersion + 1;
   await settingsRepository.setSetting(TOKEN_VERSION_KEY, String(next));
   _authStateCache.tokenVersion = next;
-}
-
-/**
- * After a restore replaced the database: its password (or lack of one) applies at once, and earlier sessions end, since
- * the restored token version may be one that had already been revoked.
- */
-async function onDatabaseRestored() {
-  jwtSecret.rotateJwtSecret();
-  await initializeDefaultUser();
 }
 
 /**
@@ -138,7 +138,7 @@ async function issueTokenPair(user, authAt) {
   const refreshToken = jwt.sign(
     { ...base, type: 'refresh', authAt, jti: crypto.randomUUID() },
     secret,
-    { expiresIn: REFRESH_TOKEN_EXPIRY, algorithm: JWT_ALGORITHM }
+    { expiresIn: REFRESH_TOKEN_MAX_AGE_MS / 1000, algorithm: JWT_ALGORITHM }
   );
   return { accessToken, refreshToken };
 }
@@ -218,7 +218,7 @@ async function initializeDefaultUser() {
  * @returns {Promise<{passwordRequired: boolean, username: string}>}
  */
 async function getAuthStatus() {
-  await ensureCacheInitialized();
+  await refreshAuthCache();
   return {
     passwordRequired: _authStateCache.passwordGateActive,
     username: 'admin'
@@ -267,8 +267,9 @@ async function setPassword(currentPassword, newPassword) {
 
   // Hash and store new password
   const hash = await bcrypt.hash(newPassword, BCRYPT_COST_FACTOR);
+  endAllSessions();
   await userRepository.updatePasswordHash(user.id, hash);
-  await endAllSessions();
+  await bumpTokenVersion();
   invalidateAuthCache();
   await refreshAuthCache();
 
@@ -333,8 +334,9 @@ async function removePassword(currentPassword) {
   }
 
   // Clear password hash
+  endAllSessions();
   await userRepository.updatePasswordHash(user.id, '');
-  await endAllSessions();
+  await bumpTokenVersion();
   invalidateAuthCache();
   await refreshAuthCache();
 
@@ -354,6 +356,31 @@ async function removePassword(currentPassword) {
   }
 }
 
+/**
+ * Replace a forgotten password with a random temporary one. Only for scripts/resetPassword.js: it asks for no current
+ * password, so it must never be reachable through the API.
+ * @returns {Promise<string>} The temporary password
+ */
+async function resetPassword() {
+  const user = await userRepository.findByUsername('admin');
+  if (!user) throw new Error('no user found; start the app once first');
+
+  const temporaryPassword = crypto.randomBytes(12).toString('base64url');
+  const hash = await bcrypt.hash(temporaryPassword, BCRYPT_COST_FACTOR);
+  endAllSessions();
+  await userRepository.updatePasswordHash(user.id, hash);
+  await bumpTokenVersion();
+  await refreshAuthCache();
+  await getActivityLogService().logEvent(
+    'auth_password_changed',
+    'auth',
+    null,
+    "Password reset from the server for user 'admin'",
+    { username: 'admin' }
+  );
+  return temporaryPassword;
+}
+
 // ─── Login & Token Lifecycle ───
 
 /**
@@ -362,7 +389,8 @@ async function removePassword(currentPassword) {
  * @returns {Promise<{accessToken: string, refreshToken: string}>}
  */
 async function login(password) {
-  await ensureCacheInitialized();
+  // Read again rather than trusting the cache: scripts/resetPassword.js changes the password from another process
+  await refreshAuthCache();
   const user = await userRepository.findByUsername('admin');
 
   // Constant-time comparison even when no user found
@@ -443,14 +471,16 @@ async function refreshAccessToken(refreshToken) {
 // ─── Exports ───
 
 module.exports = {
+  REFRESH_TOKEN_MAX_AGE_MS,
   initializeDefaultUser,
   login,
   refreshAccessToken,
   revokeRefreshToken,
   isCurrentTokenVersion,
-  onDatabaseRestored,
+  endAllSessions,
   setPassword,
   removePassword,
+  resetPassword,
   getAuthStatus,
   getJwtSecret,
   isPasswordGateActive,

@@ -20,6 +20,8 @@ jest.resetModules();
 const request = require('supertest');
 const app = require('./server');
 const authService = require('./services/authService');
+const backupService = require('./services/backupService');
+const jwtSecret = require('./config/jwtSecret');
 const { initializeDatabase, getDatabase, closeDatabase, DB_PATH } = require('./database/db');
 
 const PROBE_KEY = 'restore_probe';
@@ -86,21 +88,73 @@ describe('POST /api/backup/restore with a legacy .db file', () => {
     await request(app).get('/api/expenses?year=2026&month=1').expect(200);
   });
 
-  test('applies the password stored in the restored database at once, and ends earlier sessions', async () => {
+  test('applies the password stored in the restored database at once', async () => {
     await authService.setPassword(null, PASSWORD);
     const protectedBackup = path.join(workDir, `protected-${Date.now()}.db`);
     await run(await getDatabase(), 'VACUUM INTO ?', [protectedBackup]);
-    const { accessToken } = await authService.login(PASSWORD);
     await authService.removePassword(PASSWORD);
 
     await request(app).post('/api/backup/restore').attach('backup', protectedBackup, 'old.db').expect(200);
 
     try {
       await request(app).get('/api/expenses?year=2026&month=1').expect(401);
-      await request(app).get('/api/expenses?year=2026&month=1').set('Authorization', `Bearer ${accessToken}`).expect(401);
       await authService.login(PASSWORD);
     } finally {
       await authService.removePassword(PASSWORD);
     }
+  });
+});
+
+describe('restores and the login signing key', () => {
+  const RESTORES = {
+    'a legacy .db file': async () => {
+      const file = path.join(workDir, `key-${Date.now()}.db`);
+      await run(await getDatabase(), 'VACUUM INTO ?', [file]);
+      return () => backupService.restoreLegacyDatabase(file, 'old.db');
+    },
+    'an archive': async () => {
+      const { path: archive } = await backupService.performBackup();
+      return () => backupService.restoreBackup(archive);
+    }
+  };
+
+  beforeAll(async () => {
+    fs.mkdirSync(workDir, { recursive: true });
+    await initializeDatabase();
+  });
+  afterEach(() => jest.restoreAllMocks());
+  afterAll(() => closeDatabase());
+
+  test.each(Object.keys(RESTORES))('restoring %s replaces the key', async (kind) => {
+    const restore = await RESTORES[kind]();
+    const before = await authService.getJwtSecret();
+
+    await restore();
+
+    expect(await authService.getJwtSecret()).not.toBe(before);
+  });
+
+  test.each(Object.keys(RESTORES))('restoring %s changes nothing when the key cannot be written', async (kind) => {
+    await setProbe('backup-state');
+    const restore = await RESTORES[kind]();
+    await setProbe('live-state');
+    jest.spyOn(jwtSecret, 'rotateJwtSecret').mockImplementation(() => { throw new Error('secrets folder is read-only'); });
+
+    await expect(restore()).rejects.toThrow('read-only');
+
+    expect(await readProbe()).toBe('live-state');
+  });
+
+  test('an archive restore that fails later rolls back to a copy with the latest commits', async () => {
+    await setProbe('backup-state');
+    const restore = await RESTORES['an archive']();
+    await setProbe('live-state');
+    // Still only in the WAL: the case a snapshot of the main file alone would lose
+    expect(fs.statSync(`${DB_PATH}-wal`).size).toBeGreaterThan(0);
+    jest.spyOn(backupService, 'loadConfig').mockImplementationOnce(() => { throw new Error('restore failed midway'); });
+
+    await expect(restore()).rejects.toThrow('restore failed midway');
+
+    expect(await readProbe()).toBe('live-state');
   });
 });

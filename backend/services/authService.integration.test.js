@@ -122,6 +122,18 @@ describe('Auth Service Integration Tests', () => {
     expect(await authService.getJwtSecret()).not.toBe('from-an-earlier-version');
   });
 
+  test('a password change that cannot replace the signing key leaves the old password in place', async () => {
+    await authService.setPassword(null, 'first-password');
+    const jwtSecret = require('../config/jwtSecret');
+    jest.spyOn(jwtSecret, 'rotateJwtSecret').mockImplementation(() => { throw new Error('secrets folder is read-only'); });
+
+    await expect(authService.setPassword('first-password', 'second-password')).rejects.toThrow('read-only');
+    await expect(authService.removePassword('first-password')).rejects.toThrow('read-only');
+    jest.restoreAllMocks();
+
+    await expect(authService.login('first-password')).resolves.toHaveProperty('accessToken');
+  });
+
   // ─── Auth Status ───
 
   describe('getAuthStatus', () => {

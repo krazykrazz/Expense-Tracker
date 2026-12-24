@@ -112,6 +112,16 @@ From a deployment perspective there is no extra startup flag required for normal
 
 **Set a password unless every device on your network is trusted.** In open mode anyone who can reach the port can read, back up and replace all data.
 
+### Forgotten password
+
+Run this on the host. It prints a temporary password and signs out every device; the app can keep running and no data is affected. Sign in with it, then choose a new password in Settings.
+
+```bash
+docker exec expense-tracker node scripts/resetPassword.js
+```
+
+There is no reset in the app itself: anyone on the network could use it.
+
 ### Behind a reverse proxy or tunnel
 
 Set these on the container (nginx, Traefik, Cloudflare Tunnel and similar):
@@ -119,7 +129,7 @@ Set these on the container (nginx, Traefik, Cloudflare Tunnel and similar):
 - `ALLOWED_HOSTS=<public host name>` if no password is set; otherwise API requests under that name get `403`.
 - `TRUST_PROXY=1`, if the port is not also reachable directly.
 
-The proxy must pass on the original `Host` header (nginx: `proxy_set_header Host $host;`).
+The proxy must pass on the original `Host` header including its port (nginx: `proxy_set_header Host $http_host;`).
 
 ## Updating the Container
 

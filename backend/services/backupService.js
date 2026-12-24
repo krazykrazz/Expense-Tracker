@@ -591,6 +591,17 @@ class BackupService {
           throw fail('Failed to extract backup archive', 500);
         }
 
+        const extractedDbPath = path.join(tempExtractPath, 'database', 'expenses.db');
+        const hasDatabase = fs.existsSync(extractedDbPath);
+        // The restored database may bring back a token version that was already revoked
+        if (hasDatabase) require('./authService').endAllSessions();
+
+        // Closing checkpoints the WAL, so the rollback snapshot below holds every committed row. It also releases the
+        // file (EBUSY on Windows) and keeps a stale WAL from replaying over the restored copy. Nothing may await between
+        // here and the overwrite: a request could reopen the database.
+        const { closeDatabase } = require('../database/db');
+        await closeDatabase();
+
         // Snapshot current DB + config for rollback in case restore fails midway.
         const originalDbDir = path.dirname(originalDbSnapshotPath);
         if (!fs.existsSync(originalDbDir)) {
@@ -627,14 +638,7 @@ class BackupService {
         let filesRestored = 0;
 
         // Restore database
-        const extractedDbPath = path.join(tempExtractPath, 'database', 'expenses.db');
-        if (fs.existsSync(extractedDbPath)) {
-          // Close all database connections and checkpoint WAL before overwriting.
-          // Without this, open connections hold the WAL file lock (EBUSY on Windows),
-          // and stale WAL data replays on the next connection, undoing the restore.
-          const { closeDatabase } = require('../database/db');
-          await closeDatabase();
-
+        if (hasDatabase) {
           // Remove stale WAL and SHM files before restoring
           // These can contain outdated data that conflicts with the restored database
           const walPath = DB_PATH + '-wal';
@@ -710,8 +714,6 @@ class BackupService {
         // Check if payment method migration is needed
         // This handles restoring from backups created before the configurable payment methods feature
         await this._checkAndRunPaymentMethodMigration();
-
-        await require('./authService').onDatabaseRestored();
 
         // The restored database may hold different Plaid keys (or none); refresh the cached copy
         try {
@@ -1096,6 +1098,8 @@ class BackupService {
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').split('.')[0];
     const preRestoreBackup = path.join(path.dirname(DB_PATH), `pre-restore-backup-${timestamp}.db`);
 
+    // The restored database may bring back a token version that was already revoked
+    require('./authService').endAllSessions();
     await closeDatabase();
     fs.copyFileSync(DB_PATH, preRestoreBackup);
 
@@ -1117,7 +1121,6 @@ class BackupService {
     }
 
     await this._checkAndRunPaymentMethodMigration();
-    await require('./authService').onDatabaseRestored();
 
     await activityLogService.logEvent(
       'backup_restored',

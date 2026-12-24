@@ -32,7 +32,7 @@ function rotateJwtSecret() {
   const secret = crypto.randomBytes(64).toString('hex');
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   // Renamed into place so a crash mid-write can't leave a truncated, guessable key
-  const tempPath = `${filePath}.tmp`;
+  const tempPath = `${filePath}.${process.pid}.tmp`;
   fs.writeFileSync(tempPath, `${secret}\n`, { mode: 0o600 });
   fs.renameSync(tempPath, filePath);
   cached = secret;
@@ -46,4 +46,9 @@ function getJwtSecret() {
   return cached;
 }
 
-module.exports = { getJwtSecret, rotateJwtSecret };
+/** Read the key file again at the next use, after another process may have replaced it. */
+function forgetCachedJwtSecret() {
+  cached = null;
+}
+
+module.exports = { getJwtSecret, rotateJwtSecret, forgetCachedJwtSecret };

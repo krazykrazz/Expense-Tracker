@@ -6,7 +6,10 @@ const crypto = require('crypto');
 const { createIsolatedTestDb, cleanupIsolatedTestDb } = require('../test/dbIsolation');
 const { sqlHelpers, insertItem, account, txn, page, plaidError } = require('../test/plaidFixtures');
 
-jest.mock('../database/db');
+jest.mock('../database/db', () => ({
+  ...jest.requireActual('../database/db'),
+  getDatabase: jest.fn()
+}));
 jest.mock('./activityLogService');
 jest.mock('../config/plaid', () => ({
   ...jest.requireActual('../config/plaid'),

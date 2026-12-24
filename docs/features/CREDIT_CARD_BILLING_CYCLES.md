@@ -38,7 +38,7 @@ Billing cycle records are created automatically by a background scheduler, repla
 - The calculated balance formula is: `max(0, round(previousBalance + totalExpenses − totalPayments, 2))`
   - `previousBalance` is the effective balance from the immediately preceding billing cycle (actual if user-entered, calculated if auto-generated; zero if no previous cycle exists)
   - `totalExpenses` uses `COALESCE(original_cost, amount)` for expenses where `COALESCE(posted_date, date)` falls within the cycle dates (inclusive)
-  - `totalPayments` is the sum of credit card payments where `payment_date` falls within the cycle dates (inclusive)
+  - `totalPayments` is the cent-rounded sum of credit card payments where `payment_date` falls within the cycle dates (inclusive)
   - The result is floored at zero — balances never go negative
 
 **Startup Behavior:**

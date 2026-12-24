@@ -31,6 +31,12 @@ Small, local items that don't belong to any phase of the plan of record.
   "duplicate" in the error message, which the 409 message ("Billing cycle record already exists for this period") has
   never contained. Key it on the 409 status (`ApiError.status`) instead.
 
+## Docs
+
+- **`PLACE_NAME_STANDARDIZATION.md` API section is stale**: it documents `/api/place-names/*` paths, a `preview`
+  endpoint that doesn't exist and old request/response shapes. The real endpoints are
+  `GET /api/expenses/place-names/analyze` and `POST /api/expenses/place-names/standardize` (`{ updates: [{ from, to }] }`).
+
 ## Tests
 
 - **`BankImportButton.test.jsx` "opens on the requested tab from openBankImport" flakes in CI** (failed once on

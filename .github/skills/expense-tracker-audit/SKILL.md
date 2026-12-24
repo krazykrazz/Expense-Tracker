@@ -253,6 +253,15 @@ Past confirmed-true patterns on THIS repo:
   non-multipart `Content-Type`, so `POST /payment-methods/:id/billing-cycles` answered 400 to the client's JSON body
   (a statement without a PDF) from 2026-02 on; only `PUT` had been fixed. Unit tests that call the controller directly
   can't see route middleware: test such routes through the router (supertest).
+- **`req.body` is `undefined` without a JSON body** (found 2026-12, P1-E place names): Express 5 / body-parser 2 leave
+  it unset when nothing was parsed (no body, or a `Content-Type` no registered parser handles: not JSON or
+  urlencoded), so `const { x } = req.body` throws a
+  TypeError and the request answers 500 instead of 400. Read optional fields with `req.body?.x` until P1-V validates
+  bodies, and test the no-body request through the router.
+- **Repository wraps a sqlite error in a new `Error`** (found 2026-12, P1-E place names):
+  `updatePlaceNamesTransaction` rejects with ``new Error(`Transaction failed: ${err.message}`)``, which drops
+  `err.code`, so `errorHandler` can no longer translate a constraint violation. Reject with the original error (or
+  pass it as `cause` and keep `code`).
 Past confirmed-false patterns (subagent hallucinations on THIS repo):
 - "`findCreditCards().connected` counts a file-only card as bank-connected" — TRUE but harmless: `connected`
   only drives a hint ("its credit links when it arrives"), and the credit does arrive via the file import

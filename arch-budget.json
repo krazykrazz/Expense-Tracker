@@ -6,11 +6,11 @@
       "target": 0
     },
     "backend.controllerCatchBlocks": {
-      "max": 144,
+      "max": 140,
       "target": "≤ 5, documented"
     },
     "backend.controllerStatus400": {
-      "max": 266,
+      "max": 261,
       "target": 0
     },
     "backend.controllersImportingRepositories": {

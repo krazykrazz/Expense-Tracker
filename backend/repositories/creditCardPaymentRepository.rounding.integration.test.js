@@ -58,4 +58,21 @@ describe('CreditCardPaymentRepository payment totals', () => {
       creditCardPaymentRepository.getTotalPayments(paymentMethodId, '2024-02-02', '2024-02-28')
     ).resolves.toBe(0);
   });
+
+  test('returns an exact cent total when binary fractions do not add exactly', async () => {
+    await creditCardPaymentRepository.create({
+      payment_method_id: paymentMethodId,
+      amount: 0.1,
+      payment_date: '2024-03-01'
+    });
+    await creditCardPaymentRepository.create({
+      payment_method_id: paymentMethodId,
+      amount: 0.2,
+      payment_date: '2024-03-01'
+    });
+
+    await expect(
+      creditCardPaymentRepository.getTotalPayments(paymentMethodId, '2024-03-01', '2024-03-01')
+    ).resolves.toBe(0.3);
+  });
 });

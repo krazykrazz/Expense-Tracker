@@ -1,5 +1,6 @@
 const { getDatabase } = require('../database/db');
 const logger = require('../config/logger');
+const { roundMoney } = require('../utils/money');
 
 /**
  * Repository for managing credit card payments in the database
@@ -182,7 +183,7 @@ class CreditCardPaymentRepository {
     
     return new Promise((resolve, reject) => {
       const sql = `
-        SELECT COALESCE(SUM(amount), 0) as total
+        SELECT ${roundMoney('COALESCE(SUM(amount), 0)')} as total
         FROM credit_card_payments 
         WHERE payment_method_id = ?
           AND payment_date >= ?

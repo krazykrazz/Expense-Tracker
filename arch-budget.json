@@ -6,7 +6,7 @@
       "target": 0
     },
     "backend.controllerCatchBlocks": {
-      "max": 149,
+      "max": 148,
       "target": "≤ 5, documented"
     },
     "backend.controllerStatus400": {

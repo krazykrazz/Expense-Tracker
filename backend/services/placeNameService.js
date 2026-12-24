@@ -1,5 +1,6 @@
 const placeNameRepository = require('../repositories/placeNameRepository');
 const activityLogService = require('./activityLogService');
+const { fail } = require('../utils/httpError');
 
 /**
  * Calculate Levenshtein distance between two strings
@@ -193,47 +194,47 @@ async function analyzePlaceNames() {
 /**
  * Validate standardization update payload
  * @param {Array} updates - Array of {from: string[], to: string} objects
- * @throws {Error} If validation fails
+ * @throws {Error} 400 (`fail()`) naming the first invalid field
  */
 function validateUpdates(updates) {
   if (!Array.isArray(updates)) {
-    throw new Error('Updates must be an array');
+    throw fail('Updates must be an array', 400);
   }
   
   if (updates.length === 0) {
-    throw new Error('Updates array cannot be empty');
+    throw fail('Updates array cannot be empty', 400);
   }
   
   for (let i = 0; i < updates.length; i++) {
     const update = updates[i];
     
     if (!update || typeof update !== 'object') {
-      throw new Error(`Update at index ${i} must be an object`);
+      throw fail(`Update at index ${i} must be an object`, 400);
     }
     
     if (!Array.isArray(update.from)) {
-      throw new Error(`Update at index ${i}: 'from' must be an array`);
+      throw fail(`Update at index ${i}: 'from' must be an array`, 400);
     }
     
     if (update.from.length === 0) {
-      throw new Error(`Update at index ${i}: 'from' array cannot be empty`);
+      throw fail(`Update at index ${i}: 'from' array cannot be empty`, 400);
     }
     
     if (typeof update.to !== 'string') {
-      throw new Error(`Update at index ${i}: 'to' must be a string`);
+      throw fail(`Update at index ${i}: 'to' must be a string`, 400);
     }
     
     if (update.to.trim() === '') {
-      throw new Error(`Update at index ${i}: 'to' cannot be empty or whitespace`);
+      throw fail(`Update at index ${i}: 'to' cannot be empty or whitespace`, 400);
     }
     
     // Validate all 'from' values are strings
     for (let j = 0; j < update.from.length; j++) {
       if (typeof update.from[j] !== 'string') {
-        throw new Error(`Update at index ${i}: 'from[${j}]' must be a string`);
+        throw fail(`Update at index ${i}: 'from[${j}]' must be a string`, 400);
       }
       if (update.from[j].trim() === '') {
-        throw new Error(`Update at index ${i}: 'from[${j}]' cannot be empty or whitespace`);
+        throw fail(`Update at index ${i}: 'from[${j}]' cannot be empty or whitespace`, 400);
       }
     }
   }

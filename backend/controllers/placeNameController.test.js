@@ -69,7 +69,7 @@ describe('place name routes', () => {
     const res = await standardize({});
 
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: 'Invalid request', message: 'updates array is required' });
+    expect(res.body).toEqual({ error: 'updates array is required' });
     expect(placeNameRepository.updatePlaceNamesTransaction).not.toHaveBeenCalled();
   });
 
@@ -84,25 +84,36 @@ describe('place name routes', () => {
     const res = await standardize({ updates });
 
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: 'Validation error', message });
+    expect(res.body).toEqual({ error: message });
     expect(placeNameRepository.updatePlaceNamesTransaction).not.toHaveBeenCalled();
   });
 
-  test('a database failure while standardizing is a 500', async () => {
-    placeNameRepository.updatePlaceNamesTransaction.mockRejectedValue(
-      new Error('Transaction failed: SQLITE_BUSY: database is locked')
-    );
+  test('POST /standardize without a JSON body is a 400', async () => {
+    const res = await request(app).post('/api/expenses/place-names/standardize');
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'updates array is required' });
+  });
+
+  // The old controller turned any error whose text contained "must be" or "cannot be" into a 400 showing that text
+  test.each([
+    ['SQLITE_BUSY: database is locked'],
+    ['Transaction failed: CHECK constraint failed: place must be set'],
+  ])('a database failure while standardizing (%s) is a generic 500', async (message) => {
+    placeNameRepository.updatePlaceNamesTransaction.mockRejectedValue(new Error(message));
 
     const res = await standardize({ updates: [{ from: ['costco'], to: 'Costco' }] });
 
     expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
   });
 
-  test('a database failure while analyzing is a 500', async () => {
+  test('a database failure while analyzing is a generic 500', async () => {
     placeNameRepository.getAllPlaceNames.mockRejectedValue(new Error('SQLITE_ERROR: no such table: expenses'));
 
     const res = await request(app).get('/api/expenses/place-names/analyze');
 
     expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
   });
 });

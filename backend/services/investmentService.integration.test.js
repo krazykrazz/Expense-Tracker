@@ -38,6 +38,20 @@ describe('InvestmentService', () => {
       expect(() => investmentService.validateInvestment(validInvestment)).not.toThrow();
     });
 
+    test.each([
+      [{ name: 42, type: 'TFSA', initial_value: 10000 }, 'Name must be a string'],
+      [{ name: 'Valid Investment', type: 42, initial_value: 10000 }, 'Type must be a string']
+    ])('should return a typed validation error for non-string name or type', (investment, message) => {
+      let thrown;
+      try {
+        investmentService.validateInvestment(investment);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toMatchObject({ statusCode: 400, message });
+    });
+
     test('should reject empty name', () => {
       const invalidInvestment = {
         name: '',
@@ -46,6 +60,21 @@ describe('InvestmentService', () => {
       };
 
       expect(() => investmentService.validateInvestment(invalidInvestment)).toThrow('Name is required');
+    });
+
+    test('should tag validation errors for the HTTP error handler', () => {
+      let thrown;
+      try {
+        investmentService.validateInvestment({
+          name: '',
+          type: 'TFSA',
+          initial_value: 10000
+        });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toMatchObject({ statusCode: 400, message: 'Name is required' });
     });
 
     test('should reject whitespace-only name', () => {
@@ -237,7 +266,10 @@ describe('InvestmentService', () => {
           name: 'Test',
           type: 'TFSA'
         })
-      ).rejects.toThrow('Investment ID is required');
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Investment ID is required'
+      });
     });
 
     test('should reject empty name on update', async () => {
@@ -270,6 +302,25 @@ describe('InvestmentService', () => {
           type: 'INVALID'
         })
       ).rejects.toThrow('Type must be TFSA, RRSP or RESP');
+    });
+
+    test('should tag update validation errors for the HTTP error handler', async () => {
+      const created = await investmentService.createInvestment({
+        name: 'Test Investment',
+        type: 'TFSA',
+        initial_value: 10000
+      });
+      createdInvestmentIds.push(created.id);
+
+      await expect(
+        investmentService.updateInvestment(created.id, {
+          name: 'Test Investment',
+          type: 'INVALID'
+        })
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Type must be TFSA, RRSP or RESP'
+      });
     });
 
     test('should accept RESP as an investment type', async () => {
@@ -324,7 +375,10 @@ describe('InvestmentService', () => {
     });
 
     test('should reject missing ID', async () => {
-      await expect(investmentService.deleteInvestment(null)).rejects.toThrow('Investment ID is required');
+      await expect(investmentService.deleteInvestment(null)).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Investment ID is required'
+      });
     });
 
     test('should return false for non-existent investment', async () => {

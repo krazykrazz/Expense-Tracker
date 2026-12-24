@@ -1,0 +1,4 @@
+{
+  "type": "fixed",
+  "summary": "Invalid investment input now returns a clear validation error, while unexpected failures return a generic server error outside development."
+}

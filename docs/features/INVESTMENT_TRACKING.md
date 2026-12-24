@@ -159,8 +159,8 @@ CREATE TABLE IF NOT EXISTS investment_values (
 ### Data Validation
 
 **Investment Validation** (`investmentService`):
-- Name: Required, non-empty, max 100 characters
-- Type: Must be 'TFSA', 'RRSP' or 'RESP' (also enforced by CHECK constraint)
+- Name: Required, non-empty string, max 100 characters
+- Type: String; must be 'TFSA', 'RRSP' or 'RESP' (also enforced by CHECK constraint)
 - Initial Value: Required, >= 0, max 2 decimal places (also CHECK constraint)
 
 **Value Entry Validation**:

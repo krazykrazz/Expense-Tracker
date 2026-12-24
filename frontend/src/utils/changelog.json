@@ -1,5 +1,17 @@
 [
   {
+    "version": "2.0.1",
+    "date": "December 24, 2026",
+    "added": [],
+    "changed": [],
+    "fixed": [
+      "Docker no longer reports the app as unhealthy when a password is set",
+      "Opening the app through a proxy or tunnel no longer writes an X-Forwarded-For error to the log"
+    ],
+    "security": [],
+    "removed": []
+  },
+  {
     "version": "2.0.0",
     "date": "December 24, 2026",
     "added": [
@@ -109,17 +121,6 @@
     "added": [],
     "changed": [
       "Savings accounts: show a bank account's balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1"
-    ],
-    "fixed": [],
-    "security": [],
-    "removed": []
-  },
-  {
-    "version": "1.38.1",
-    "date": "December 11, 2026",
-    "added": [],
-    "changed": [
-      "Credit card Cycle column is now the projected balance at cycle end and Projected Balance is anchored on the last statement, so Current, Cycle and Projected line up; cycle window follows the statement close day; Last statement label and hover hints"
     ],
     "fixed": [],
     "security": [],

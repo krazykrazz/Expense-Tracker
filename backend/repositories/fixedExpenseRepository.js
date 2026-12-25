@@ -1,4 +1,4 @@
-const { getDatabase } = require('../database/db');
+const { getDatabase, withTransaction } = require('../database/db');
 const { roundMoney } = require('../utils/money');
 
 class FixedExpenseRepository {
@@ -312,31 +312,27 @@ class FixedExpenseRepository {
    * @returns {Promise<Array>} Array of created fixed expense objects
    */
   async copyFixedExpenses(fromYear, fromMonth, toYear, toMonth) {
-    // First, get all fixed expenses from the source month
-    const sourceExpenses = await this.getFixedExpenses(fromYear, fromMonth);
-    
-    if (sourceExpenses.length === 0) {
-      return [];
-    }
-    
-    // Create new fixed expenses for the target month
-    const createdExpenses = [];
-    
-    for (const expense of sourceExpenses) {
-      const newExpense = await this.createFixedExpense({
-        year: toYear,
-        month: toMonth,
-        name: expense.name,
-        amount: expense.amount,
-        category: expense.category,
-        payment_type: expense.payment_type,
-        payment_due_day: expense.payment_due_day,
-        linked_loan_id: expense.linked_loan_id
-      });
-      createdExpenses.push(newExpense);
-    }
-    
-    return createdExpenses;
+    const db = await getDatabase();
+    return withTransaction(db, async () => {
+      const sourceExpenses = await this.getFixedExpenses(fromYear, fromMonth);
+      const createdExpenses = [];
+
+      for (const expense of sourceExpenses) {
+        const newExpense = await this.createFixedExpense({
+          year: toYear,
+          month: toMonth,
+          name: expense.name,
+          amount: expense.amount,
+          category: expense.category,
+          payment_type: expense.payment_type,
+          payment_due_day: expense.payment_due_day,
+          linked_loan_id: expense.linked_loan_id
+        });
+        createdExpenses.push(newExpense);
+      }
+
+      return createdExpenses;
+    });
   }
 
   /**

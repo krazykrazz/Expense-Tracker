@@ -805,7 +805,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
 | P1-E | Errors (R9 + R12) | ◐ | #35, #36 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value and income controller migrations are covered. The fixed-expense slice is in review. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. For #36 only, the user accepted that the independent reviewer's model family could not be verified. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
-| P1-T | One transaction path (R11, D8) | ◐ | #26, #37 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37; other adopters and standalone `_createSingleExpense` atomicity remain. |
+| P1-T | One transaction path (R11, D8) | ◐ | #26, #37 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward is in review; other adopters and standalone `_createSingleExpense` atomicity remain. |
 | P1-M | Rounded aggregates + money math | ◐ | #32 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository`, `allocationRepository`, `fixedExpenseRepository`, and `loanPaymentRepository` round their money aggregates in SQLite. Exact-cent properties cover each repository; loan balance consumers compare and apply amounts in integer cents. The unrounded-SUM metric moved 72 → 61. PR #38 is awaiting merge; other repositories/services remain, and M1.2/M1.3 and the P1-M2 decision are pending. |
 | P1-M2 | Cents go/no-go | ☐ | | |
 | P2.1 | TanStack Query + `plaid.status` | ☐ | | |
@@ -830,6 +830,16 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 ## Slice Log
 
 One entry per merged slice (G7). Newest first.
+
+**In review: P1-T fixed-expense carry-forward (2026-12-25).** Before implementation, a real-SQLite
+characterization was committed: copying two synthetic rows wrote two destination rows and emitted one activity event
+and one SSE broadcast; a forced second-insert failure left one destination row and emitted neither. The repository
+now uses `withTransaction` for its source read and inserts. The failure regression preserves existing destination and
+source rows and emits no event or broadcast; a nested copy rolls back with its outer transaction. The architecture
+metrics and touched-file lint warnings did not change. Independent code and security reviews found no significant
+issues; reviewer and implementation model families are unverified. The user confirmed that, using an isolated
+synthetic two-tab preview, the second page updated without reload. The preview and its data were removed. The full
+backend suite remains pending. Other transaction adopters and standalone `_createSingleExpense` remain in P1-T.
 
 **In review: P1-T expense creation with people (2026-12-25).** A previous uncommitted draft preceded
 characterization; the user authorized a retrospective synthetic baseline for this work only. On the original

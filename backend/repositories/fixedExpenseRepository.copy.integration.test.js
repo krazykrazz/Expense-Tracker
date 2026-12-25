@@ -1,4 +1,4 @@
-const { getDatabase } = require('../database/db');
+const { getDatabase, withTransaction } = require('../database/db');
 const fixedExpenseRepository = require('./fixedExpenseRepository');
 const fixedExpenseService = require('../services/fixedExpenseService');
 const activityLogService = require('../services/activityLogService');
@@ -60,15 +60,31 @@ test('carry-forward preserves the copied fields and emits one event and broadcas
   expect(broadcast).toHaveBeenCalledWith('fixed_expense', 'synthetic-tab');
 });
 
-test('a later insert failure currently leaves the earlier copied row and emits no event', async () => {
+test('a later insert failure rolls back copied rows without changing existing rows or emitting an event', async () => {
   await seedSource();
+  await fixedExpenseRepository.createFixedExpense({
+    year: 2096, month: 2, name: 'Synthetic Existing', amount: 5, category: 'Other', payment_type: 'Fixed'
+  });
   await run(`CREATE TRIGGER synthetic_fixed_copy_failure BEFORE INSERT ON fixed_expenses
     WHEN NEW.year = 2096 AND NEW.month = 2 AND NEW.name = 'Synthetic Beta'
     BEGIN SELECT RAISE(ABORT, 'synthetic copy failure'); END`);
 
   await expect(fixedExpenseService.carryForwardFixedExpenses(2096, 2)).rejects.toThrow('synthetic copy failure');
 
-  expect((await fixedExpenseRepository.getFixedExpenses(2096, 2)).map(row => row.name)).toEqual(['Synthetic Alpha']);
+  expect((await fixedExpenseRepository.getFixedExpenses(2096, 2)).map(row => row.name)).toEqual(['Synthetic Existing']);
+  expect(await fixedExpenseRepository.getFixedExpenses(2096, 1)).toHaveLength(2);
   expect(await all("SELECT event_type FROM activity_logs WHERE event_type = 'fixed_expenses_copied' AND metadata LIKE ?", ['%2096-02%'])).toHaveLength(0);
   expect(broadcast).not.toHaveBeenCalled();
+});
+
+test('a copy joins an existing transaction and rolls back with it', async () => {
+  await seedSource();
+
+  await expect(withTransaction(db, async () => {
+    const items = await fixedExpenseRepository.copyFixedExpenses(2096, 1, 2096, 2);
+    expect(items).toHaveLength(2);
+    throw new Error('synthetic outer failure');
+  })).rejects.toThrow('synthetic outer failure');
+
+  expect(await fixedExpenseRepository.getFixedExpenses(2096, 2)).toEqual([]);
 });

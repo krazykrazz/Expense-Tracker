@@ -1,0 +1,1 @@
+{ "type": "fixed", "summary": "Fixed expenses no longer carry forward partially when an error interrupts the copy." }

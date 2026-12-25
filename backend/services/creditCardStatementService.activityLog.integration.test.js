@@ -172,7 +172,8 @@ describe('Credit Card Statement Activity Logging - Integration Tests', () => {
           fc.record({
             day: fc.integer({ min: 1, max: 28 }),
             month: fc.integer({ min: 1, max: 12 }),
-            filenameBase: fc.stringMatching(/^[a-z]{3,10}$/)
+            // At least 4 letters: Windows device names such as aux and con are refused
+            filenameBase: fc.stringMatching(/^[a-z]{4,10}$/)
           }),
           async (operation, input) => {
             await clearActivityLogs(db, 'entity_type', ENTITY_TYPE);

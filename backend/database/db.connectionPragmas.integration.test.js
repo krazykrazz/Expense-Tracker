@@ -96,6 +96,53 @@ describe('production connection settings', () => {
     expect(await pragma(db, 'foreign_keys')).toBe(1);
   });
 
+  test('shutdown drains existing statements and refuses new ones outside the owner', async () => {
+    const db = await initializeDatabase();
+    const existing = db.prepare('SELECT 1 AS value');
+    const started = deferred();
+    const release = deferred();
+    const transaction = withTransaction(db, async (txDb) => {
+      started.resolve();
+      await release.promise;
+      const owned = txDb.prepare('SELECT 2 AS value');
+      const row = await new Promise((resolve, reject) => {
+        owned.get((err, result) => err ? reject(err) : resolve(result));
+      });
+      owned.finalize();
+      return row;
+    });
+    await started.promise;
+    const read = new Promise((resolve, reject) => {
+      existing.get((err, result) => err ? reject(err) : resolve(result));
+    });
+    const closing = closeDatabase();
+    const finalized = new Promise(resolve => existing.finalize(resolve));
+    const prepared = deferred();
+    const late = db.prepare('SELECT 3', prepared.resolve);
+    const refused = new Promise(resolve => late.get(resolve));
+    const cleanup = new Promise(resolve => late.finalize(resolve));
+    release.resolve();
+
+    await expect(transaction).resolves.toEqual({ value: 2 });
+    await expect(read).resolves.toEqual({ value: 1 });
+    await closing;
+    expect(db.open).toBe(false);
+    await expect(finalized).resolves.toBeUndefined();
+    for (const result of [prepared.promise, refused, cleanup]) {
+      await expect(result).resolves.toMatchObject({ code: 'SQLITE_MISUSE' });
+    }
+  });
+
+  test('a busy close preserves the live handle for cleanup and retry', async () => {
+    const db = await initializeDatabase();
+    const stmt = db.prepare('SELECT 1');
+    await expect(closeDatabase()).rejects.toMatchObject({ code: 'SQLITE_BUSY' });
+    expect(await getDatabase()).toBe(db);
+    await new Promise((resolve, reject) => stmt.finalize(err => err ? reject(err) : resolve()));
+    await closeDatabase();
+    expect(db.open).toBe(false);
+  });
+
   test('closeDatabase waits for an active transaction before checkpointing and closing', async () => {
     const db = await getDatabase();
     const otherDb = await createIsolatedTestDb();

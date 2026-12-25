@@ -529,29 +529,28 @@ function closeDatabase() {
   dbInstance = null;
   dbPromise = null;
 
-  let closing;
-  if (live) {
-    dbClosingInstance = live;
-    closing = closeGatedConnection(live, { checkpoint: true }).finally(() => {
-      if (dbClosingInstance === live) dbClosingInstance = null;
-    });
-  } else if (opening) {
-    closing = opening
-      .then((db) => {
-        if (dbInstance === db) dbInstance = null;
-        dbClosingInstance = db;
-        return closeGatedConnection(db, { checkpoint: true }).finally(() => {
-          if (dbClosingInstance === db) dbClosingInstance = null;
-        });
-      })
-      .catch((error) => {
-        logger.warn('Could not open database for WAL checkpoint:', error.message);
-      });
-  } else {
-    closing = checkpointDatabaseFile();
+  async function closeInstance(db) {
+    if (dbInstance === db) dbInstance = null;
+    dbClosingInstance = db;
+    try {
+      await closeGatedConnection(db, { checkpoint: true });
+    } catch (error) {
+      // Never replace a file while SQLite still holds it open. Allow cleanup and retry.
+      dbInstance = db;
+      throw error;
+    } finally {
+      dbClosingInstance = null;
+    }
   }
 
-  dbClosePromise = Promise.resolve(closing).finally(() => {
+  let closing;
+  if (live) closing = closeInstance(live);
+  else if (opening) closing = opening.then(closeInstance, error => {
+    logger.warn('Could not open database for WAL checkpoint:', error.message);
+  });
+  else closing = checkpointDatabaseFile();
+
+  dbClosePromise = closing.finally(() => {
     dbClosePromise = null;
   });
   return dbClosePromise;

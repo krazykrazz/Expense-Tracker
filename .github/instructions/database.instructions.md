@@ -49,7 +49,9 @@ other processes, or backup/restore file replacement beyond the lifecycle barrier
 migrations run before request use; migrations with `manageTransaction` retain their own transaction-control
 sequence. `closeDatabase` waits for queued work before checkpointing and closing; `getDatabase` waits for that close
 before opening a replacement, while calls from the active transaction context keep using its own handle. Closing
-from that transaction is rejected to avoid self-deadlock. Initialization failures still close through
+from that transaction is rejected to avoid self-deadlock. During shutdown, new preparations outside the owner
+are rejected; existing statements can still finalize after queued uses. A failed native close rejects and
+retains the live connection for cleanup and retry. Initialization failures still close through
 `closeFailedConnection`.
 
 Statement callbacks retain their originating async context, including callbacks invoked after waiting for a transaction.

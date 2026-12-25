@@ -62,6 +62,19 @@ function installConnectionGate(db, { enforceTransactionHelper = false } = {}) {
   db.prepare = (...args) => {
     args = bindDatabaseCallbacks(args);
     const context = findActiveTransactionContext(db);
+    if (!context && (gate.closing || gate.closed)) {
+      const error = databaseClosedError();
+      reportDatabaseCallFailure('prepare', args, error);
+      // sqlite3 callers can chain calls before the prepare callback fires.
+      const rejected = {};
+      for (const method of [...GATED_STATEMENT_METHODS, 'map']) {
+        rejected[method] = (...params) => {
+          reportDatabaseCallFailure(method, params, error);
+          return rejected;
+        };
+      }
+      return rejected;
+    }
     const statement = context && args.some(argument => typeof argument === 'function')
       ? trackTransactionDatabaseCall(context, 'prepare', gate.methods.prepare, args)
       : gate.methods.prepare(...args);
@@ -209,11 +222,25 @@ function installStatementGate(statement, db, gate, prepareArgs) {
       if (context) {
         return runTransactionDatabaseCall(context, method, native, args, statement);
       }
+      if (method === 'finalize' && gate.closing && !gate.closed) {
+        // Preserve earlier queued uses of this statement, but release it before close.
+        const closeIndex = gate.pending.findIndex(item => item.type === 'close');
+        if (closeIndex === -1) {
+          native(...args);
+        } else {
+          gate.pending.splice(closeIndex, 0, {
+            type: 'operation',
+            operation: done => native(...wrapDatabaseCallbacks(method, args, done)),
+            onReject: error => reportDatabaseCallFailure(method, args, error)
+          });
+        }
+        return statement;
+      }
       queueDatabaseOperation(
         gate,
         (done) => native(...wrapDatabaseCallbacks(method, args, done)),
         (error) => reportDatabaseCallFailure(method, args, error),
-        args.some(argument => typeof argument === 'function')
+        method !== 'finalize' && args.some(argument => typeof argument === 'function')
       );
       return statement;
     };
@@ -393,21 +420,19 @@ function closeGatedConnection(db, { checkpoint = false } = {}) {
   if (gate.closePromise) return gate.closePromise;
 
   gate.closing = true;
-  gate.closePromise = new Promise((resolve) => {
+  gate.closePromise = new Promise((resolve, reject) => {
     gate.pending.push({
       type: 'close',
       close: () => {
         const close = () => {
           try {
             gate.methods.close((closeError) => {
-              if (closeError) logger.warn('Error closing database:', closeError.message);
+              if (closeError) return reject(closeError);
               gate.closed = true;
               resolve();
             });
           } catch (error) {
-            logger.warn('Error closing database:', error.message);
-            gate.closed = true;
-            resolve();
+            reject(error);
           }
         };
 
@@ -430,7 +455,11 @@ function closeGatedConnection(db, { checkpoint = false } = {}) {
     });
     drainConnectionGate(gate);
   });
-  return gate.closePromise;
+  return gate.closePromise.catch(error => {
+    gate.closing = false;
+    gate.closePromise = null;
+    throw error;
+  });
 }
 
 function databaseBusyError() {

@@ -16,6 +16,7 @@ const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const { calculateMonthlyInterest } = require('../utils/interestCalculation');
+const { toCents } = require('../utils/money');
 const logger = require('../config/logger');
 
 const roundCents = (value) => Math.round(value * 100) / 100;
@@ -97,8 +98,8 @@ class BalanceCalculationService {
     }
     
     // Check if there's a discrepancy between the naive calculation and anchor-based
-    const hasDiscrepancy = actualBalance !== null && 
-                          Math.abs(actualBalance - calculatedBalance) > 0.01;
+    const hasDiscrepancy = actualBalance !== null &&
+      Math.abs(toCents(actualBalance) - toCents(calculatedBalance)) > 1;
     
     return {
       loanId: loanId,
@@ -217,7 +218,8 @@ class BalanceCalculationService {
     const calculatedBalance = Math.max(0, loan.initial_balance - totalPayments);
     const latestSnapshot = snapshots.length > 0 ? snapshots[snapshots.length - 1] : null;
     const actualBalance = latestSnapshot ? latestSnapshot.remaining_balance : null;
-    const hasDiscrepancy = actualBalance !== null && Math.abs(actualBalance - calculatedBalance) > 0.01;
+    const hasDiscrepancy = actualBalance !== null &&
+      Math.abs(toCents(actualBalance) - toCents(calculatedBalance)) > 1;
 
     const targetIndex = options.targetDate ? dateIndex(options.targetDate) : currentIndex();
 

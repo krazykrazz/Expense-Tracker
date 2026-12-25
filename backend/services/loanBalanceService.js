@@ -3,6 +3,7 @@ const loanRepository = require('../repositories/loanRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const activityLogService = require('./activityLogService');
 const balanceCalculationService = require('./balanceCalculationService');
+const { toCents } = require('../utils/money');
 const { validateNumber, validateYearMonth } = require('../utils/validators');
 const logger = require('../config/logger');
 
@@ -419,11 +420,11 @@ class LoanBalanceService {
       let balance = 0;
       for (let i = firstIndex; i <= endIndex; i++) {
         balance = byIndex.has(i)
-          ? byIndex.get(i)
-          : Math.max(0, balance - (loanPayments.get(i) || 0));
+          ? toCents(byIndex.get(i))
+          : Math.max(0, balance - toCents(loanPayments.get(i) || 0));
 
         const entry = totals.get(i) || { total: 0, count: 0 };
-        entry.total += balance;
+        entry.total += balance / 100;
         if (balance > 0) entry.count += 1;
         totals.set(i, entry);
       }

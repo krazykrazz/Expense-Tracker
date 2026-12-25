@@ -801,7 +801,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.3 | PR template with quality gate | ✅ Done | #627 | |
 | A0.4 | Prettier (D7) | ☐ | | |
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
-| P1-E | Errors (R9 + R12) | ◐ | #35 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value and income controller migrations are covered. The fixed-expense slice is in review. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
+| P1-E | Errors (R9 + R12) | ◐ | #35, #36 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value and income controller migrations are covered. The fixed-expense slice is in review. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. For #36 only, the user accepted that the independent reviewer's model family could not be verified. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
 | P1-T | One transaction path (R11, D8) | ◐ | #26 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Slice 2 still migrates adopters; slice 3 remains `_createSingleExpense` atomicity. |
 | P1-M | Rounded aggregates + money math | ◐ | #32 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository` and `allocationRepository` round their money aggregates in SQLite; the current fixed-expense slice covers three more sums. Exact-cent properties cover each repository. The unrounded-SUM metric moved 72 → 64. Other repositories/services remain; M1.2/M1.3 and the P1-M2 decision are pending. |
@@ -838,9 +838,10 @@ delete each emitted one activity event and one broadcast before and after; obser
 +1 and -1 respectively, and the update response contained the changed amount. Controller catches 125 → 119 and
 `status(400)` calls 231 → 217. In two browser pages against the isolated slice and synthetic data, create, update and
 delete refreshed the other page's summary; the browser controls were agent-driven and the select fields were set by
-script, so the G3 manual check remains pending. Independent review found no significant remaining issues, but the
-reviewer's model family could not be verified. Strict whole-string numeric validation and create-year bounds remain
-P1-V; this slice does not claim to implement them.
+script. The user subsequently confirmed a separate manual two-page create, update and delete check passed using a
+fresh synthetic database. Independent review found no significant remaining issues; the reviewer model family could
+not be verified, and the user accepted that exception for #36 only. Strict whole-string numeric validation and
+create-year bounds remain P1-V; this slice does not claim to implement them.
 
 P1-E `incomeController` pre-implementation baseline: 113 controller message matches, 131 catches, 246
 `status(400)` calls and 64 unrounded SQL sums; touched-file ESLint had no warnings. Thirteen real-server

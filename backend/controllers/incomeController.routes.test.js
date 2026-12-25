@@ -1,0 +1,131 @@
+const request = require('supertest');
+
+jest.mock('../repositories/incomeRepository');
+jest.mock('../repositories/plaidLinkRepository');
+jest.mock('../services/activityLogService', () => ({
+  logEvent: jest.fn().mockResolvedValue(),
+  setSseService: jest.fn()
+}));
+jest.mock('../config/logger', () => ({
+  info: jest.fn(),
+  warn: jest.fn(),
+  error: jest.fn(),
+  debug: jest.fn()
+}));
+
+const app = require('../server');
+const incomeRepository = require('../repositories/incomeRepository');
+const plaidLinkRepository = require('../repositories/plaidLinkRepository');
+
+describe('income routes', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    incomeRepository.getIncomeSources.mockResolvedValue([]);
+    incomeRepository.getTotalMonthlyGross.mockResolvedValue(0);
+    incomeRepository.getIncomeByCategoryForMonth.mockResolvedValue({});
+    incomeRepository.getIncomeByCategoryForYear.mockResolvedValue({});
+    incomeRepository.findById.mockResolvedValue(null);
+    incomeRepository.updateIncomeSource.mockResolvedValue(null);
+    incomeRepository.deleteIncomeSource.mockResolvedValue(false);
+    incomeRepository.copyFromPreviousMonth.mockResolvedValue([]);
+    plaidLinkRepository.findConfirmationsForIncomeSources.mockResolvedValue(new Map());
+  });
+
+  test('GET monthly returns sources, totals and bank confirmations', async () => {
+    const source = { id: 12, name: 'Synthetic income', amount: 25 };
+    incomeRepository.getIncomeSources.mockResolvedValue([source]);
+    incomeRepository.getTotalMonthlyGross.mockResolvedValue(25);
+    incomeRepository.getIncomeByCategoryForMonth.mockResolvedValue({ Other: 25 });
+
+    const res = await request(app).get('/api/income/2024/2');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      sources: [{ ...source, bankConfirmation: null }],
+      total: 25,
+      byCategory: { Other: 25 }
+    });
+    expect(incomeRepository.getIncomeSources).toHaveBeenCalledWith(2024, 2);
+  });
+
+  test.each([
+    ['/api/income/invalid/2', 'Year and month must be valid numbers'],
+    ['/api/income/2024/13', 'Month must be between 1 and 12'],
+    ['/api/income/annual/invalid/by-category', 'Year must be a valid number']
+  ])('GET validates %s', async (path, error) => {
+    const res = await request(app).get(path);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error });
+  });
+
+  test('GET annual returns the category breakdown', async () => {
+    incomeRepository.getIncomeByCategoryForYear.mockResolvedValue({ Other: 25 });
+    const res = await request(app).get('/api/income/annual/2024/by-category');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ Other: 25 });
+    expect(incomeRepository.getIncomeByCategoryForYear).toHaveBeenCalledWith(2024);
+  });
+
+  test('POST creates a source and reports validation errors', async () => {
+    const source = { id: 12, year: 2024, month: 2, name: 'Synthetic income', amount: 25, category: 'Other' };
+    incomeRepository.createIncomeSource.mockResolvedValue(source);
+    const created = await request(app).post('/api/income').send({
+      year: 2024, month: 2, name: 'Synthetic income', amount: 25
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toEqual(source);
+
+    const missing = await request(app).post('/api/income').send({ year: 2024 });
+    expect(missing.status).toBe(400);
+    expect(missing.body).toEqual({ error: 'Year, month, name, and amount are required' });
+
+    const invalid = await request(app).post('/api/income').send({
+      year: 2024, month: 2, name: 'Synthetic income', amount: -1
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error).toContain('Amount must be a non-negative number');
+  });
+
+  test('PUT returns an updated source or a missing-source response', async () => {
+    const source = { id: 12, name: 'Synthetic income', amount: 30, category: 'Other' };
+    incomeRepository.updateIncomeSource.mockResolvedValueOnce(source);
+    const updated = await request(app).put('/api/income/12').send({ name: 'Synthetic income', amount: 30 });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toEqual(source);
+
+    const missing = await request(app).put('/api/income/12').send({ name: 'Synthetic income', amount: 30 });
+    expect(missing.status).toBe(404);
+    expect(missing.body).toEqual({ error: 'Income source not found' });
+
+    const invalid = await request(app).put('/api/income/invalid').send({ name: 'Synthetic income', amount: 30 });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body).toEqual({ error: 'Invalid income source ID' });
+  });
+
+  test('DELETE reports success or a missing source', async () => {
+    incomeRepository.deleteIncomeSource.mockResolvedValueOnce(true);
+    const deleted = await request(app).delete('/api/income/12');
+    expect(deleted.status).toBe(200);
+    expect(deleted.body).toEqual({ message: 'Income source deleted successfully' });
+
+    const missing = await request(app).delete('/api/income/12');
+    expect(missing.status).toBe(404);
+    expect(missing.body).toEqual({ error: 'Income source not found' });
+  });
+
+  test('POST copy reports copied, missing and already-existing sources', async () => {
+    const source = { id: 12, name: 'Synthetic income', amount: 25 };
+    incomeRepository.copyFromPreviousMonth.mockResolvedValueOnce([source]);
+    const copied = await request(app).post('/api/income/2024/2/copy-previous');
+    expect(copied.status).toBe(201);
+    expect(copied.body).toEqual({ message: 'Copied 1 income source(s) from previous month', sources: [source] });
+
+    const missing = await request(app).post('/api/income/2024/2/copy-previous');
+    expect(missing.status).toBe(404);
+    expect(missing.body).toEqual({ error: 'No income sources found in previous month to copy' });
+
+    incomeRepository.getIncomeSources.mockResolvedValueOnce([source]);
+    const existing = await request(app).post('/api/income/2024/2/copy-previous');
+    expect(existing.status).toBe(400);
+    expect(existing.body).toEqual({ error: 'Cannot copy from previous month. Current month already has income sources.' });
+  });
+});

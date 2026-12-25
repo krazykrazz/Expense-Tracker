@@ -852,9 +852,17 @@ isolated synthetic two-tab preview, the second page updated without reload. The 
 An earlier full backend run was stopped after the test files changed during execution: two tests each in
 `activityLogService.cleanup.pbt.test.js` and `predictionService.core.pbt.test.js` exceeded 30-second timeouts.
 It cannot establish final-revision results. A second full run on `549e52e2` was stopped after concurrent reviewer
-test setup attempts could have disturbed its shared test directory; it cannot establish a clean result. A new
-sequential full run on the nested-transaction fix is in progress. Other transaction adopters and standalone
-`_createSingleExpense` remain in P1-T.
+test setup attempts could have disturbed its shared test directory; it cannot establish a clean result. The subsequent
+serial full run used `CI=true FAST_CHECK_NUM_RUNS=15` on the same code and tests as `c546f433`. It was stopped after
+the preserved output recorded failures in eight suites: expense-controller, version-check, loan-payment,
+people and settings PBTs; backup-restore, connection-pragmas and activity-log-cleanup integrations. Several tests
+timed out; the version-check failures also included a mock-restore error. All eight suites passed separately and
+sequentially with the same CI settings (60/60 tests); the cause of the full-run failures remains unverified. No
+complete local full-suite pass is claimed. On `c546f433`, both backend unit shards, all three PBT shards, CodeQL,
+lint, security audit, Docker smoke and change-file checks passed. CI's actual result artifacts contain all 377 files
+discovered by full backend Jest, including integration and backup tests (4,728 passed, none pending); CI partitions
+them across Linux jobs rather than running the same single-process sequence. Other transaction adopters and
+standalone `_createSingleExpense` remain in P1-T.
 
 **In review: P1-T expense creation with people (2026-12-25).** A previous uncommitted draft preceded
 characterization; the user authorized a retrospective synthetic baseline for this work only. On the original

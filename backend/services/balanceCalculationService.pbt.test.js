@@ -562,6 +562,40 @@ describe('BalanceCalculationService Property Tests - Anchor-Based Calculation', 
     });
   }
 
+  test('treats a one-cent difference as within tolerance and a two-cent difference as a discrepancy', async () => {
+    mockDb = await createTestDatabase();
+
+    jest.resetModules();
+    jest.mock('../database/db', () => ({
+      getDatabase: jest.fn(() => Promise.resolve(mockDb))
+    }));
+
+    const balanceCalculationService = require('./balanceCalculationService');
+    for (const [snapshotBalance, expectedDiscrepancy] of [[9.37, false], [9.36, true]]) {
+      const loan = await insertLoan(mockDb, {
+        name: 'Synthetic discrepancy boundary',
+        initial_balance: 10,
+        start_date: '2024-01-01',
+        loan_type: 'loan'
+      });
+      await insertPayment(mockDb, {
+        loan_id: loan.id, amount: 0.06, payment_date: '2024-01-15', notes: null
+      });
+      await insertPayment(mockDb, {
+        loan_id: loan.id, amount: 0.56, payment_date: '2024-02-15', notes: null
+      });
+      await insertBalanceEntry(mockDb, {
+        loan_id: loan.id,
+        year: 2024,
+        month: 3,
+        remaining_balance: snapshotBalance
+      });
+
+      const result = await balanceCalculationService.calculateBalance(loan.id);
+      expect(result.hasDiscrepancy).toBe(expectedDiscrepancy);
+    }
+  });
+
   test('Anchor-based: balance equals snapshot when all payments are at or before snapshot month', async () => {
     await fc.assert(
       fc.asyncProperty(

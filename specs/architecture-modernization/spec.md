@@ -826,6 +826,13 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 
 One entry per merged slice (G7). Newest first.
 
+P1-M1.1 fixed-expense aggregates pre-implementation baseline: unrounded SQL sums 67; touched-file ESLint
+had no warnings. In a user-authorized, network-disabled helper with a verified read-only production volume,
+the unmodified repository ran against a disposable SQLite snapshot. Median p50/p95 of five 250-sample rounds
+(ms): total 0.2597/0.5485, category 0.2479/0.4152, payment type 0.2274/0.4080; each issued one query.
+Only aggregate timing and query counts were emitted. The same snapshot is retained in the helper for the
+before/after comparison and will be destroyed with that verified helper.
+
 | Date | Slice | PR | Baseline → after | Review (H/M fixed, L accepted) | Found, not fixed → destination |
 |---|---|---|---|---|---|
 | 2026-12-24 | P1-M1.1 `allocationRepository` | pending | `backend.sqlSumWithoutRound` 68 → 67. The inclusive-range and empty-month characterization passed before implementation; 0.1 + 0.2 reproduced floating-point drift and now equals 0.3. Randomized cent-sum grouping, allocation service and planned-savings suites passed 29/29. On 5,000 synthetic rows, 200 samples per query after warm-up: p50/p95 before 1.952/3.255 ms, rounded 2.032/3.314 ms; the query plans are identical. No production data was used. | Independent code review: no significant issues; model-family identity remains unavailable under the user-approved exception. | Remaining aggregates and service/client money math → P1-M1; P1-M2 waits for all M1 slices. |

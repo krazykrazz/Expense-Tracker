@@ -1,3 +1,9 @@
+const {
+  installConnectionGate,
+  closeGatedConnection,
+  findActiveTransactionContext,
+  withTransaction
+} = require('./connectionGate');
 const sqlite3 = require('sqlite3').verbose();
 const fs = require('fs');
 const path = require('path');
@@ -97,6 +103,7 @@ async function adoptAsSingleton(db) {
     return dbInstance || dbPromise;
   }
   dbInstance = db;
+  installConnectionGate(db, { enforceTransactionHelper: true });
   return db;
 }
 
@@ -196,13 +203,25 @@ function getDatabase() {
   // If running tests and SKIP_TEST_DB is not set, use the in-memory test database
   // Use trim() to handle any whitespace issues from Windows cmd
   if (nodeEnv && nodeEnv.trim() === 'test' && skipTestDb !== 'true') {
+    const context = findActiveTransactionContext(testDbInstance);
+    if (context) return Promise.resolve(context.db);
     return getTestDatabase();
+  }
+
+  for (const connection of [dbClosingInstance, dbInstance]) {
+    const context = findActiveTransactionContext(connection);
+    if (context) return Promise.resolve(context.db);
+  }
+
+  if (dbClosePromise) {
+    return dbClosePromise.then(() => getDatabase());
   }
 
   // Memoised so the process holds ONE connection. Previously every call opened a
   // new handle that was never closed, which meant closeDatabase() could not
   // release the file before a backup restore overwrote it.
   if (dbInstance) {
+    installConnectionGate(dbInstance, { enforceTransactionHelper: true });
     return Promise.resolve(dbInstance);
   }
   if (dbPromise) {
@@ -213,6 +232,7 @@ function getDatabase() {
     .then((db) => {
       dbInstance = db;
       dbPromise = null;
+      installConnectionGate(db, { enforceTransactionHelper: true });
       return db;
     })
     .catch((err) => {
@@ -309,6 +329,8 @@ let testDbPromise = null;
 // code overwrites the database file (backup restore) — see closeDatabase().
 let dbInstance = null;
 let dbPromise = null;
+let dbClosePromise = null;
+let dbClosingInstance = null;
 
 /**
  * Get or create the test database instance
@@ -339,6 +361,7 @@ async function getTestDatabase() {
   testDbPromise = createTestDatabase().then(db => {
     testDbInstance = db;
     testDbPromise = null;
+    installConnectionGate(db, { enforceTransactionHelper: true });
     return db;
   });
   
@@ -428,19 +451,16 @@ async function resetTestDatabase() {
  */
 async function closeTestDatabase() {
   const db = testDbInstance;
+  if (db && findActiveTransactionContext(db)) {
+    throw new Error('Cannot close a database from its active transaction.');
+  }
 
   // sqlite3's close() is asynchronous. The file must not be unlinked until it
   // resolves, or in-flight writes can land on a same-named database that the
   // next test file has already recreated (SQLITE_READONLY / CANTOPEN /
   // "no such table" under parallel workers).
   if (db) {
-    await new Promise((resolve) => {
-      try {
-        db.close(() => resolve());
-      } catch {
-        resolve();
-      }
-    });
+    await closeGatedConnection(db);
   }
 
   testDbInstance = null;
@@ -460,71 +480,23 @@ async function closeTestDatabase() {
 }
 
 /**
- * Promisified database run helper used by transaction primitives.
- * @param {sqlite3.Database} db
- * @param {string} sql
- * @returns {Promise<void>}
- */
-function runDbCommand(db, sql) {
-  return new Promise((resolve, reject) => {
-    db.run(sql, (err) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      resolve();
-    });
-  });
-}
-
-/**
- * Begin a transaction on an existing database connection.
- * Uses IMMEDIATE to acquire a write lock up front and fail fast under contention.
- * @param {sqlite3.Database} db
- */
-async function beginTransaction(db) {
-  await runDbCommand(db, 'BEGIN IMMEDIATE TRANSACTION');
-}
-
-/**
- * Commit an open transaction.
- * @param {sqlite3.Database} db
- */
-async function commitTransaction(db) {
-  await runDbCommand(db, 'COMMIT');
-}
-
-/**
- * Roll back an open transaction.
- * @param {sqlite3.Database} db
- */
-async function rollbackTransaction(db) {
-  await runDbCommand(db, 'ROLLBACK');
-}
-
-/**
- * Execute a callback within a database transaction.
- * Rolls back on any callback error, then rethrows the original error.
- * @template T
- * @param {sqlite3.Database} db
+ * Run a transaction against the process-wide database connection, joining the active
+ * transaction context before any asynchronous connection lookup can let it finish.
  * @param {(db: sqlite3.Database) => Promise<T>} operation
+ * @param {() => Promise<sqlite3.Database>} databaseProvider
  * @returns {Promise<T>}
  */
-async function withTransaction(db, operation) {
-  await beginTransaction(db);
-
-  try {
-    const result = await operation(db);
-    await commitTransaction(db);
-    return result;
-  } catch (error) {
-    try {
-      await rollbackTransaction(db);
-    } catch (rollbackError) {
-      logger.error('Transaction rollback failed:', rollbackError);
-    }
-    throw error;
+function withSharedDatabaseTransaction(operation, databaseProvider = getDatabase) {
+  const context = findActiveTransactionContext();
+  if (context) {
+    return withTransaction(context.db, async (db) => {
+      if (await databaseProvider() !== db) {
+        throw new Error('The active transaction uses a different database connection.');
+      }
+      return operation(db);
+    });
   }
+  return databaseProvider().then((db) => withTransaction(db, operation));
 }
 
 /**
@@ -546,26 +518,45 @@ async function recreateTestDatabase() {
  * against whatever file is on disk by then.
  */
 function closeDatabase() {
+  const activeClose = dbClosingInstance || dbInstance;
+  if (activeClose && findActiveTransactionContext(activeClose)) {
+    return Promise.reject(new Error('Cannot close a database from its active transaction.'));
+  }
+  if (dbClosePromise) return dbClosePromise;
+
   const live = dbInstance;
+  const opening = dbPromise;
   dbInstance = null;
   dbPromise = null;
 
-  if (live) {
-    return new Promise((resolve) => {
-      live.run('PRAGMA wal_checkpoint(TRUNCATE)', (checkpointErr) => {
-        if (checkpointErr) {
-          logger.warn('WAL checkpoint failed during closeDatabase:', checkpointErr.message);
-        }
-        live.close((closeErr) => {
-          if (closeErr) {
-            logger.warn('Error closing database:', closeErr.message);
-          }
-          resolve();
-        });
-      });
-    });
+  async function closeInstance(db) {
+    if (dbInstance === db) dbInstance = null;
+    dbClosingInstance = db;
+    try {
+      await closeGatedConnection(db, { checkpoint: true });
+    } catch (error) {
+      // Never replace a file while SQLite still holds it open. Allow cleanup and retry.
+      dbInstance = db;
+      throw error;
+    } finally {
+      dbClosingInstance = null;
+    }
   }
 
+  let closing;
+  if (live) closing = closeInstance(live);
+  else if (opening) closing = opening.then(closeInstance, error => {
+    logger.warn('Could not open database for WAL checkpoint:', error.message);
+  });
+  else closing = checkpointDatabaseFile();
+
+  dbClosePromise = closing.finally(() => {
+    dbClosePromise = null;
+  });
+  return dbClosePromise;
+}
+
+function checkpointDatabaseFile() {
   // No live connection in this process (e.g. fresh worker). Still checkpoint, so
   // a WAL left behind by a previous process is flushed before the file is replaced.
   return new Promise((resolve) => {
@@ -606,10 +597,8 @@ module.exports = {
   initializeDatabase,
   applyPendingMigrations,
   getDatabase,
-  beginTransaction,
-  commitTransaction,
-  rollbackTransaction,
   withTransaction,
+  withSharedDatabaseTransaction,
   closeDatabase,
   createTestDatabase,
   getTestDatabase,

@@ -1,0 +1,4 @@
+{
+  "type": "fixed",
+  "summary": "A failed transaction no longer discards unrelated updates made at the same time."
+}

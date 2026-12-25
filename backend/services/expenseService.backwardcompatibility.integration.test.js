@@ -19,12 +19,6 @@ describe('ExpenseService Backward Compatibility Integration Tests', () => {
     db = await getDatabase();
   });
 
-  afterAll(async () => {
-    if (db) {
-      await new Promise((resolve) => db.close(resolve));
-    }
-  });
-
   beforeEach(async () => {
     // Clean up test data before each test
     await new Promise((resolve, reject) => {

@@ -835,14 +835,17 @@ One entry per merged slice (G7). Newest first.
 characterization was committed: copying two synthetic rows wrote two destination rows and emitted one activity event
 and one SSE broadcast; a forced second-insert failure left one destination row and emitted neither. The repository
 now uses `withTransaction` for its source read and inserts. The failure regression preserves existing destination and
-source rows and emits no event or broadcast; a nested copy rolls back with its outer transaction. The focused suites
-passed 22 tests; architecture metrics and touched-file lint warnings did not change. An isolated synthetic comparison
+source rows and emits no event or broadcast; a nested copy rolls back with its outer transaction. CI backend unit
+shard 1 failed one existing activity-log test because its auto-mocked `withTransaction` returned undefined; wiring
+that test to the real helper fixed it. Four focused suites passed 29 tests; architecture metrics and touched-file
+lint warnings did not change. An isolated synthetic comparison
 ran while the full suite was active: five alternating rounds of 40 measured two-row copies per variant, after 10
 warmups each, yielded median-of-round p50/p95 before → after of 14.816/19.885 → 8.346/12.491 ms. The transaction
 adds BEGIN/COMMIT control statements; data queries are unchanged. Independent code and security reviews found no
 significant issues; reviewer and implementation model families are unverified. The user confirmed that, using an
 isolated synthetic two-tab preview, the second page updated without reload. The preview and its data were removed.
-The full backend suite remains pending. Other transaction adopters and standalone `_createSingleExpense` remain in P1-T.
+The full backend run is still in progress; two tests in `activityLogService.cleanup.pbt.test.js` have exceeded their
+30-second timeouts. Other transaction adopters and standalone `_createSingleExpense` remain in P1-T.
 
 **In review: P1-T expense creation with people (2026-12-25).** A previous uncommitted draft preceded
 characterization; the user authorized a retrospective synthetic baseline for this work only. On the original

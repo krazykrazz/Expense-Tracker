@@ -1,0 +1,1 @@
+{ "type": "fixed", "summary": "Loan balances no longer show floating-point rounding errors after payments" }

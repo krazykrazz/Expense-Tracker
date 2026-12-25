@@ -60,4 +60,26 @@ describe('loan balance aggregate characterization', () => {
     expect(byId(march, future)).toBeUndefined();
     expect(await loanRepository.getLoansForMonth(2023, 12)).toEqual([]);
   });
+
+  test('returns exact cent balances after summing and subtracting payments', async () => {
+    for (const anchored of [false, true]) {
+      const id = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
+        ['Synthetic cents', 0.6, '2024-01-01']);
+      ids.push(id);
+      if (anchored) {
+        await run(db, 'INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate) VALUES (?, ?, ?, ?, ?)',
+          [id, 2024, 1, 0.6, 4]);
+      }
+      for (const amount of [0.1, 0.2]) {
+        await run(db, 'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+          [id, amount, '2024-02-01']);
+      }
+    }
+
+    for (const rows of [await loanRepository.getAllWithCurrentBalances(), await loanRepository.getLoansForMonth(2024, 2)]) {
+      for (const id of ids) {
+        expect(rows.find(row => row.id === id).currentBalance).toBe(0.3);
+      }
+    }
+  });
 });

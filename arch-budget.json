@@ -26,7 +26,7 @@
       "target": 0
     },
     "backend.sqlSumWithoutRound": {
-      "max": 59,
+      "max": 55,
       "target": 0
     },
     "backend.filesOver800Lines": {

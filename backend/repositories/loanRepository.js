@@ -1,4 +1,5 @@
 const { getDatabase } = require('../database/db');
+const { roundMoney } = require('../utils/money');
 
 class LoanRepository {
   /**
@@ -387,12 +388,12 @@ class LoanRepository {
             l.fixed_interest_rate,
             l.created_at,
             l.updated_at,
-            CASE
+            ${roundMoney(`CASE
               WHEN lb.remaining_balance IS NOT NULL THEN
                 MAX(0, lb.remaining_balance - COALESCE(pa.payments_after, 0))
               ELSE
                 MAX(0, l.initial_balance - COALESCE(pt.total_payments, 0))
-            END as currentBalance,
+            END`)} as currentBalance,
             COALESCE(lb.rate, l.fixed_interest_rate, 0) as currentRate
           FROM loans l
           LEFT JOIN (
@@ -408,7 +409,7 @@ class LoanRepository {
           LEFT JOIN (
             SELECT 
               lp.loan_id,
-              SUM(lp.amount) as payments_after
+              ${roundMoney('SUM(lp.amount)')} as payments_after
             FROM loan_payments lp
             INNER JOIN (
               SELECT 
@@ -424,7 +425,7 @@ class LoanRepository {
           LEFT JOIN (
             SELECT 
               loan_id,
-              SUM(amount) as total_payments
+              ${roundMoney('SUM(amount)')} as total_payments
             FROM loan_payments
             GROUP BY loan_id
           ) pt ON l.id = pt.loan_id
@@ -480,12 +481,12 @@ class LoanRepository {
           l.fixed_interest_rate,
           l.created_at,
           l.updated_at,
-          CASE
+          ${roundMoney(`CASE
             WHEN lb.remaining_balance IS NOT NULL THEN
               MAX(0, lb.remaining_balance - COALESCE(pa.payments_after, 0))
             ELSE
               MAX(0, l.initial_balance - COALESCE(pt.total_payments, 0))
-          END as currentBalance,
+          END`)} as currentBalance,
           COALESCE(lb.rate, l.fixed_interest_rate, 0) as currentRate
         FROM loans l
         LEFT JOIN (
@@ -505,7 +506,7 @@ class LoanRepository {
         LEFT JOIN (
           SELECT 
             lp.loan_id,
-            SUM(lp.amount) as payments_after
+            ${roundMoney('SUM(lp.amount)')} as payments_after
           FROM loan_payments lp
           INNER JOIN (
             SELECT 
@@ -525,7 +526,7 @@ class LoanRepository {
         LEFT JOIN (
           SELECT 
             loan_id,
-            SUM(amount) as total_payments
+            ${roundMoney('SUM(amount)')} as total_payments
           FROM loan_payments
           GROUP BY loan_id
         ) pt ON l.id = pt.loan_id

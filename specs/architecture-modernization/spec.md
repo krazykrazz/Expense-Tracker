@@ -427,6 +427,8 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
   repositories); delete the other helpers.
 - **Slice 3:** `expenseService._createSingleExpense` (insert + balance update + people allocations) runs atomically when
   not given a connection.
+- **Follow-up:** make `fixedExpenseRepository.copyFixedExpenses` atomic: a later insert failure currently leaves the
+  earlier copied rows in place. Cover rollback on a mid-copy failure in its own slice.
 - **AC:** one helper; tests that force a mid-sequence failure leave no partial rows (single expense, people allocation,
   card payment); a concurrency test shows two overlapping transactions serialize. Full backend suite runs.
 - **Isolation boundary:** `backend/database/connectionGate.js` coordinates the managed in-process connection.
@@ -841,7 +843,9 @@ delete refreshed the other page's summary; the browser controls were agent-drive
 script. The user subsequently confirmed a separate manual two-page create, update and delete check passed using a
 fresh synthetic database. Independent review found no significant remaining issues; the reviewer model family could
 not be verified, and the user accepted that exception for #36 only. Strict whole-string numeric validation and
-create-year bounds remain P1-V; this slice does not claim to implement them.
+create-year bounds remain P1-V; this slice does not claim to implement them. The 0.205 ms higher synthetic read p50 is
+accepted for safer error handling: p95 decreased, query count was unchanged, and the sample is too small to establish
+production performance. The pre-existing non-atomic fixed-expense carry-forward remains for P1-T.
 
 P1-E `incomeController` pre-implementation baseline: 113 controller message matches, 131 catches, 246
 `status(400)` calls and 64 unrounded SQL sums; touched-file ESLint had no warnings. Thirteen real-server

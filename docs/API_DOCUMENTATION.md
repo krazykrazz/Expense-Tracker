@@ -172,8 +172,8 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | DELETE | `/api/investments/:id` | Delete an investment; 400 ID must be a positive safe integer, 404 not found, 500 unexpected failure (generic message outside development) |
 | GET | `/api/investment-values/:investmentId` | Value history (each entry has `source`: `manual`, or `bank` when written from a linked bank account; POST/PUT always save `manual`) |
 | GET | `/api/investment-values/:investmentId/:year/:month` | Value for a month |
-| POST | `/api/investment-values` | Create or update a value entry |
-| PUT | `/api/investment-values/:id` | Update a value entry |
+| POST | `/api/investment-values` | Create or update a value entry; 400 invalid or missing input, 500 unexpected failure (generic message outside development) |
+| PUT | `/api/investment-values/:id` | Update a value entry; 400 invalid or missing input, 404 not found, 500 unexpected failure (generic message outside development) |
 | DELETE | `/api/investment-values/:id` | Delete a value entry |
 | GET | `/api/investment-contributions/:investmentId` | Contributions to an investment (spec 3.3), newest first: `{ contributions: [{ id, investmentId, date, amount, notes, createdAt, bank }], totals: { year, thisYear, allTime } }`. `bank` is the transfer it was recorded from (`{ transactionId, name, date, accountName, accountMask }`) or `null`; `year` is the current year in the business timezone. 404 unknown investment |
 | POST | `/api/investment-contributions` | Add a contribution by hand. Body `{ investment_id, date (YYYY-MM-DD, a real date), amount (> 0, at most 2 decimals), notes? }`. 201 with the contribution; 400 invalid input; 404 unknown investment. Logged as `investment_contribution_added` (entity `investment_contribution`) |

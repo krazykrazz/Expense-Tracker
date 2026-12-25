@@ -290,7 +290,8 @@ describe('Invoice Service Activity Logging - Integration Tests', () => {
       await fc.assert(
         fc.asyncProperty(
           fc.constantFrom('upload', 'deleteById', 'updatePersonLink'),
-          fc.stringMatching(/^[a-z]{3,10}$/).map(s => `${s}.pdf`),
+          // At least 4 letters: Windows device names such as aux and con are refused
+          fc.stringMatching(/^[a-z]{4,10}$/).map(s => `${s}.pdf`),
           async (operation, filename) => {
             await clearActivityLogs(db, 'entity_type', ENTITY_TYPE);
 

@@ -87,6 +87,10 @@ Past confirmed-true patterns on THIS repo:
   joins synchronously, wait for every joined operation, and make any nested rejection
   rollback-only; test unawaited calls through each wrapper and preserve the first nested
   failure even when the outer callback catches it.
+- A joined transaction's callback can finish before the outer transaction commits.
+  Do not emit activity events or SSE broadcasts at that point: a later outer rollback
+  would leave observers reporting a write that never committed. Defer events until the
+  owning transaction commits, or reject nested use before any writes or events.
 - `_getMortgageBalanceHistory` multi-payment-in-month bug: when 2+ payments occur
   in the same month, each payment's `interestAccrued` is set to the full month's
   interest (line ~512), double-counting interest for display. First payment should

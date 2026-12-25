@@ -805,8 +805,8 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
 | P1-E | Errors (R9 + R12) | ◐ | #35, #36 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value and income controller migrations are covered. The fixed-expense slice is in review. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. For #36 only, the user accepted that the independent reviewer's model family could not be verified. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
-| P1-T | One transaction path (R11, D8) | ◐ | #26 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Slice 2 still migrates adopters; slice 3 remains `_createSingleExpense` atomicity. |
-| P1-M | Rounded aggregates + money math | ◐ | #32 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository`, `allocationRepository`, `fixedExpenseRepository` and the pending `loanPaymentRepository` slice round their money aggregates in SQLite. Exact-cent properties cover each repository; loan balance consumers compare and apply amounts in integer cents. The unrounded-SUM metric moved 72 → 61. Other repositories/services remain; M1.2/M1.3 and the P1-M2 decision are pending. |
+| P1-T | One transaction path (R11, D8) | ◐ | #26, #37 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37; other adopters and standalone `_createSingleExpense` atomicity remain. |
+| P1-M | Rounded aggregates + money math | ◐ | #32 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository`, `allocationRepository`, `fixedExpenseRepository`, and `loanPaymentRepository` round their money aggregates in SQLite. Exact-cent properties cover each repository; loan balance consumers compare and apply amounts in integer cents. The unrounded-SUM metric moved 72 → 61. PR #38 is awaiting merge; other repositories/services remain, and M1.2/M1.3 and the P1-M2 decision are pending. |
 | P1-M2 | Cents go/no-go | ☐ | | |
 | P2.1 | TanStack Query + `plaid.status` | ☐ | | |
 | P2.2 | SSE → invalidation | ☐ | | |
@@ -830,6 +830,36 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 ## Slice Log
 
 One entry per merged slice (G7). Newest first.
+
+**In review: P1-T expense creation with people (2026-12-25).** A previous uncommitted draft preceded
+characterization; the user authorized a retrospective synthetic baseline for this work only. On the original
+code, synthetic single-month and two-future-month creation wrote respectively 1/3 expenses and allocations,
+1/3 activity events and SSE broadcasts, and left the stored card balance unchanged. Characterization was
+committed before this implementation. The creation path now shares one transaction for expenses, allocations
+and response lookup, and emits events after commit; the existing nested adapter joins that transaction.
+Synthetic allocation failures in the source and a future month, future insert failure, lookup failure, and
+overlapping success/rollback are covered. The focused suites passed 89 tests. Independent reviews by Claude Sonnet
+5.6 and GPT-6.2 Sol found a test synchronization gap, premature events when nested in an outer transaction, and
+misclassified future-month database errors. The test was strengthened, nested calls are rejected before writes,
+and database failures return 500; both reviewers confirmed their findings resolved. The implementation used Auto,
+so its model family and a cross-family distinction from the reviewers remain unverified. Activity logging remains
+best effort after commit. The update-with-people path is still non-atomic, and is separate P1-T work. The expense
+controller's existing error handling is tracked by P1-E.
+
+An agent-operated two-page check used an isolated synthetic database and production-built frontend: creating a
+medical expense assigned to a synthetic person in one page updated the second page's expense, person and totals
+without a reload. The user subsequently confirmed the human check passed: page two updated without a reload.
+The isolated preview was stopped and removed. The full backend suite was stopped after four suites timed out;
+the full-suite result is unresolved. The four timed-out suites passed individually and sequentially: prediction
+core PBT 11/11, fixed-expense PBT 10/10, expense-controller PBT 8/8, and loan-balance activity integration 10/10.
+Their isolated passes do not establish the timeout cause.
+
+Retrospective synthetic write latency comparison: the baseline service from `9f4c69f4` and final service shared
+the current facade and an isolated file-backed test database, with alternating order, 10 warmups and five rounds
+of 50 samples per variant. Median-of-round p50/p95 milliseconds before → after: single month 20.6062/27.5856 →
+14.4049/20.9837; two future months 71.5849/88.7036 → 34.5795/47.5772. Activity logging ran without SSE
+clients. The gate specifies no regression but no numeric tolerance; this local synthetic comparison shows none
+for these cases and does not establish production latency or concurrent throughput.
 
 **In review: P1-E `fixedExpenseController` (2026-12-25).** The user authorized retrospective synthetic baselines for
 this work only; characterization and measurements were performed after implementation, not before. Eleven route

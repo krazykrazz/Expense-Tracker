@@ -22,7 +22,7 @@ describe('allocationRepository monthly totals', () => {
         monthIndex(TEST_YEAR, 11),
         monthIndex(TEST_YEAR + 1, 1)
       );
-      expect(rows).toEqual([
+      expect(sortRows(rows)).toEqual([
         { year: TEST_YEAR, month: 11, total: 2.5 },
         { year: TEST_YEAR + 1, month: 1, total: 4 }
       ]);
@@ -69,7 +69,8 @@ describe('allocationRepository monthly totals', () => {
                 month: (index % 12) + 1,
                 total: cents / 100
               }));
-            await expect(allocationRepository.sumByMonthRange(start, end)).resolves.toEqual(expected);
+            const actual = await allocationRepository.sumByMonthRange(start, end);
+            expect(sortRows(actual)).toEqual(expected);
           });
         }
       ),
@@ -77,6 +78,10 @@ describe('allocationRepository monthly totals', () => {
     );
   });
 });
+
+function sortRows(rows) {
+  return rows.sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month));
+}
 
 async function withAllocations(rows, assertion) {
   const db = await getDatabase();

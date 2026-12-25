@@ -1,4 +1,5 @@
 const dbHelper = require('../utils/dbHelper');
+const { roundMoney } = require('../utils/money');
 
 const COLUMNS = 'id, year, month, name, amount, investment_id AS investmentId, created_at, updated_at';
 
@@ -33,7 +34,7 @@ class AllocationRepository {
   async sumByMonthRange(startIdx, endIdx) {
     // The year prefilter lets SQLite use the (year, month) index
     return dbHelper.queryAll(
-      `SELECT year, month, SUM(amount) AS total FROM budget_allocations
+      `SELECT year, month, ${roundMoney('SUM(amount)')} AS total FROM budget_allocations
        WHERE year BETWEEN ? AND ? AND (year * 12 + month - 1) BETWEEN ? AND ?
        GROUP BY year, month`,
       [Math.floor(startIdx / 12), Math.floor(endIdx / 12), startIdx, endIdx]

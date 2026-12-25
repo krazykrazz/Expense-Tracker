@@ -1,7 +1,9 @@
 const expenseService = require('./expenseService');
 const expenseRepository = require('../repositories/expenseRepository');
+const expensePeopleRepository = require('../repositories/expensePeopleRepository');
 const peopleRepository = require('../repositories/peopleRepository');
 const activityLogService = require('./activityLogService');
+const paymentMethodBalanceService = require('./paymentMethodBalanceService');
 const { getDatabase } = require('../database/db');
 
 function dbGet(db, sql, params = []) {
@@ -66,7 +68,8 @@ describe('ExpenseService transaction integration', () => {
     const broadcast = jest.fn().mockResolvedValue(undefined);
     activityLogService.setSseService({ broadcast });
     try {
-      const cardBefore = await dbGet(db, "SELECT current_balance FROM payment_methods WHERE display_name = 'Credit Card'");
+      const cardBefore = await dbGet(db, "SELECT id, current_balance FROM payment_methods WHERE display_name = 'Credit Card'");
+      const projectedBefore = await paymentMethodBalanceService.calculateProjectedBalance(cardBefore.id);
       const result = await expenseService.createExpenseWithPeople({
         date: '2090-01-31',
         place: 'TX_ROLLBACK_CHARACTERIZATION',
@@ -87,7 +90,126 @@ describe('ExpenseService transaction integration', () => {
       expect(broadcast).toHaveBeenCalledWith('expense', 'synthetic-tab');
       const cardAfter = await dbGet(db, "SELECT current_balance FROM payment_methods WHERE display_name = 'Credit Card'");
       expect(cardAfter.current_balance).toBe(cardBefore.current_balance);
+      expect(await paymentMethodBalanceService.calculateProjectedBalance(cardBefore.id)).toBe(projectedBefore + 42.25 * (futureMonths + 1));
     } finally {
+      await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
+    }
+  });
+
+  test.each([[1, 0], [1, 2], [2, 2]])('allocation failure on call %i with %i future months rolls back without events', async (failureCall, futureMonths) => {
+    const person = await peopleRepository.create({ name: 'TX_SYNTHETIC_FAILURE' });
+    const broadcast = jest.fn().mockResolvedValue(undefined);
+    activityLogService.setSseService({ broadcast });
+    const logEvent = jest.spyOn(activityLogService, 'logEvent');
+    const originalCreate = expensePeopleRepository.createAssociations.bind(expensePeopleRepository);
+    let calls = 0;
+    jest.spyOn(expensePeopleRepository, 'createAssociations').mockImplementation(async (...args) => {
+      const associations = await originalCreate(...args);
+      if (++calls === failureCall) throw new Error('Synthetic allocation failure');
+      return associations;
+    });
+    try {
+      const cardBefore = await dbGet(db, "SELECT id, current_balance FROM payment_methods WHERE display_name = 'Credit Card'");
+      const projectedBefore = await paymentMethodBalanceService.calculateProjectedBalance(cardBefore.id);
+      await expect(expenseService.createExpenseWithPeople({
+        date: '2090-01-31', place: 'TX_ROLLBACK_PEOPLE_FAILURE',
+        amount: 42.25, type: 'Tax - Medical', method: 'Credit Card'
+      }, [{ personId: person.id, amount: 42.25 }], futureMonths)).rejects.toThrow(
+        failureCall === 1 ? 'Synthetic allocation failure' : 'Failed to create future expenses. Please try again.'
+      );
+      expect(await dbAll(db, 'SELECT id FROM expenses WHERE place = ?', ['TX_ROLLBACK_PEOPLE_FAILURE'])).toEqual([]);
+      expect(await dbAll(db, 'SELECT id FROM expense_people WHERE person_id = ?', [person.id])).toEqual([]);
+      expect(logEvent).not.toHaveBeenCalled();
+      expect(broadcast).not.toHaveBeenCalled();
+      const cardAfter = await dbGet(db, "SELECT current_balance FROM payment_methods WHERE display_name = 'Credit Card'");
+      expect(cardAfter.current_balance).toBe(cardBefore.current_balance);
+      expect(await paymentMethodBalanceService.calculateProjectedBalance(cardBefore.id)).toBe(projectedBefore);
+    } finally {
+      await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
+    }
+  });
+
+  test('a response lookup failure rolls back before emitting events', async () => {
+    const person = await peopleRepository.create({ name: 'TX_SYNTHETIC_LOOKUP' });
+    const logEvent = jest.spyOn(activityLogService, 'logEvent');
+    jest.spyOn(expensePeopleRepository, 'getPeopleForExpenses').mockRejectedValue(new Error('Synthetic lookup failure'));
+    try {
+      await expect(expenseService.createExpenseWithPeople({
+        date: '2090-01-31', place: 'TX_ROLLBACK_PEOPLE_LOOKUP',
+        amount: 42.25, type: 'Tax - Medical', method: 'Debit'
+      }, [{ personId: person.id, amount: 42.25 }])).rejects.toThrow('Synthetic lookup failure');
+      expect(await dbAll(db, 'SELECT id FROM expenses WHERE place = ?', ['TX_ROLLBACK_PEOPLE_LOOKUP'])).toEqual([]);
+      expect(await dbAll(db, 'SELECT id FROM expense_people WHERE person_id = ?', [person.id])).toEqual([]);
+      expect(logEvent).not.toHaveBeenCalled();
+    } finally {
+      await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
+    }
+  });
+
+  test('a future expense insert failure rolls back the source and its allocations', async () => {
+    const person = await peopleRepository.create({ name: 'TX_SYNTHETIC_INSERT' });
+    const logEvent = jest.spyOn(activityLogService, 'logEvent');
+    const originalCreate = expenseRepository.create.bind(expenseRepository);
+    let calls = 0;
+    jest.spyOn(expenseRepository, 'create').mockImplementation(async (...args) => {
+      if (++calls === 2) throw new Error('Synthetic insert failure');
+      return originalCreate(...args);
+    });
+    try {
+      await expect(expenseService.createExpenseWithPeople({
+        date: '2090-01-31', place: 'TX_ROLLBACK_PEOPLE_INSERT',
+        amount: 42.25, type: 'Tax - Medical', method: 'Credit Card'
+      }, [{ personId: person.id, amount: 42.25 }], 2)).rejects.toThrow('Failed to create future expenses');
+      expect(await dbAll(db, 'SELECT id FROM expenses WHERE place = ?', ['TX_ROLLBACK_PEOPLE_INSERT'])).toEqual([]);
+      expect(await dbAll(db, 'SELECT id FROM expense_people WHERE person_id = ?', [person.id])).toEqual([]);
+      expect(logEvent).not.toHaveBeenCalled();
+    } finally {
+      await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
+    }
+  });
+
+  test('a concurrent successful creation survives another creation rolling back', async () => {
+    const person = await peopleRepository.create({ name: 'TX_SYNTHETIC_CONCURRENT' });
+    let signalEntered;
+    let release;
+    const entered = new Promise(resolve => { signalEntered = resolve; });
+    const blocked = new Promise(resolve => { release = resolve; });
+    const originalCreate = expensePeopleRepository.createAssociations.bind(expensePeopleRepository);
+    let calls = 0;
+    jest.spyOn(expensePeopleRepository, 'createAssociations').mockImplementation(async (...args) => {
+      const associations = await originalCreate(...args);
+      if (++calls === 1) {
+        signalEntered();
+        await blocked;
+        throw new Error('Synthetic concurrent failure');
+      }
+      return associations;
+    });
+    const data = { date: '2090-02-01', amount: 42.25, type: 'Tax - Medical', method: 'Debit' };
+    try {
+      const failed = expenseService.createExpenseWithPeople(
+        { ...data, place: 'TX_ROLLBACK_CONCURRENT_FAILED' }, [{ personId: person.id, amount: 42.25 }]
+      );
+      const failure = expect(failed).rejects.toThrow('Synthetic concurrent failure');
+      await entered;
+      jest.spyOn(peopleRepository, 'findById').mockResolvedValue(person);
+      const successful = expenseService.createExpenseWithPeople(
+        { ...data, place: 'TX_ROLLBACK_CONCURRENT_SUCCESS' }, [{ personId: person.id, amount: 42.25 }]
+      );
+      let successSettled = false;
+      successful.then(() => { successSettled = true; }, () => { successSettled = true; });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(peopleRepository.findById).toHaveBeenCalledWith(person.id);
+      expect(successSettled).toBe(false);
+      expect(calls).toBe(1);
+      release();
+      await failure;
+      const result = await successful;
+      expect(result.people).toEqual([expect.objectContaining({ id: person.id, amount: 42.25 })]);
+      expect(await dbAll(db, 'SELECT place FROM expenses WHERE place LIKE ? ORDER BY place', ['TX_ROLLBACK_CONCURRENT_%']))
+        .toEqual([{ place: 'TX_ROLLBACK_CONCURRENT_SUCCESS' }]);
+    } finally {
+      release();
       await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
     }
   });

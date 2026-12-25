@@ -805,7 +805,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
 | P1-E | Errors (R9 + R12) | ◐ | #35, #36 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value and income controller migrations are covered. The fixed-expense slice is in review. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. For #36 only, the user accepted that the independent reviewer's model family could not be verified. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
-| P1-T | One transaction path (R11, D8) | ◐ | #26 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Slice 2 still migrates adopters; slice 3 remains `_createSingleExpense` atomicity. |
+| P1-T | One transaction path (R11, D8) | ◐ | #26 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months is in review; other adopters and standalone `_createSingleExpense` atomicity remain. |
 | P1-M | Rounded aggregates + money math | ◐ | #32 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository` and `allocationRepository` round their money aggregates in SQLite; the current fixed-expense slice covers three more sums. Exact-cent properties cover each repository. The unrounded-SUM metric moved 72 → 64. Other repositories/services remain; M1.2/M1.3 and the P1-M2 decision are pending. |
 | P1-M2 | Cents go/no-go | ☐ | | |
 | P2.1 | TanStack Query + `plaid.status` | ☐ | | |
@@ -830,6 +830,19 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 ## Slice Log
 
 One entry per merged slice (G7). Newest first.
+
+**In review: P1-T expense creation with people (2026-12-25).** A previous uncommitted draft preceded
+characterization; the user authorized a retrospective synthetic baseline for this work only. On the original
+code, synthetic single-month and two-future-month creation wrote respectively 1/3 expenses and allocations,
+1/3 activity events and SSE broadcasts, and left the stored card balance unchanged. Characterization was
+committed before this implementation. The creation path now shares one transaction for expenses, allocations
+and response lookup, and emits events after commit; the existing nested adapter joins that transaction.
+Synthetic allocation failures in the source and a future month, future insert failure, lookup failure, and
+overlapping success/rollback are covered. The focused suites passed 89 tests. The independent reviewer found a
+test synchronization gap; the test was strengthened and the finding withdrawn. Reviewer/implementation model-family
+distinction remains unverified. Activity logging remains best effort after commit. The update-with-people path is
+still non-atomic, and is separate P1-T work. The expense controller's existing error handling is tracked by P1-E.
+The manual second-tab refresh check remains pending.
 
 **In review: P1-E `fixedExpenseController` (2026-12-25).** The user authorized retrospective synthetic baselines for
 this work only; characterization and measurements were performed after implementation, not before. Eleven route

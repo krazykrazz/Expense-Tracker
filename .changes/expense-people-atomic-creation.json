@@ -1,0 +1,1 @@
+{ "type": "fixed", "summary": "Prevent partially saved expenses when assigning people or creating future months fails" }

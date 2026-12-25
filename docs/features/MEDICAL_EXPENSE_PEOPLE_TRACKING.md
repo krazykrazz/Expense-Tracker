@@ -22,6 +22,7 @@ Associate medical expenses (`Tax - Medical`) with family members and view the ta
   - **Split Equally** divides the amount (and original cost, when insurance-eligible) evenly, rounded to cents
   - Totals must equal the expense amount (and original cost for insurance-eligible expenses), every amount must be > 0, and a person's out-of-pocket cannot exceed their original cost
   - **Save Allocation** is disabled until valid
+- When creating an expense with people, the expense, allocations and any requested future months are saved together or not at all.
 
 ### Expense List Indicators
 - 👤 name for one person; 👤 count plus per-person amounts for several (tooltip shows names, amounts, DOB)

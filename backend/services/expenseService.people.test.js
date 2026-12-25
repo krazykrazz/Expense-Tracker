@@ -75,7 +75,7 @@ describe('ExpenseService - People Integration', () => {
         amount: 150.00,
         type: 'Tax - Medical',
         method: 'VISA'
-      }));
+      }), expect.anything());
 
       expect(expensePeopleRepository.createAssociations).toHaveBeenCalledWith(1, personAllocations);
 

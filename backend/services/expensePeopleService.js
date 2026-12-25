@@ -2,6 +2,7 @@ const expensePeopleRepository = require('../repositories/expensePeopleRepository
 const expenseRepository = require('../repositories/expenseRepository');
 const expenseValidationService = require('./expenseValidationService');
 const logger = require('../config/logger');
+const { getDatabase, withTransaction } = require('../database/db');
 
 class ExpensePeopleService {
   constructor() {
@@ -12,7 +13,8 @@ class ExpensePeopleService {
    * Initialize with facade CRUD methods to avoid circular dependency.
    * Called by expenseService.js during construction.
    * @param {Object} facadeMethods - { createExpense, updateExpense, deleteExpense, getExpenseById,
-   *   validateExpense, _validateFutureMonths, _validatePeopleExist, _createSingleExpense, _calculateFutureDate }
+   *   validateExpense, _validateFutureMonths, _validatePeopleExist, _createSingleExpense, _logExpenseAdded,
+   *   _calculateFutureDate }
    */
   init(facadeMethods) {
     this._facadeMethods = facadeMethods;
@@ -45,86 +47,58 @@ class ExpensePeopleService {
     // Normalize futureMonths to 0 if not provided
     const monthsToCreate = futureMonths || 0;
 
-    // Create the source expense first
-    const createdExpense = await facade._createSingleExpense(expenseData, tabId);
-    const createdExpenseIds = [createdExpense.id];
-
-    // If people allocations are provided, create the associations for source expense
-    if (personAllocations && personAllocations.length > 0) {
-      await expensePeopleRepository.createAssociations(
-        createdExpense.id,
-        personAllocations
-      );
+    const db = await getDatabase();
+    let created;
+    let sourceComplete = false;
+    try {
+      created = await withTransaction(db, async txDb => {
+        const expenses = [];
+        for (let i = 0; i <= monthsToCreate; i++) {
+          const date = i === 0 ? expenseData.date : facade._calculateFutureDate(expenseData.date, i);
+          const expense = await facade._createSingleExpense({ ...expenseData, date }, tabId, {
+            dbConnection: txDb,
+            skipSideEffects: true
+          });
+          if (personAllocations && personAllocations.length > 0) {
+            // The repository's transaction adapter joins this transaction.
+            await expensePeopleRepository.createAssociations(expense.id, personAllocations);
+          }
+          expenses.push(expense);
+          if (i === 0) sourceComplete = true;
+        }
+        const peopleByExpense = personAllocations && personAllocations.length > 0
+          ? await expensePeopleRepository.getPeopleForExpenses(expenses.map(expense => expense.id))
+          : {};
+        return { expenses, peopleByExpense };
+      });
+    } catch (error) {
+      if (monthsToCreate > 0 && sourceComplete) {
+        throw new Error('Failed to create future expenses. Please try again.', { cause: error });
+      }
+      throw error;
     }
 
-    // If no future months requested, return simple response
+    for (const expense of created.expenses) {
+      await facade._logExpenseAdded(expense, expense.method, tabId);
+    }
+    const [createdExpense, ...futureExpenses] = created.expenses;
     if (monthsToCreate === 0) {
-      // Fetch full people data including names for the response
       if (personAllocations && personAllocations.length > 0) {
-        const peopleByExpense = await expensePeopleRepository.getPeopleForExpenses([createdExpense.id]);
-        const people = peopleByExpense[createdExpense.id] || [];
-        return {
-          ...createdExpense,
-          people
-        };
+        return { ...createdExpense, people: created.peopleByExpense[createdExpense.id] || [] };
       }
       return createdExpense;
     }
 
-    // Create future expenses with people allocations
-    const futureExpenses = [];
-
-    try {
-      for (let i = 1; i <= monthsToCreate; i++) {
-        const futureDate = facade._calculateFutureDate(expenseData.date, i);
-
-        // Create future expense with same data but different date
-        const futureExpenseData = {
-          ...expenseData,
-          date: futureDate
-        };
-
-        const futureExpense = await facade._createSingleExpense(futureExpenseData, tabId);
-        createdExpenseIds.push(futureExpense.id);
-
-        // Copy people allocations for medical expenses (Requirement 1.8)
-        // Note: Invoices are NOT copied (Requirement 1.9)
-        if (personAllocations && personAllocations.length > 0) {
-          await expensePeopleRepository.createAssociations(
-            futureExpense.id,
-            personAllocations
-          );
-        }
-
-        futureExpenses.push(futureExpense);
-      }
-    } catch (error) {
-      // Rollback: delete all created expenses on error (atomicity)
-      for (const expenseId of createdExpenseIds) {
-        try {
-          await expenseRepository.delete(expenseId);
-        } catch (deleteError) {
-          // Log but continue cleanup
-          logger.error('Error during rollback cleanup:', deleteError);
-        }
-      }
-      throw new Error('Failed to create future expenses. Please try again.');
-    }
-
-    // Fetch full people data for all expenses
-    const allExpenseIds = [createdExpense.id, ...futureExpenses.map(e => e.id)];
-    const peopleByExpense = await expensePeopleRepository.getPeopleForExpenses(allExpenseIds);
-
     // Attach people data to source expense
     const sourceWithPeople = {
       ...createdExpense,
-      people: peopleByExpense[createdExpense.id] || []
+      people: created.peopleByExpense[createdExpense.id] || []
     };
 
     // Attach people data to future expenses
     const futureWithPeople = futureExpenses.map(expense => ({
       ...expense,
-      people: peopleByExpense[expense.id] || []
+      people: created.peopleByExpense[expense.id] || []
     }));
 
     // Return response with source expense and futureExpenses array

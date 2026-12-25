@@ -1,4 +1,5 @@
 const { getDatabase } = require('../database/db');
+const { runInTransaction } = require('../utils/dbHelper');
 
 /**
  * Get all unique place names with their counts
@@ -63,76 +64,20 @@ async function updatePlaceNames(fromNames, toName) {
  * @returns {Promise<number>} Total number of rows updated
  */
 async function updatePlaceNamesTransaction(updates) {
-  const db = await getDatabase();
-  
-  return new Promise((resolve, reject) => {
-    let totalUpdated = 0;
-    
-    // Begin transaction
-    db.serialize(() => {
-      db.run('BEGIN TRANSACTION', (err) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-      });
-      
-      // Process each update
-      let completed = 0;
-      let hasError = false;
-      
-      updates.forEach((update) => {
-        if (hasError) return;
-        
-        const placeholders = update.from.map(() => '?').join(',');
-        const query = `
-          UPDATE expenses
-          SET place = ?
-          WHERE place IN (${placeholders})
-        `;
-        const params = [update.to, ...update.from];
-        
-        db.run(query, params, function(err) {
-          if (err) {
-            hasError = true;
-            // Rollback on error
-            db.run('ROLLBACK', () => {
-              reject(new Error(`Transaction failed: ${err.message}`));
-            });
-            return;
-          }
-          
-          totalUpdated += this.changes;
-          completed++;
-          
-          // If all updates completed successfully, commit
-          if (completed === updates.length && !hasError) {
-            db.run('COMMIT', (err) => {
-              if (err) {
-                db.run('ROLLBACK', () => {
-                  reject(new Error(`Commit failed: ${err.message}`));
-                });
-              } else {
-                resolve(totalUpdated);
-              }
-            });
-          }
-        });
-      });
-      
-      // Handle empty updates array
-      if (updates.length === 0) {
-        db.run('COMMIT', (err) => {
-          if (err) {
-            db.run('ROLLBACK', () => {
-              reject(new Error(`Commit failed: ${err.message}`));
-            });
-          } else {
-            resolve(0);
-          }
-        });
-      }
-    });
+  let totalUpdated = 0;
+  return runInTransaction(async ({ run }) => {
+    for (const update of updates) {
+      const placeholders = update.from.map(() => '?').join(',');
+      const query = `
+        UPDATE expenses
+        SET place = ?
+        WHERE place IN (${placeholders})
+      `;
+      const result = await run(query, [update.to, ...update.from]);
+      totalUpdated += result.changes;
+    }
+
+    return totalUpdated;
   });
 }
 

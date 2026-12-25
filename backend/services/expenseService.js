@@ -17,7 +17,6 @@ const expenseAggregationService = require('./expenseAggregationService');
 const expenseCategoryService = require('./expenseCategoryService');
 const activityLogService = require('./activityLogService');
 const { getDatabase, withTransaction } = require('../database/db');
-const dbHelper = require('../utils/dbHelper');
 const { fail } = require('../utils/httpError');
 
 /**
@@ -310,7 +309,7 @@ class ExpenseService {
   }
 
   /**
-   * Create one expense inside a transaction the caller holds (dbHelper.runInTransaction), so it commits or rolls
+   * Create one expense inside a transaction the caller holds (withTransaction), so it commits or rolls
    * back together with the caller's other writes; e.g. Bank Import adds an expense and links its bank
    * transaction as one step. Validation applies as usual. The activity log must wait
    * for the commit, so it is returned instead of written: call `logCreated()` after the transaction.
@@ -410,10 +409,10 @@ class ExpenseService {
     }
 
     const db = await getDatabase();
-    const created = await dbHelper.runInTransaction(async () => {
+    const created = await withTransaction(db, async (txDb) => {
       const expenses = [];
       for (const expenseData of expensesData) {
-        expenses.push(await this._createSingleExpense(expenseData, null, { dbConnection: db, skipSideEffects: true }));
+        expenses.push(await this._createSingleExpense(expenseData, null, { dbConnection: txDb, skipSideEffects: true }));
       }
       return expenses;
     });

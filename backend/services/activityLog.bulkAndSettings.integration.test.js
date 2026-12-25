@@ -9,7 +9,8 @@ const { createIsolatedTestDb, cleanupIsolatedTestDb } = require('../test/dbIsola
 jest.mock('../database/db');
 jest.mock('./activityLogService');
 
-const { getDatabase } = require('../database/db');
+const { getDatabase, withSharedDatabaseTransaction } = require('../database/db');
+const { withTransaction } = jest.requireActual('../database/db');
 const activityLogService = require('./activityLogService');
 const budgetService = require('./budgetService');
 const allocationService = require('./allocationService');
@@ -29,6 +30,7 @@ const eventsOfType = (type) => activityLogService.logEvent.mock.calls.filter(([e
 beforeAll(async () => {
   db = await createIsolatedTestDb();
   getDatabase.mockResolvedValue(db);
+  withSharedDatabaseTransaction.mockImplementation((operation) => withTransaction(db, operation));
 });
 
 afterAll(() => cleanupIsolatedTestDb(db));

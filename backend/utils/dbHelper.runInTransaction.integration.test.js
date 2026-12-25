@@ -9,8 +9,8 @@ jest.mock('../database/db', () => ({
   getDatabase: jest.fn()
 }));
 
-const { getDatabase } = require('../database/db');
-const { runInTransaction } = require('./dbHelper');
+const { getDatabase, withTransaction } = require('../database/db');
+const { execute, queryOne, runInTransaction, transaction } = require('./dbHelper');
 
 let db;
 
@@ -56,6 +56,30 @@ describe('runInTransaction', () => {
     await runInTransaction((tx) => insert(tx, 'kept'));
 
     expect(await names()).toEqual(['kept']);
+  });
+
+  test('ordinary helper reads and writes stay outside another request rollback', async () => {
+    let started;
+    let release;
+    const ready = new Promise(resolve => { started = resolve; });
+    const hold = new Promise(resolve => { release = resolve; });
+    const owner = runInTransaction(async (tx) => {
+      await insert(tx, 'private');
+      started();
+      await hold;
+      throw new Error('forced rollback');
+    });
+    await ready;
+    const read = queryOne("SELECT value FROM settings WHERE key = 'tx-test:private'");
+    const write = execute("INSERT INTO settings (key, value) VALUES ('tx-test:outside', 'x')");
+    // Let both helpers finish their connection lookup, then drain native SQLite work.
+    await Promise.resolve();
+    await new Promise(resolve => db.wait(resolve));
+    release();
+    await expect(owner).rejects.toThrow('forced rollback');
+    await expect(read).resolves.toBeNull();
+    await expect(write).resolves.toMatchObject({ changes: 1 });
+    expect(await names()).toEqual(['outside']);
   });
 
   test('transactions that overlap run one after the other instead of failing to begin', async () => {
@@ -118,6 +142,42 @@ describe('runInTransaction', () => {
     expect(await names()).toEqual(['outer', 'inner']);
   });
 
+  test('the shared helper rejects a different active connection instead of joining it', async () => {
+    const otherDb = await createIsolatedTestDb();
+    try {
+      await expect(withTransaction(otherDb, () =>
+        runInTransaction((inner) => insert(inner, 'wrong connection'))
+      )).rejects.toThrow('different database connection');
+      expect(await names()).toEqual([]);
+    } finally {
+      cleanupIsolatedTestDb(otherDb);
+    }
+  });
+
+  test('unawaited nested legacy calls stay inside the outer rollback', async () => {
+    await expect(runInTransaction(async (tx) => {
+      runInTransaction(async (inner) => {
+        await pause(20);
+        await insert(inner, 'unawaited nested');
+        throw new Error('nested legacy failure');
+      });
+    })).rejects.toThrow('nested legacy failure');
+
+    expect(await names()).toEqual([]);
+  });
+
+  test('unawaited nested transaction batches stay inside the outer rollback', async () => {
+    await expect(runInTransaction(async () => {
+      transaction([
+        { sql: "INSERT INTO settings (key, value) VALUES (?, 'x')", params: ['tx-test:unawaited batch'] }
+      ]);
+      await pause(20);
+      throw new Error('outer failed');
+    })).rejects.toThrow('outer failed');
+
+    expect(await names()).toEqual([]);
+  });
+
   test('work left running after the transaction ended starts a transaction of its own', async () => {
     let late;
     await runInTransaction(async (tx) => {
@@ -132,5 +192,22 @@ describe('runInTransaction', () => {
 
     expect(await names()).toEqual(['main', 'late']);
     expect((await get("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'tx-test:%'")).n).toBe(2);
+  });
+
+  test('transaction query batches use the shared transaction and roll back on failure', async () => {
+    const results = await transaction([
+      { sql: "INSERT INTO settings (key, value) VALUES (?, 'x')", params: ['tx-test:batch'] }
+    ]);
+
+    expect(results).toHaveLength(1);
+    expect(results[0].lastID).toEqual(expect.any(Number));
+    expect(results[0].changes).toBe(1);
+    await expect(transaction([
+      { sql: "INSERT INTO settings (key, value) VALUES (?, 'x')", params: ['tx-test:rolled back'] },
+      { sql: "INSERT INTO settings (key, value) VALUES (?, 'x')", params: ['tx-test:batch'] }
+    ])).rejects.toThrow();
+
+    expect(await names()).toEqual(['batch']);
+    await expect(transaction([])).resolves.toEqual([]);
   });
 });

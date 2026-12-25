@@ -1,5 +1,4 @@
-const { AsyncLocalStorage } = require('async_hooks');
-const { getDatabase } = require('../database/db');
+const { getDatabase, withSharedDatabaseTransaction } = require('../database/db');
 const logger = require('../config/logger');
 
 /**
@@ -75,53 +74,30 @@ async function execute(sql, params = []) {
  * @param {Array} queries - Array of {sql, params} objects
  * @returns {Promise<Array>} Array of results
  */
-async function transaction(queries) {
-  const db = await getDatabase();
-  return new Promise((resolve, reject) => {
-    db.serialize(() => {
-      db.run('BEGIN TRANSACTION', (err) => {
-        if (err) {
-          logger.error('Transaction begin failed:', err.message);
-          return reject(err);
-        }
-
-        const results = [];
-        let completed = 0;
-
-        queries.forEach((query, index) => {
-          db.run(query.sql, query.params || [], function(err) {
-            if (err) {
-              logger.error('Transaction query failed:', { 
-                index, 
-                sql: query.sql, 
-                params: query.params, 
-                error: err.message 
-              });
-              db.run('ROLLBACK');
-              return reject(err);
-            }
-
-            results[index] = {
-              lastID: this.lastID,
-              changes: this.changes
-            };
-
-            completed++;
-            if (completed === queries.length) {
-              db.run('COMMIT', (err) => {
-                if (err) {
-                  logger.error('Transaction commit failed:', err.message);
-                  db.run('ROLLBACK');
-                  return reject(err);
-                }
-                resolve(results);
-              });
-            }
+function transaction(queries) {
+  return withSharedDatabaseTransaction(async (txDb) => {
+    const results = [];
+    for (const [index, query] of queries.entries()) {
+      try {
+        results.push(await new Promise((resolve, reject) => {
+          txDb.run(query.sql, query.params || [], function (err) {
+            if (err) reject(err);
+            else resolve({ lastID: this.lastID, changes: this.changes });
           });
+        }));
+      } catch (error) {
+        logger.error('Transaction query failed:', {
+          index,
+          sql: query.sql,
+          params: query.params,
+          error: error.message
         });
-      });
-    });
-  });
+        throw error;
+      }
+    }
+
+    return results;
+  }, getDatabase);
 }
 
 /**
@@ -153,105 +129,35 @@ async function exists(table, whereClause, params = []) {
   return !!result;
 }
 
-/** Transactions waiting for the one open on the shared connection give up after this long. */
-const TRANSACTION_WAIT_MS = 30000;
-
-/** Tail of the queue of transactions: each one starts when the previous one has finished. */
-let transactionQueue = Promise.resolve();
-
-/** The transaction open in the current async flow, so a nested runInTransaction joins it instead of waiting for itself. */
-const openTransaction = new AsyncLocalStorage();
-
 /**
  * Run an async callback inside a database transaction.
- * Unlike `transaction()` which takes pre-defined SQL arrays, this accepts
- * an arbitrary async function, allowing complex multi-step operations
- * (e.g., SELECT then UPDATE) to be atomic.
+ * The callback receives promise-based query methods for compatibility with existing callers.
  *
- * The app has one shared connection and SQLite can't nest `BEGIN`, so transactions run one at a time: a second
- * caller (a bank sync while a payment is recorded) waits for the first instead of failing with "cannot start a
- * transaction within a transaction". A call made from inside a running callback joins that transaction.
- * Plain queries from other requests still share the connection, so keep callbacks short.
- *
- * @param {Function} fn - Async function to execute within the transaction.
+ * @param {Function} fn
  *   Receives `{ run, get, all }`; use them for every statement that belongs to the transaction.
  * @returns {Promise<*>} The return value of fn
  */
-async function runInTransaction(fn) {
-  const joined = openTransaction.getStore();
-  if (joined && joined.active) {
-    return fn(joined.tx);
-  }
-
-  const previous = transactionQueue;
-  let release;
-  transactionQueue = new Promise((resolve) => { release = resolve; });
-  try {
-    await waitForTurn(previous);
-    return await runExclusiveTransaction(fn);
-  } finally {
-    release();
-  }
-}
-
-async function waitForTurn(previous) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('The database is busy with another transaction. Try again.')), TRANSACTION_WAIT_MS);
-  });
-  try {
-    await Promise.race([previous, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function runExclusiveTransaction(fn) {
-  const db = await getDatabase();
-
-  const runSql = (sql, params = []) =>
-    new Promise((resolve, reject) => {
-      db.run(sql, params, function (err) {
+function runInTransaction(fn) {
+  return withSharedDatabaseTransaction((txDb) => fn({
+    run: (sql, params = []) => new Promise((resolve, reject) => {
+      txDb.run(sql, params, function (err) {
         if (err) reject(err);
         else resolve({ lastID: this.lastID, changes: this.changes });
       });
-    });
-
-  const getSql = (sql, params = []) =>
-    new Promise((resolve, reject) => {
-      db.get(sql, params, (err, row) => {
+    }),
+    get: (sql, params = []) => new Promise((resolve, reject) => {
+      txDb.get(sql, params, (err, row) => {
         if (err) reject(err);
         else resolve(row || null);
       });
-    });
-
-  const allSql = (sql, params = []) =>
-    new Promise((resolve, reject) => {
-      db.all(sql, params, (err, rows) => {
+    }),
+    all: (sql, params = []) => new Promise((resolve, reject) => {
+      txDb.all(sql, params, (err, rows) => {
         if (err) reject(err);
         else resolve(rows || []);
       });
-    });
-
-  const tx = { run: runSql, get: getSql, all: allSql };
-  const context = { tx, active: true };
-
-  await runSql('BEGIN TRANSACTION');
-  try {
-    const result = await openTransaction.run(context, () => fn(tx));
-    await runSql('COMMIT');
-    return result;
-  } catch (err) {
-    try {
-      await runSql('ROLLBACK');
-    } catch (rollbackErr) {
-      logger.error('Transaction rollback failed:', rollbackErr.message);
-    }
-    throw err;
-  } finally {
-    // Work the callback left running (not awaited) must not join a transaction that has ended
-    context.active = false;
-  }
+    })
+  }), getDatabase);
 }
 
 module.exports = {

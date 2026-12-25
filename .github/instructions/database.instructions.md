@@ -21,6 +21,42 @@ Background: `docs/DATABASE_MIGRATIONS.md`, `docs/DATABASE_SCHEMA.md`.
 - Index on a migration-added column in `schema.js`: `ALL_STATEMENTS` runs before `runMigrations()`, so startup fails on old DBs. Create that index inside the migration.
 - `runMigrations()` wraps each migration and its `schema_migrations` row in one transaction, so a failed migration leaves no partial change. Do not issue `BEGIN`/`COMMIT` inside a normal migration; one that must toggle `PRAGMA foreign_keys` sets `manageTransaction: true` and owns its transaction (see below).
 
+## Transactions
+
+Use `withTransaction(db, async (txDb) => { ... })` from `backend/database/db.js` for transaction callbacks. It queues
+transactions per connection and holds an exclusive operation lease from `BEGIN IMMEDIATE TRANSACTION` through
+commit or rollback. The callback receives the actual `sqlite3.Database` handle. Reads and writes made on that
+connection by other async contexts wait until the transaction ends; they cannot observe uncommitted rows or have
+their writes rolled back with it. Calls made in the transaction's async context run inside that transaction, and
+their statements are tracked until callbacks settle. A nested call on the same connection joins the open
+transaction; a nested rejection marks it rollback-only, even if the outer callback catches it. Joins do not create
+savepoints, so their writes roll back with the outer transaction. Await each statement to handle its result and
+preserve the intended order.
+
+`dbHelper.runInTransaction` and `dbHelper.transaction` preserve their legacy callback/query-array shapes through
+`withSharedDatabaseTransaction`. It registers nested work before awaiting the provider and verifies the returned
+handle matches the active transaction. Outside a transaction it resolves
+the process-wide connection and delegates to `withTransaction`. Retain these adapters only until their adopters are
+migrated in P1-T slice 2. Do not add a new raw
+`BEGIN`/`COMMIT` sequence or use raw transaction-control statements for request transactions; managed connections
+reject user-issued transaction control both outside and inside a `withTransaction` callback. The helper's own
+begin/commit/rollback commands bypass the public connection wrapper.
+
+The app's request paths use one shared managed connection. Its `run`, `get`, `all`, `each`, `map`, and `exec` calls and
+prepared-statement methods are gated against active transactions; `prepare` itself does not execute SQL. This
+protects work on that connection in other async contexts; it does not claim to coordinate unmanaged connections,
+other processes, or backup/restore file replacement beyond the lifecycle barrier in `closeDatabase`. Initialization
+migrations run before request use; migrations with `manageTransaction` retain their own transaction-control
+sequence. `closeDatabase` waits for queued work before checkpointing and closing; `getDatabase` waits for that close
+before opening a replacement, while calls from the active transaction context keep using its own handle. Closing
+from that transaction is rejected to avoid self-deadlock. During shutdown, new preparations outside the owner
+are rejected; existing statements can still finalize after queued uses. A failed native close rejects and
+retains the live connection for cleanup and retry. Initialization failures still close through
+`closeFailedConnection`.
+
+Statement callbacks retain their originating async context, including callbacks invoked after waiting for a transaction.
+Statements submitted in `serialize()` while a transaction owns the connection retain their submission order when released.
+
 ## Rebuilding a Referenced Table
 
 With `foreign_keys = ON`, `DROP TABLE` does an implicit `DELETE`: CASCADE children are deleted, SET NULL children are nulled, and no-action children make the drop fail. `PRAGMA foreign_keys` is a no-op inside a transaction, so a rebuild migration declares `manageTransaction: true` (otherwise `runMigrations()` has already opened one) and toggles it outside its own transaction:

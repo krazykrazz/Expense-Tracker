@@ -53,12 +53,6 @@ describe('ExpenseService transaction integration', () => {
     db = await getDatabase();
   });
 
-  afterAll(async () => {
-    if (db) {
-      await new Promise((resolve) => db.close(resolve));
-    }
-  });
-
   afterEach(async () => {
     jest.restoreAllMocks();
     await cleanupTxExpenses();

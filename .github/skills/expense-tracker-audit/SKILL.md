@@ -82,6 +82,11 @@ Past confirmed-true patterns on THIS repo:
   `await`ed, siblings are not and lack `.catch()` (e.g. `balance_override_applied`
   in `loanPaymentService.updatePayment` line ~318). Un-awaited + uncaught =
   unhandled rejection risk. Flag the inconsistency, pick one convention.
+- Fire-and-forget nested SQLite transactions can escape the outer unit of work if a
+  compatibility wrapper awaits `getDatabase()` before registering its join. Register
+  joins synchronously, wait for every joined operation, and make any nested rejection
+  rollback-only; test unawaited calls through each wrapper and preserve the first nested
+  failure even when the outer callback catches it.
 - `_getMortgageBalanceHistory` multi-payment-in-month bug: when 2+ payments occur
   in the same month, each payment's `interestAccrued` is set to the full month's
   interest (line ~512), double-counting interest for display. First payment should

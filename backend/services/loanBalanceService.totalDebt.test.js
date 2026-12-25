@@ -122,6 +122,16 @@ describe('LoanBalanceService.buildTotalDebtHistory', () => {
     expect(result[2]).toEqual({ year: 2024, month: 3, total_debt: 0, loan_count: 0 });
   });
 
+  test('does not count a loan as active after exact-cent monthly payments repay it', () => {
+    const result = build(
+      [snap(1, 2024, 1, 32.02)],
+      [pay(1, 2024, 2, 10), pay(1, 2024, 3, 22.02)],
+      2024, 3
+    );
+
+    expect(result.at(-1)).toEqual({ year: 2024, month: 3, total_debt: 0, loan_count: 0 });
+  });
+
   test('crosses year boundaries and returns months in chronological order', () => {
     const result = build([snap(1, 2024, 11, 300)], [pay(1, 2025, 1, 50)], 2025, 2);
 

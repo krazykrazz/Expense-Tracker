@@ -1,6 +1,7 @@
 const activityLogRepository = require('../repositories/activityLogRepository');
 const settingsService = require('./settingsService');
 const logger = require('../config/logger');
+const { fail } = require('../utils/httpError');
 const { getTabId } = require('../utils/requestContext');
 
 // Track last cleanup run
@@ -89,6 +90,13 @@ async function logEvent(eventType, entityType, entityId, userAction, metadata) {
  * @returns {Promise<{events: Array, total: number, limit: number, offset: number}>}
  */
 async function getRecentEvents(limit = 50, offset = 0) {
+  if (limit < 1 || limit > 200) {
+    throw fail('Invalid limit parameter. Must be between 1 and 200.', 400);
+  }
+  if (offset < 0) {
+    throw fail('Invalid offset parameter. Must be non-negative.', 400);
+  }
+
   try {
     // Fetch events and total count
     const [events, total] = await Promise.all([
@@ -110,7 +118,7 @@ async function getRecentEvents(limit = 50, offset = 0) {
     };
   } catch (error) {
     logger.error('Activity log: Failed to retrieve events', { error, limit, offset });
-    throw error;
+    throw fail('Failed to fetch activity log events', 500, { cause: error });
   }
 }
 
@@ -208,7 +216,7 @@ async function getCleanupStats() {
     };
   } catch (error) {
     logger.error('Activity log: Failed to get cleanup stats', { error });
-    throw error;
+    throw fail('Failed to fetch cleanup statistics', 500, { cause: error });
   }
 }
 

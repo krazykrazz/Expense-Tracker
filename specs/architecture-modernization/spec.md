@@ -848,10 +848,18 @@ controller's existing error handling is tracked by P1-E.
 
 An agent-operated two-page check used an isolated synthetic database and production-built frontend: creating a
 medical expense assigned to a synthetic person in one page updated the second page's expense, person and totals
-without a reload. This was not a human manual check. The full backend suite was stopped after four suites timed out;
+without a reload. The user subsequently confirmed the human check passed: page two updated without a reload.
+The isolated preview was stopped and removed. The full backend suite was stopped after four suites timed out;
 the full-suite result is unresolved. The four timed-out suites passed individually and sequentially: prediction
 core PBT 11/11, fixed-expense PBT 10/10, expense-controller PBT 8/8, and loan-balance activity integration 10/10.
 Their isolated passes do not establish the timeout cause.
+
+Retrospective synthetic write latency comparison: the baseline service from `9f4c69f4` and final service shared
+the current facade and an isolated file-backed test database, with alternating order, 10 warmups and five rounds
+of 50 samples per variant. Median-of-round p50/p95 milliseconds before → after: single month 20.6062/27.5856 →
+14.4049/20.9837; two future months 71.5849/88.7036 → 34.5795/47.5772. Activity logging ran without SSE
+clients. The gate specifies no regression but no numeric tolerance; this local synthetic comparison shows none
+for these cases and does not establish production latency or concurrent throughput.
 
 **In review: P1-E `fixedExpenseController` (2026-12-25).** The user authorized retrospective synthetic baselines for
 this work only; characterization and measurements were performed after implementation, not before. Eleven route

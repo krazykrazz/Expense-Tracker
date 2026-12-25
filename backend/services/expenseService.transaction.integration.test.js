@@ -1,5 +1,7 @@
 const expenseService = require('./expenseService');
 const expenseRepository = require('../repositories/expenseRepository');
+const peopleRepository = require('../repositories/peopleRepository');
+const activityLogService = require('./activityLogService');
 const { getDatabase } = require('../database/db');
 
 function dbGet(db, sql, params = []) {
@@ -55,7 +57,39 @@ describe('ExpenseService transaction integration', () => {
 
   afterEach(async () => {
     jest.restoreAllMocks();
+    activityLogService.setSseService(null);
     await cleanupTxExpenses();
+  });
+
+  test.each([0, 2])('creation with people preserves rows and events for %i future months', async (futureMonths) => {
+    const person = await peopleRepository.create({ name: 'TX_SYNTHETIC_PERSON' });
+    const broadcast = jest.fn().mockResolvedValue(undefined);
+    activityLogService.setSseService({ broadcast });
+    try {
+      const cardBefore = await dbGet(db, "SELECT current_balance FROM payment_methods WHERE display_name = 'Credit Card'");
+      const result = await expenseService.createExpenseWithPeople({
+        date: '2090-01-31',
+        place: 'TX_ROLLBACK_CHARACTERIZATION',
+        amount: 42.25,
+        type: 'Tax - Medical',
+        method: 'Credit Card'
+      }, [{ personId: person.id, amount: 42.25 }], futureMonths, 'synthetic-tab');
+      const expenses = futureMonths ? [result.expense, ...result.futureExpenses] : [result];
+      expect(expenses.map(expense => expense.date)).toEqual(
+        ['2090-01-31', '2090-02-28', '2090-03-31'].slice(0, futureMonths + 1)
+      );
+      for (const expense of expenses) {
+        expect(expense.people).toEqual([expect.objectContaining({ id: person.id, amount: 42.25, originalAmount: 42.25 })]);
+        const rows = await dbAll(db, 'SELECT event_type FROM activity_logs WHERE entity_type = ? AND entity_id = ?', ['expense', expense.id]);
+        expect(rows).toEqual([{ event_type: 'expense_added' }]);
+      }
+      expect(broadcast).toHaveBeenCalledTimes(futureMonths + 1);
+      expect(broadcast).toHaveBeenCalledWith('expense', 'synthetic-tab');
+      const cardAfter = await dbGet(db, "SELECT current_balance FROM payment_methods WHERE display_name = 'Credit Card'");
+      expect(cardAfter.current_balance).toBe(cardBefore.current_balance);
+    } finally {
+      await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
+    }
   });
 
   test('createExpense with future months rolls back inserted expenses and card balance on failure', async () => {

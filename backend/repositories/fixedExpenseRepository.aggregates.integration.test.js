@@ -12,6 +12,11 @@ describe('fixed expense aggregates', () => {
   afterEach(cleanup);
 
   test('returns empty totals when no expenses exist for the month', async () => {
+    await run(
+      'INSERT INTO fixed_expenses (year, month, name, amount, category, payment_type) VALUES (?, ?, ?, ?, ?, ?)',
+      [2097, 12, 'Aggregate synthetic other month', 50, 'Home', 'Bank']
+    );
+
     await expect(fixedExpenseRepository.getTotalFixedExpenses(2097, 11)).resolves.toBe(0);
     await expect(fixedExpenseRepository.getCategoryTotals(2097, 11)).resolves.toEqual({});
     await expect(fixedExpenseRepository.getPaymentTypeTotals(2097, 11)).resolves.toEqual({});

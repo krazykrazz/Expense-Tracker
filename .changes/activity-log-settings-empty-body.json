@@ -1,0 +1,4 @@
+{
+  "type": "fixed",
+  "summary": "An empty activity-log settings update now returns a validation error instead of an internal-server error."
+}

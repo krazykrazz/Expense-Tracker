@@ -257,33 +257,33 @@ Measured by `scripts/report-arch-metrics.js` (A0.1) on 2026-12-11 over non-test 
 `arch-budget.json` through `scripts/check-arch-budget.js` (`npm run arch:check`). Counts are occurrences, not lines.
 Rows marked *manual* aren't automated: their phase checks them in its acceptance criteria.
 
-| Metric (`arch-budget.json` key) | Baseline | Target | Phase |
-|---|---|---|---|
-| Controller error-text matches (`backend.controllerMessageMatches`) | 122 | 0 | P1-E |
-| Controller `catch` blocks (`backend.controllerCatchBlocks`) | 170 (148 after sync slice) | ≤ 5, documented | P1-E |
-| Controller `res.status(400)` (`backend.controllerStatus400`) | 314 | 0 | P1-E/V |
-| Raw `BEGIN` outside the helpers and migrations (`backend.rawTransactionStatements`) | 3 (`expensePeopleRepository` ×2, `placeNameRepository`) | 0 | P1-T |
-| SQL `SUM(` not in `ROUND(` (`backend.sqlSumWithoutRound`; `arch:not-money` marks count sums) | 72 | 0 | P1-M |
-| Backend files > 800 lines (`backend.filesOver800Lines`) | 8 | 0 | P5-S |
-| Controllers importing repositories / `db` (`backend.controllersImporting*`) | 5 / 1 | 0 / 0 | P5-D |
-| `new CustomEvent(` (`frontend.windowCustomEvents`) | 20 | 0 | P2 |
-| `console.*` outside the logger (`frontend.consoleCalls`) | 1 (`utils/errorHandler.js`) | 0 | P2.4 |
-| `window.confirm`/`alert` (`frontend.browserDialogs`) | 11 | 0 | P3.C |
-| Index keys (`frontend.arrayIndexKeys`) | 39 | 0 | P3.1/P4-B |
-| Hand-rolled overlays (`frontend.handRolledOverlays`) | 39 | 0 | P3.3 |
-| Component files > 400 lines (`frontend.componentFilesOver400Lines`) | 25 | 0 | P3.1 |
-| Inline `style={{}}` (`frontend.inlineStyles`) | 62 | dynamic values only | P4-B |
-| Hex colours outside `variables.css` (`css.hexColors`) | 1,741 | 0 | P4-B |
-| `!important` (`css.importantDeclarations`) | 72 | ≤ 5, documented | P4-B |
-| `[data-theme='dark']` outside `variables.css` (`css.darkThemeOverrides`) | 66 | 0 | P4-B |
-| Distinct font sizes (`css.distinctFontSizes`) | 93 | ≤ 8 tokens | P4-A |
-| `@media` rules (`css.mediaQueries`) | 268 | 3 breakpoint tokens + container queries | P4-B |
-| CSS lines (`css.lines`, reported only: features add CSS) | 40,610 (281 kB up-front) | < 15k (estimate) | P4-B |
-| ESLint warnings (CI `--max-warnings`) | 491 (cap lowered from 514 in A0.1) | per [ledger](#lint-ratchet-ledger) | all |
-| `useEffect`-driven fetches in components | *manual* | 0 outside query hooks | P2.3 |
-| Cross-domain deep imports | *manual* until P5-D adds the boundaries rule | 0 | P5-D |
-| Mutating routes without a domain event | *manual* until P5-B's route-walk test | 0 | P5-B |
-| Cold `/api/analytics/anomalies` (prod copy) | 1.25 s | < 500 ms | P5-A |
+| Metric (`arch-budget.json` key) | Baseline | Current (2026-12-24) | Target | Phase |
+|---|---|---|---|---|
+| Controller error-text matches (`backend.controllerMessageMatches`) | 122 | 113 | 0 | P1-E |
+| Controller `catch` blocks (`backend.controllerCatchBlocks`) | 170 (148 after sync slice) | 136 | ≤ 5, documented | P1-E |
+| Controller `res.status(400)` (`backend.controllerStatus400`) | 314 | 256 | 0 | P1-E/V |
+| Raw `BEGIN` outside the helpers and migrations (`backend.rawTransactionStatements`) | 3 (`expensePeopleRepository` ×2, `placeNameRepository`) | 3 | 0 | P1-T |
+| SQL `SUM(` not in `ROUND(` (`backend.sqlSumWithoutRound`; `arch:not-money` marks count sums) | 72 | 68 | 0 | P1-M |
+| Backend files > 800 lines (`backend.filesOver800Lines`) | 8 | 7 | 0 | P5-S |
+| Controllers importing repositories / `db` (`backend.controllersImporting*`) | 5 / 1 | 5 / 1 | 0 / 0 | P5-D |
+| `new CustomEvent(` (`frontend.windowCustomEvents`) | 20 | 18 | 0 | P2 |
+| `console.*` outside the logger (`frontend.consoleCalls`) | 1 (`utils/errorHandler.js`) | 1 | 0 | P2.4 |
+| `window.confirm`/`alert` (`frontend.browserDialogs`) | 11 | 10 | 0 | P3.C |
+| Index keys (`frontend.arrayIndexKeys`) | 39 | 33 | 0 | P3.1/P4-B |
+| Hand-rolled overlays (`frontend.handRolledOverlays`) | 39 | 38 | 0 | P3.3 |
+| Component files > 400 lines (`frontend.componentFilesOver400Lines`) | 25 | 24 | 0 | P3.1 |
+| Inline `style={{}}` (`frontend.inlineStyles`) | 62 | 61 | dynamic values only | P4-B |
+| Hex colours outside `variables.css` (`css.hexColors`) | 1,741 | 1,589 | 0 | P4-B |
+| `!important` (`css.importantDeclarations`) | 72 | 69 | ≤ 5, documented | P4-B |
+| `[data-theme='dark']` outside `variables.css` (`css.darkThemeOverrides`) | 66 | 66 | 0 | P4-B |
+| Distinct font sizes (`css.distinctFontSizes`) | 93 | 93 | ≤ 8 tokens | P4-A |
+| `@media` rules (`css.mediaQueries`) | 268 | 259 | 3 breakpoint tokens + container queries | P4-B |
+| CSS lines (`css.lines`, reported only: features add CSS) | 40,610 (281 kB up-front) | — | < 15k (estimate) | P4-B |
+| ESLint warnings (CI `--max-warnings`) | 491 (cap lowered from 514 in A0.1) | — | per [ledger](#lint-ratchet-ledger) | all |
+| `useEffect`-driven fetches in components | *manual* | — | 0 outside query hooks | P2.3 |
+| Cross-domain deep imports | *manual* until P5-D adds the boundaries rule | — | 0 | P5-D |
+| Mutating routes without a domain event | *manual* until P5-B's route-walk test | — | 0 | P5-B |
+| Cold `/api/analytics/anomalies` (prod copy) | 1.25 s | — | < 500 ms | P5-A |
 
 > **Corrections found by A0.1's G1 step** (the review's PowerShell counts were line-based or used loose patterns):
 > frontend `console.*` is **1**, not 70 (the logger migration part of R7 is essentially done; P2.4's remaining work is the
@@ -393,9 +393,10 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
   a specific one (e.g. "Billing cycle record already exists for this period").
 - **Per controller (one PR each):** services throw `fail(msg, 400|404|409)` for expected failures; handlers become
   `asyncHandler(async …)` with no `try/catch`; dead message-matching branches are removed.
-- **Order:** `peopleController`, `billingCycleController`, `settingsController`, `reminderController`, and
-  `placeNameController` are done. Continue with `syncController` → `investmentController` → remaining controllers
-  smallest first; `categoryController` has nothing to migrate.
+- **Order:** `peopleController`, `billingCycleController`, `settingsController`, `reminderController`,
+  `placeNameController`, `syncController`, `investmentController`, and `merchantAnalyticsController` are done.
+  `activityLogController` is the current slice. Continue with remaining controllers smallest first;
+  `categoryController` has nothing to migrate.
 - **R12 inside the expense controller slice:** the `createExpense` catch logs the original error, keeps a 4xx
   `statusCode` and message when present, and wraps with `new Error(msg, { cause })` otherwise.
 - **AC per controller:** 0 `catch`, 0 `error.message` matches, identical status codes and bodies (zero assertion changes).
@@ -797,7 +798,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.3 | PR template with quality gate | ✅ Done | #627 | |
 | A0.4 | Prettier (D7) | ☐ | | |
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
-| P1-E | Errors (R9 + R12) | ◐ | | People, billing-cycle, settings, reminder and place-name controller migrations are done. The sync controller migration was merged under the user-approved independent-review exception; model-family identity remains unverified. Investment controller (#25) is done. Merchant analytics controller is the current P1-E slice; continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
+| P1-E | Errors (R9 + R12) | ◐ | #27 | People, billing-cycle, settings, reminder, place-name, sync, investment and merchant-analytics controller migrations are done. The sync controller migration was merged under the user-approved independent-review exception; model-family identity remains unverified. `activityLogController` is the current P1-E slice; continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
 | P1-T | One transaction path (R11, D8) | ☐ | | |
 | P1-M | Rounded aggregates + money math | ◐ | #23 | M1.1 is partial: `incomeRepository` and `creditCardPaymentRepository` round their money aggregates in SQLite; exact-cent properties cover both repositories. The unrounded-SUM metric moved 72 → 68. Other repositories/services remain; M1.2/M1.3 and the P1-M2 decision are pending. |
@@ -827,7 +828,8 @@ One entry per merged slice (G7). Newest first.
 
 | Date | Slice | PR | Baseline → after | Review (H/M fixed, L accepted) | Found, not fixed → destination |
 |---|---|---|---|---|---|
-| 2026-12-24 | P1-E `merchantAnalyticsController` (+ `merchantAnalyticsService` validation) | pending | Current-main baseline → after: controller message matches 116 → 116, catches 144 → 140, `status(400)` 266 → 261; `sqlSumWithoutRound` remains 68. Route characterization tests passed 11/11 before and after the migration; merchant service PBT suites 3/3 with 12/12 tests. The controller now uses `asyncHandler`; expected period/sort/month and not-found failures use typed service errors; unexpected failures retain generic 500 responses. `npm run test:unit:parallel`: 231/231 suites and 3,479/3,479 tests; root lint passes with 0 errors, `arch:tighten`/`arch:check` and PBT guardrails pass. | Independent code review: no actionable findings; model-family identity remains unavailable under the user-approved exception. | Shared request schemas and repository-side month-range validation (R14) remain P1-V, after all P1-E slices. |
+| 2026-12-24 | P1-E `activityLogController` (+ activity-log and retention-settings service validation) | pending | Current-main baseline → after: controller message matches 116 → 113, catches 140 → 136, `status(400)` 261 → 256; `sqlSumWithoutRound` remains 68. Eleven existing route-characterization cases passed before implementation; an empty request body exposed a 500 and now returns 400. The handlers use `asyncHandler`; expected validation errors use `fail()`, and legacy safe 500 messages remain unchanged. After integrating v2.0.2, focused controller/service/PBT tests passed 164/164; two activity-service integration suites passed 15/15 separately. Root lint passed with 0 errors and 464 warnings; `arch:tighten`, `arch:check`, PBT guardrails, and change-file validation passed. A full local unit run had 6 failing suites (12 tests); the two affected activity-service suites passed separately, and CI remains required. | Independent code review: no significant issues; model-family identity remains unavailable under the user-approved exception. | Shared request schemas and stricter pagination parsing remain P1-V, after all P1-E slices. Local full-suite failures require CI verification. |
+| 2026-12-24 | P1-E `merchantAnalyticsController` (+ `merchantAnalyticsService` validation) | #27 | Current-main baseline → after: controller message matches 116 → 116, catches 144 → 140, `status(400)` 266 → 261; `sqlSumWithoutRound` remains 68. Route characterization tests passed 11/11 before and after the migration; merchant service PBT suites 3/3 with 12/12 tests. The controller now uses `asyncHandler`; expected period/sort/month and not-found failures use typed service errors; unexpected failures retain generic 500 responses. `npm run test:unit:parallel`: 231/231 suites and 3,479/3,479 tests; root lint passes with 0 errors, `arch:tighten`/`arch:check` and PBT guardrails pass. | Independent code review: no actionable findings; model-family identity remains unavailable under the user-approved exception. | Shared request schemas and repository-side month-range validation (R14) remain P1-V, after all P1-E slices. |
 | 2026-12-24 | P1-E `investmentController` (+ `investmentService` validation) | #25 | Current-main baseline after #23 → after: controller message matches 116 → 116, catches 148 → 144, `status(400)` 272 → 266; `sqlSumWithoutRound` remains 68. The 14 route characterization tests passed before implementation; focused route + service suites 65/65. Controller migration returns typed 400/404 errors through `fail()`/`asyncHandler`; unexpected failures return a generic 500 outside development. Root lint passed and touched-file ESLint is clean. `arch:tighten` + `arch:check` pass. Existing isolated read-only copy benchmark: 12 investments, 77 value rows, one query/request; p50/p95 before 0.563/6.407 ms, after 0.556/6.416 ms. No production data was modified and no names or amounts were output. After integrating #23, backend unit suite: 230/230 suites and 3,468/3,468 tests passed (214.156 s). The confirmed partial-numeric path-ID parsing pattern was added to the audit skill. | Independent review: one Medium fixed (strict positive, safe integer path IDs); model-family identity remains unverified under the user-approved exception. | Broader shared path/query/body schemas remain in P1-V, after all P1-E slices. |
 | 2026-12-24 | P1-M1.1 `creditCardPaymentRepository` | #23 | `backend.sqlSumWithoutRound` 69 → 68; the existing inclusive-range/empty-result characterization passed before and after the change. The exact-cent case `0.1 + 0.2` failed before implementation and passes with SQL `ROUND`; targeted repository suites 6/6. Lint: 0 errors, 464 warnings; no touched-file warnings. Architecture ratchet and PBT guardrails pass. Two production data sources were opened read-only; only payment method ID, amount and date were copied to ephemeral in-memory SQLite. No values were output. One query per aggregate, query plan unchanged. Median-of-five p50/p95 (ms) across 250 samples per variant, before → after: memory copy 1 0.0391/0.0770 → 0.0383/0.0583; memory copy 2 0.0518/0.0931 → 0.0469/0.0981. No meaningful latency regression. | Independent code-review agent: no significant issues; security-review agent: no vulnerabilities. The user-approved one-work exception applies; implementation/reviewer model-family difference is unverified, so no cross-family claim is made. | Existing shared-connection transaction join/rollback risk remains tracked under P1-T/F4; this read-only slice does not change it or claim transaction isolation. |
 | 2026-12-24 | P1-M1.1 `incomeRepository` | #659 | On integrated main (`c556c071`, including #657 and #658), `backend.sqlSumWithoutRound` 72 → 69; arch budget tightened to 69. Three income money sums use `roundMoney`/SQLite `ROUND`, with exact-cent property coverage including empty-result behavior. Characterization tests passed before implementation; targeted income suites 19/19. Lint: 0 errors, 464 warnings before and after; no touched-file warnings. `arch:check` and PBT guardrails pass. Read-only production-volume snapshot via an ephemeral network-disabled 1 CPU/256 MiB helper with a read-only volume mount; `VACUUM INTO` used helper overlay only, no production data changed, and no amounts/names were output. 301 rows; busiest month/year 9/73; one query per aggregate; five rounds × 250 samples/version. Median-of-five p50/p95 (ms), before → after: monthly gross 0.188/0.335 → 0.192/0.362; month category 0.239/0.501 → 0.235/0.468; yearly category/grand total 0.248/0.480 → 0.259/0.483. No meaningful latency regression. | Independent code-review agent: no significant issues found. User-approved model-family exception: implementation/reviewer family difference remains unverified; no cross-family claim is made. | Remaining unrounded SUMs in other repositories/services require classification and later M1.1 slices. M1.2/M1.3 remain pending; P1-M2 intentionally undecided until all M1 slices finish. |

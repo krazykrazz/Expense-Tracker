@@ -2,9 +2,8 @@ const request = require('supertest');
 const fc = require('fast-check');
 const { getDatabase } = require('../database/db');
 const activityLogRepository = require('../repositories/activityLogRepository');
-const activityLogController = require('./activityLogController');
 const settingsService = require('../services/settingsService');
-const logger = require('../config/logger');
+const { fail } = require('../utils/httpError');
 
 // Mock dependencies for unit tests
 jest.mock('../services/settingsService');
@@ -282,140 +281,60 @@ describe('Activity Log Controller - Property-Based Tests', () => {
      * always contain both maxAgeDays and maxCount fields with integer values.
      */
 
-    // Arbitrary for valid retention settings
     const validSettingsArbitrary = fc.record({
       maxAgeDays: fc.integer({ min: 7, max: 365 }),
       maxCount: fc.integer({ min: 100, max: 10000 })
     });
 
-    it('GET settings response always contains maxAgeDays and maxCount as integers', async () => {
+    it('GET settings response always contains integer retention values', async () => {
       await fc.assert(
         fc.asyncProperty(validSettingsArbitrary, async (settings) => {
-          // Setup
-          const req = {};
-          const res = {
-            json: jest.fn(),
-            status: jest.fn().mockReturnThis()
-          };
-          
           settingsService.getRetentionSettings.mockResolvedValue(settings);
 
-          // Execute
-          await activityLogController.getSettings(req, res);
+          const response = await request(app).get('/api/activity-logs/settings');
 
-          // Verify response structure
-          expect(res.json).toHaveBeenCalledTimes(1);
-          const response = res.json.mock.calls[0][0];
-
-          // Assert response contains both fields
-          expect(response).toHaveProperty('maxAgeDays');
-          expect(response).toHaveProperty('maxCount');
-
-          // Assert both fields are integers
-          expect(Number.isInteger(response.maxAgeDays)).toBe(true);
-          expect(Number.isInteger(response.maxCount)).toBe(true);
-
-          // Assert values match what service returned
-          expect(response.maxAgeDays).toBe(settings.maxAgeDays);
-          expect(response.maxCount).toBe(settings.maxCount);
-
-          // Assert no error status was set
-          expect(res.status).not.toHaveBeenCalled();
+          expect(response.status).toBe(200);
+          expect(Number.isInteger(response.body.maxAgeDays)).toBe(true);
+          expect(Number.isInteger(response.body.maxCount)).toBe(true);
+          expect(response.body).toEqual(settings);
         }),
         { numRuns: 100 }
       );
     });
 
-    it('PUT settings response contains maxAgeDays and maxCount as integers', async () => {
+    it('PUT settings response contains integer retention values', async () => {
       await fc.assert(
         fc.asyncProperty(validSettingsArbitrary, async (settings) => {
-          // Setup
-          const req = {
-            body: {
-              maxAgeDays: settings.maxAgeDays,
-              maxCount: settings.maxCount
-            }
-          };
-          const res = {
-            json: jest.fn(),
-            status: jest.fn().mockReturnThis()
-          };
-          
           settingsService.updateRetentionSettings.mockResolvedValue(settings);
 
-          // Execute
-          await activityLogController.updateSettings(req, res);
+          const response = await request(app)
+            .put('/api/activity-logs/settings')
+            .send(settings);
 
-          // Verify response structure
-          expect(res.json).toHaveBeenCalledTimes(1);
-          const response = res.json.mock.calls[0][0];
-
-          // Assert response contains both fields
-          expect(response).toHaveProperty('maxAgeDays');
-          expect(response).toHaveProperty('maxCount');
-
-          // Assert both fields are integers
-          expect(Number.isInteger(response.maxAgeDays)).toBe(true);
-          expect(Number.isInteger(response.maxCount)).toBe(true);
-
-          // Assert values match what was updated
-          expect(response.maxAgeDays).toBe(settings.maxAgeDays);
-          expect(response.maxCount).toBe(settings.maxCount);
-
-          // Assert response includes success message
-          expect(response).toHaveProperty('message');
-          expect(typeof response.message).toBe('string');
-
-          // Assert no error status was set
-          expect(res.status).not.toHaveBeenCalledWith(400);
-          expect(res.status).not.toHaveBeenCalledWith(500);
+          expect(response.status).toBe(200);
+          expect(Number.isInteger(response.body.maxAgeDays)).toBe(true);
+          expect(Number.isInteger(response.body.maxCount)).toBe(true);
+          expect(response.body).toEqual({
+            ...settings,
+            message: 'Retention settings updated successfully'
+          });
         }),
         { numRuns: 100 }
       );
     });
 
-    it('Response structure is consistent across different valid settings', async () => {
+    it('GET response structure is consistent across valid retention settings', async () => {
       await fc.assert(
-        fc.asyncProperty(
-          validSettingsArbitrary,
-          validSettingsArbitrary,
-          async (settings1, settings2) => {
-            // Test GET endpoint with first settings
-            const req1 = {};
-            const res1 = {
-              json: jest.fn(),
-              status: jest.fn().mockReturnThis()
-            };
-            settingsService.getRetentionSettings.mockResolvedValue(settings1);
-            await activityLogController.getSettings(req1, res1);
-            const response1 = res1.json.mock.calls[0][0];
+        fc.asyncProperty(validSettingsArbitrary, validSettingsArbitrary, async (settings1, settings2) => {
+          settingsService.getRetentionSettings.mockResolvedValueOnce(settings1).mockResolvedValueOnce(settings2);
 
-            // Test GET endpoint with second settings
-            const req2 = {};
-            const res2 = {
-              json: jest.fn(),
-              status: jest.fn().mockReturnThis()
-            };
-            settingsService.getRetentionSettings.mockResolvedValue(settings2);
-            await activityLogController.getSettings(req2, res2);
-            const response2 = res2.json.mock.calls[0][0];
+          const response1 = await request(app).get('/api/activity-logs/settings');
+          const response2 = await request(app).get('/api/activity-logs/settings');
 
-            // Assert both responses have the same structure
-            expect(Object.keys(response1).sort()).toEqual(Object.keys(response2).sort());
-            
-            // Assert both have the required fields
-            expect(response1).toHaveProperty('maxAgeDays');
-            expect(response1).toHaveProperty('maxCount');
-            expect(response2).toHaveProperty('maxAgeDays');
-            expect(response2).toHaveProperty('maxCount');
-
-            // Assert all values are integers
-            expect(Number.isInteger(response1.maxAgeDays)).toBe(true);
-            expect(Number.isInteger(response1.maxCount)).toBe(true);
-            expect(Number.isInteger(response2.maxAgeDays)).toBe(true);
-            expect(Number.isInteger(response2.maxCount)).toBe(true);
-          }
-        ),
+          expect(Object.keys(response1.body).sort()).toEqual(Object.keys(response2.body).sort());
+          expect(response1.body).toEqual(settings1);
+          expect(response2.body).toEqual(settings2);
+        }),
         { numRuns: 100 }
       );
     });
@@ -461,54 +380,24 @@ describe('Activity Log Controller - Property-Based Tests', () => {
           invalidMaxAgeDaysArbitrary,
           validMaxCountArbitrary,
           async (invalidMaxAgeDays, validMaxCount) => {
-            // Setup
-            const req = {
-              body: {
-                maxAgeDays: invalidMaxAgeDays,
-                maxCount: validMaxCount
+            if (invalidMaxAgeDays !== null && invalidMaxAgeDays !== undefined) {
+              let error;
+              if (typeof invalidMaxAgeDays !== 'number' || Number.isNaN(invalidMaxAgeDays)) {
+                error = 'maxAgeDays must be a number';
+              } else if (!Number.isInteger(invalidMaxAgeDays)) {
+                error = 'maxAgeDays must be an integer';
+              } else {
+                error = 'maxAgeDays must be between 7 and 365';
               }
-            };
-            const res = {
-              json: jest.fn(),
-              status: jest.fn().mockReturnThis()
-            };
-
-            // Mock service to throw validation error
-            if (invalidMaxAgeDays === null || invalidMaxAgeDays === undefined) {
-              // Controller handles null/undefined before calling service
-              settingsService.updateRetentionSettings.mockImplementation(() => {
-                throw new Error('Should not be called');
-              });
-            } else if (typeof invalidMaxAgeDays !== 'number') {
-              settingsService.updateRetentionSettings.mockRejectedValue(
-                new Error('maxAgeDays must be a number')
-              );
-            } else if (!Number.isInteger(invalidMaxAgeDays)) {
-              settingsService.updateRetentionSettings.mockRejectedValue(
-                new Error('maxAgeDays must be an integer')
-              );
-            } else {
-              settingsService.updateRetentionSettings.mockRejectedValue(
-                new Error('maxAgeDays must be between 7 and 365')
-              );
+              settingsService.updateRetentionSettings.mockRejectedValue(fail(error, 400));
             }
 
-            // Execute
-            await activityLogController.updateSettings(req, res);
+            const response = await request(app)
+              .put('/api/activity-logs/settings')
+              .send({ maxAgeDays: invalidMaxAgeDays, maxCount: validMaxCount });
 
-            // Verify 400 status code
-            expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledTimes(1);
-
-            const response = res.json.mock.calls[0][0];
-            
-            // Assert error message exists
-            expect(response).toHaveProperty('error');
-            expect(typeof response.error).toBe('string');
-            expect(response.error.length).toBeGreaterThan(0);
-
-            // Assert error message mentions the field
-            expect(response.error.toLowerCase()).toContain('maxagedays');
+            expect(response.status).toBe(400);
+            expect(response.body.error.toLowerCase()).toContain('maxagedays');
           }
         ),
         { numRuns: 100 }
@@ -521,54 +410,24 @@ describe('Activity Log Controller - Property-Based Tests', () => {
           validMaxAgeDaysArbitrary,
           invalidMaxCountArbitrary,
           async (validMaxAgeDays, invalidMaxCount) => {
-            // Setup
-            const req = {
-              body: {
-                maxAgeDays: validMaxAgeDays,
-                maxCount: invalidMaxCount
+            if (invalidMaxCount !== null && invalidMaxCount !== undefined) {
+              let error;
+              if (typeof invalidMaxCount !== 'number' || Number.isNaN(invalidMaxCount)) {
+                error = 'maxCount must be a number';
+              } else if (!Number.isInteger(invalidMaxCount)) {
+                error = 'maxCount must be an integer';
+              } else {
+                error = 'maxCount must be between 100 and 10000';
               }
-            };
-            const res = {
-              json: jest.fn(),
-              status: jest.fn().mockReturnThis()
-            };
-
-            // Mock service to throw validation error
-            if (invalidMaxCount === null || invalidMaxCount === undefined) {
-              // Controller handles null/undefined before calling service
-              settingsService.updateRetentionSettings.mockImplementation(() => {
-                throw new Error('Should not be called');
-              });
-            } else if (typeof invalidMaxCount !== 'number') {
-              settingsService.updateRetentionSettings.mockRejectedValue(
-                new Error('maxCount must be a number')
-              );
-            } else if (!Number.isInteger(invalidMaxCount)) {
-              settingsService.updateRetentionSettings.mockRejectedValue(
-                new Error('maxCount must be an integer')
-              );
-            } else {
-              settingsService.updateRetentionSettings.mockRejectedValue(
-                new Error('maxCount must be between 100 and 10000')
-              );
+              settingsService.updateRetentionSettings.mockRejectedValue(fail(error, 400));
             }
 
-            // Execute
-            await activityLogController.updateSettings(req, res);
+            const response = await request(app)
+              .put('/api/activity-logs/settings')
+              .send({ maxAgeDays: validMaxAgeDays, maxCount: invalidMaxCount });
 
-            // Verify 400 status code
-            expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledTimes(1);
-
-            const response = res.json.mock.calls[0][0];
-            
-            // Assert error message exists
-            expect(response).toHaveProperty('error');
-            expect(typeof response.error).toBe('string');
-            expect(response.error.length).toBeGreaterThan(0);
-
-            // Assert error message mentions the field
-            expect(response.error.toLowerCase()).toContain('maxcount');
+            expect(response.status).toBe(400);
+            expect(response.body.error.toLowerCase()).toContain('maxcount');
           }
         ),
         { numRuns: 100 }
@@ -602,31 +461,18 @@ describe('Activity Log Controller - Property-Based Tests', () => {
           ),
           async ({ maxAgeDays, maxCount, expectedPhrase }) => {
             // Setup
-            const req = {
-              body: { maxAgeDays, maxCount }
-            };
-            const res = {
-              json: jest.fn(),
-              status: jest.fn().mockReturnThis()
-            };
-
             // Mock service to throw appropriate validation error
-            if (maxAgeDays < 7 || maxAgeDays > 365) {
-              settingsService.updateRetentionSettings.mockRejectedValue(
-                new Error('maxAgeDays must be between 7 and 365')
-              );
-            } else {
-              settingsService.updateRetentionSettings.mockRejectedValue(
-                new Error('maxCount must be between 100 and 10000')
-              );
-            }
+            const error = maxAgeDays < 7 || maxAgeDays > 365
+              ? 'maxAgeDays must be between 7 and 365'
+              : 'maxCount must be between 100 and 10000';
+            settingsService.updateRetentionSettings.mockRejectedValue(fail(error, 400));
 
-            // Execute
-            await activityLogController.updateSettings(req, res);
+            const response = await request(app)
+              .put('/api/activity-logs/settings')
+              .send({ maxAgeDays, maxCount });
 
-            // Verify error message describes the reason
-            const response = res.json.mock.calls[0][0];
-            expect(response.error.toLowerCase()).toContain(expectedPhrase);
+            expect(response.status).toBe(400);
+            expect(response.body.error.toLowerCase()).toContain(expectedPhrase);
           }
         ),
         { numRuns: 100 }
@@ -648,21 +494,13 @@ describe('Activity Log Controller - Property-Based Tests', () => {
           ),
           async ({ body, missingField }) => {
             // Setup
-            const req = { body };
-            const res = {
-              json: jest.fn(),
-              status: jest.fn().mockReturnThis()
-            };
+            const response = await request(app)
+              .put('/api/activity-logs/settings')
+              .send(body);
 
-            // Execute
-            await activityLogController.updateSettings(req, res);
-
-            // Verify 400 status and specific error message
-            expect(res.status).toHaveBeenCalledWith(400);
-            const response = res.json.mock.calls[0][0];
-            
-            expect(response.error).toContain('Missing required field');
-            expect(response.error).toContain(missingField);
+            expect(response.status).toBe(400);
+            expect(response.body.error).toContain('Missing required field');
+            expect(response.body.error).toContain(missingField);
           }
         ),
         { numRuns: 100 }

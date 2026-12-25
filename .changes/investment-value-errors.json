@@ -1,0 +1,4 @@
+{
+  "type": "fixed",
+  "summary": "Investment value updates now report server failures without exposing internal error details."
+}

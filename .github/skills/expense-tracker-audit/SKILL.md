@@ -61,6 +61,9 @@ Past confirmed-true patterns on THIS repo:
   after modifying service-layer throws.
 - `parseFloat(null)` → NaN when destructuring optional body params. Always guard
   with `!= null && !== ''` before parseFloat.
+- JSON objects with a non-callable `toString` can make `parseInt` or `parseFloat`
+  throw instead of returning NaN. Validate numeric input types before coercion, and
+  test malformed objects through the route so they produce a safe 400, not a 500.
 - `parseInt` on route IDs accepts numeric prefixes and decimal suffixes (`7abc` or
   `7.5` becomes `7`). Require the entire path value to be a positive safe integer,
   and test malformed IDs through the router.

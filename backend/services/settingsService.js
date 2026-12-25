@@ -41,39 +41,41 @@ const CONSTRAINTS = {
 function validateRetentionSettings(maxAgeDays, maxCount) {
   // Check if values are provided
   if (maxAgeDays === undefined || maxAgeDays === null) {
-    throw new Error('maxAgeDays is required');
+    throw fail('maxAgeDays is required', 400);
   }
   if (maxCount === undefined || maxCount === null) {
-    throw new Error('maxCount is required');
+    throw fail('maxCount is required', 400);
   }
 
   // Check if values are numbers
   if (typeof maxAgeDays !== 'number' || isNaN(maxAgeDays)) {
-    throw new Error('maxAgeDays must be a number');
+    throw fail('maxAgeDays must be a number', 400);
   }
   if (typeof maxCount !== 'number' || isNaN(maxCount)) {
-    throw new Error('maxCount must be a number');
+    throw fail('maxCount must be a number', 400);
   }
 
   // Check if values are integers
   if (!Number.isInteger(maxAgeDays)) {
-    throw new Error('maxAgeDays must be an integer');
+    throw fail('maxAgeDays must be an integer', 400);
   }
   if (!Number.isInteger(maxCount)) {
-    throw new Error('maxCount must be an integer');
+    throw fail('maxCount must be an integer', 400);
   }
 
   // Validate maxAgeDays range
   if (maxAgeDays < CONSTRAINTS.MAX_AGE_DAYS.min || maxAgeDays > CONSTRAINTS.MAX_AGE_DAYS.max) {
-    throw new Error(
-      `maxAgeDays must be between ${CONSTRAINTS.MAX_AGE_DAYS.min} and ${CONSTRAINTS.MAX_AGE_DAYS.max}`
+    throw fail(
+      `maxAgeDays must be between ${CONSTRAINTS.MAX_AGE_DAYS.min} and ${CONSTRAINTS.MAX_AGE_DAYS.max}`,
+      400
     );
   }
 
   // Validate maxCount range
   if (maxCount < CONSTRAINTS.MAX_COUNT.min || maxCount > CONSTRAINTS.MAX_COUNT.max) {
-    throw new Error(
-      `maxCount must be between ${CONSTRAINTS.MAX_COUNT.min} and ${CONSTRAINTS.MAX_COUNT.max}`
+    throw fail(
+      `maxCount must be between ${CONSTRAINTS.MAX_COUNT.min} and ${CONSTRAINTS.MAX_COUNT.max}`,
+      400
     );
   }
 }
@@ -156,7 +158,7 @@ async function updateRetentionSettings(maxAgeDays, maxCount) {
     return newSettings;
   } catch (error) {
     logger.error('Error updating retention settings:', error);
-    throw new Error('Failed to update retention settings');
+    throw fail('Failed to update retention settings', 500, { cause: error });
   }
 }
 

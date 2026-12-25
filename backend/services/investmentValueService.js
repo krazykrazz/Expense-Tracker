@@ -1,6 +1,9 @@
 const investmentValueRepository = require('../repositories/investmentValueRepository');
 const activityLogService = require('./activityLogService');
 const investmentRepository = require('../repositories/investmentRepository');
+const { fail } = require('../utils/httpError');
+
+const isNumericInput = (value) => typeof value === 'number' || typeof value === 'string';
 
 class InvestmentValueService {
   /**
@@ -30,7 +33,7 @@ class InvestmentValueService {
 
     // Investment ID validation
     if (entry.investment_id !== undefined && entry.investment_id !== null) {
-      const investmentId = parseInt(entry.investment_id);
+      const investmentId = isNumericInput(entry.investment_id) ? parseInt(entry.investment_id) : NaN;
       if (isNaN(investmentId) || investmentId <= 0) {
         errors.push('Investment ID must be a positive integer');
       }
@@ -38,7 +41,7 @@ class InvestmentValueService {
 
     // Year validation
     if (entry.year !== undefined && entry.year !== null) {
-      const year = parseInt(entry.year);
+      const year = isNumericInput(entry.year) ? parseInt(entry.year) : NaN;
       if (isNaN(year)) {
         errors.push('Year must be a valid number');
       } else if (year < 1900 || year > 2100) {
@@ -48,7 +51,7 @@ class InvestmentValueService {
 
     // Month validation
     if (entry.month !== undefined && entry.month !== null) {
-      const month = parseInt(entry.month);
+      const month = isNumericInput(entry.month) ? parseInt(entry.month) : NaN;
       if (isNaN(month)) {
         errors.push('Month must be a valid number');
       } else if (month < 1 || month > 12) {
@@ -58,20 +61,20 @@ class InvestmentValueService {
 
     // Value validation
     if (entry.value !== undefined && entry.value !== null) {
-      const value = parseFloat(entry.value);
+      const value = isNumericInput(entry.value) ? parseFloat(entry.value) : NaN;
       if (isNaN(value)) {
         errors.push('Value must be a valid number');
       } else if (value < 0) {
         errors.push('Value must be a non-negative number');
       }
       // Check for max 2 decimal places
-      if (!/^\d+(\.\d{1,2})?$/.test(entry.value.toString())) {
+      if (isNumericInput(entry.value) && !/^\d+(\.\d{1,2})?$/.test(entry.value.toString())) {
         errors.push('Value must have at most 2 decimal places');
       }
     }
 
     if (errors.length > 0) {
-      throw new Error(errors.join('; '));
+      throw fail(errors.join('; '), 400);
     }
   }
 
@@ -152,24 +155,24 @@ class InvestmentValueService {
   async updateValue(id, data) {
     // Validate ID
     if (!id) {
-      throw new Error('Value entry ID is required');
+      throw fail('Value entry ID is required', 400);
     }
 
     // Validate value
     if (data.value === undefined || data.value === null) {
-      throw new Error('Value is required');
+      throw fail('Value is required', 400);
     }
 
-    const value = parseFloat(data.value);
+    const value = isNumericInput(data.value) ? parseFloat(data.value) : NaN;
     if (isNaN(value)) {
-      throw new Error('Value must be a valid number');
+      throw fail('Value must be a valid number', 400);
     }
     if (value < 0) {
-      throw new Error('Value must be a non-negative number');
+      throw fail('Value must be a non-negative number', 400);
     }
     // Check for max 2 decimal places
     if (!/^\d+(\.\d{1,2})?$/.test(data.value.toString())) {
-      throw new Error('Value must have at most 2 decimal places');
+      throw fail('Value must have at most 2 decimal places', 400);
     }
 
     // Prepare updates object
@@ -202,7 +205,7 @@ class InvestmentValueService {
   async deleteValue(id) {
     // Validate ID
     if (!id) {
-      throw new Error('Value entry ID is required');
+      throw fail('Value entry ID is required', 400);
     }
 
     // Fetch value entry BEFORE deletion for activity log metadata
@@ -233,7 +236,7 @@ class InvestmentValueService {
   async getValueHistory(investmentId) {
     // Validate investment ID
     if (!investmentId) {
-      throw new Error('Investment ID is required');
+      throw fail('Investment ID is required', 400);
     }
 
     // Fetch value history from repository (sorted most recent first)

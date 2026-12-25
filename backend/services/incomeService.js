@@ -3,7 +3,31 @@ const plaidLinkRepository = require('../repositories/plaidLinkRepository');
 const { validateYearMonth } = require('../utils/validators');
 const { previousMonth } = require('../utils/monthlyRows');
 const { INCOME_CATEGORIES } = require('../utils/constants');
+const { fail } = require('../utils/httpError');
 const activityLogService = require('./activityLogService');
+
+const isNumericInput = value => typeof value === 'number' || typeof value === 'string';
+const yearMonthValidationMessages = new Set([
+  'Year is required',
+  'Year must be a valid number',
+  'Year must be at least 1900',
+  'Year must be at most 2100',
+  'Month is required',
+  'Month must be a valid number',
+  'Month must be at least 1',
+  'Month must be at most 12'
+]);
+
+function validateIncomeYearMonth(year, month) {
+  try {
+    validateYearMonth(year, month);
+  } catch (error) {
+    if (error?.constructor === Error && yearMonthValidationMessages.has(error.message)) {
+      throw fail(error.message, 400);
+    }
+    throw error;
+  }
+}
 
 class IncomeService {
   /**
@@ -15,8 +39,10 @@ class IncomeService {
     const errors = [];
 
     // Required fields validation
-    if (!incomeSource.name || incomeSource.name.trim() === '') {
+    if (!incomeSource.name || (typeof incomeSource.name === 'string' && incomeSource.name.trim() === '')) {
       errors.push('Name is required');
+    } else if (typeof incomeSource.name !== 'string') {
+      errors.push('Name must be a string');
     }
 
     if (incomeSource.amount === undefined || incomeSource.amount === null) {
@@ -30,14 +56,14 @@ class IncomeService {
 
     // Amount validation
     if (incomeSource.amount !== undefined && incomeSource.amount !== null) {
-      const amount = parseFloat(incomeSource.amount);
+      const amount = isNumericInput(incomeSource.amount) ? parseFloat(incomeSource.amount) : NaN;
       if (isNaN(amount)) {
         errors.push('Amount must be a valid number');
       } else if (amount < 0) {
         errors.push('Amount must be a non-negative number');
       }
       // Check for max 2 decimal places
-      if (!/^\d+(\.\d{1,2})?$/.test(incomeSource.amount.toString())) {
+      if (isNumericInput(incomeSource.amount) && !/^\d+(\.\d{1,2})?$/.test(incomeSource.amount.toString())) {
         errors.push('Amount must have at most 2 decimal places');
       }
     }
@@ -51,21 +77,21 @@ class IncomeService {
 
     // Year and month validation (when provided)
     if (incomeSource.year !== undefined) {
-      const year = parseInt(incomeSource.year);
+      const year = isNumericInput(incomeSource.year) ? parseInt(incomeSource.year) : NaN;
       if (isNaN(year)) {
         errors.push('Year must be a valid number');
       }
     }
 
     if (incomeSource.month !== undefined) {
-      const month = parseInt(incomeSource.month);
+      const month = isNumericInput(incomeSource.month) ? parseInt(incomeSource.month) : NaN;
       if (isNaN(month) || month < 1 || month > 12) {
         errors.push('Month must be between 1 and 12');
       }
     }
 
     if (errors.length > 0) {
-      throw new Error(errors.join('; '));
+      throw fail(errors.join('; '), 400);
     }
   }
 
@@ -77,17 +103,17 @@ class IncomeService {
    */
   async getMonthlyIncome(year, month) {
     // Validate year and month
-    validateYearMonth(year, month);
+    validateIncomeYearMonth(year, month);
 
     const yearNum = parseInt(year);
     const monthNum = parseInt(month);
 
     if (isNaN(yearNum) || isNaN(monthNum)) {
-      throw new Error('Year and month must be valid numbers');
+      throw fail('Year and month must be valid numbers', 400);
     }
 
     if (monthNum < 1 || monthNum > 12) {
-      throw new Error('Month must be between 1 and 12');
+      throw fail('Month must be between 1 and 12', 400);
     }
 
     // Fetch income sources, total, and category breakdown from repository
@@ -116,7 +142,7 @@ class IncomeService {
   async createIncomeSource(data, tabId = null) {
     // Validate required fields
     if (!data.year || !data.month) {
-      throw new Error('Year and month are required');
+      throw fail('Year and month are required', 400);
     }
 
     // Validate the income source data
@@ -162,7 +188,7 @@ class IncomeService {
   async updateIncomeSource(id, data, tabId = null) {
     // Validate ID
     if (!id) {
-      throw new Error('Income source ID is required');
+      throw fail('Income source ID is required', 400);
     }
 
     // Validate the income source data
@@ -221,7 +247,7 @@ class IncomeService {
   async deleteIncomeSource(id, tabId = null) {
     // Validate ID
     if (!id) {
-      throw new Error('Income source ID is required');
+      throw fail('Income source ID is required', 400);
     }
 
     // Fetch income source BEFORE deletion to capture metadata (Requirement 14.1)
@@ -257,23 +283,23 @@ class IncomeService {
    */
   async copyFromPreviousMonth(year, month) {
     // Validate year and month
-    validateYearMonth(year, month);
+    validateIncomeYearMonth(year, month);
 
     const yearNum = parseInt(year);
     const monthNum = parseInt(month);
 
     if (isNaN(yearNum) || isNaN(monthNum)) {
-      throw new Error('Year and month must be valid numbers');
+      throw fail('Year and month must be valid numbers', 400);
     }
 
     if (monthNum < 1 || monthNum > 12) {
-      throw new Error('Month must be between 1 and 12');
+      throw fail('Month must be between 1 and 12', 400);
     }
 
     // Check if current month already has income sources
     const existingSources = await incomeRepository.getIncomeSources(yearNum, monthNum);
     if (existingSources.length > 0) {
-      throw new Error('Cannot copy from previous month. Current month already has income sources.');
+      throw fail('Cannot copy from previous month. Current month already has income sources.', 400);
     }
 
     // Copy from previous month
@@ -308,7 +334,7 @@ class IncomeService {
     const yearNum = parseInt(year);
     
     if (isNaN(yearNum)) {
-      throw new Error('Year must be a valid number');
+      throw fail('Year must be a valid number', 400);
     }
 
     return await incomeRepository.getIncomeByCategoryForYear(yearNum);

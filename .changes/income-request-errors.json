@@ -1,0 +1,1 @@
+{ "type": "fixed", "summary": "Invalid income requests now show clear errors without exposing internal failure details." }

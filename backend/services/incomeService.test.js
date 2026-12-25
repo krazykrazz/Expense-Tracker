@@ -54,6 +54,13 @@ describe('incomeService', () => {
       await expect(incomeService.getMonthlyIncome(2024, 13)).rejects.toThrow('Invalid year or month');
     });
 
+    it('does not reclassify unexpected validator failures as client errors', async () => {
+      const error = new Error('synthetic internal failure');
+      validateYearMonth.mockImplementation(() => { throw error; });
+
+      await expect(incomeService.getMonthlyIncome(2024, 11)).rejects.toBe(error);
+    });
+
     it('should return empty sources and zero total when no income exists', async () => {
       incomeRepository.getIncomeSources.mockResolvedValue([]);
       incomeRepository.getTotalMonthlyGross.mockResolvedValue(0);

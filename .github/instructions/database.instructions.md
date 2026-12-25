@@ -24,24 +24,36 @@ Background: `docs/DATABASE_MIGRATIONS.md`, `docs/DATABASE_SCHEMA.md`.
 ## Transactions
 
 Use `withTransaction(db, async (txDb) => { ... })` from `backend/database/db.js` for transaction callbacks. It queues
-transactions per connection, starts with `BEGIN IMMEDIATE TRANSACTION`, passes the actual `sqlite3.Database` handle
-to the callback, and commits or rolls back around the callback. A nested call on that same connection and async flow
-joins the open transaction; joined work is tracked until it settles before the outer transaction commits or rolls
-back. A nested rejection marks the joined transaction rollback-only, even if the outer callback catches it; the outer
-call then rejects with that failure. Joins do not create savepoints, so their writes roll back with the outer
-transaction. Await every statement made through `txDb` before returning from the callback.
+transactions per connection and holds an exclusive operation lease from `BEGIN IMMEDIATE TRANSACTION` through
+commit or rollback. The callback receives the actual `sqlite3.Database` handle. Reads and writes made on that
+connection by other async contexts wait until the transaction ends; they cannot observe uncommitted rows or have
+their writes rolled back with it. Calls made in the transaction's async context run inside that transaction, and
+their statements are tracked until callbacks settle. A nested call on the same connection joins the open
+transaction; a nested rejection marks it rollback-only, even if the outer callback catches it. Joins do not create
+savepoints, so their writes roll back with the outer transaction. Await each statement to handle its result and
+preserve the intended order.
 
 `dbHelper.runInTransaction` and `dbHelper.transaction` preserve their legacy callback/query-array shapes through
-`withSharedDatabaseTransaction`. It registers a nested join before resolving the shared connection and verifies the
-connection matches the active transaction; otherwise it resolves the process-wide connection and delegates to
-`withTransaction`. Retain these adapters only until their adopters are migrated in P1-T slice 2. Do not add a new raw
-`BEGIN`/`COMMIT` sequence or use the low-level begin/commit functions for request transactions.
+`withSharedDatabaseTransaction`. It registers nested work before awaiting the provider and verifies the returned
+handle matches the active transaction. Outside a transaction it resolves
+the process-wide connection and delegates to `withTransaction`. Retain these adapters only until their adopters are
+migrated in P1-T slice 2. Do not add a new raw
+`BEGIN`/`COMMIT` sequence or use raw transaction-control statements for request transactions; managed connections
+reject user-issued transaction control both outside and inside a `withTransaction` callback. The helper's own
+begin/commit/rollback commands bypass the public connection wrapper.
 
-The app's request paths use one shared connection. The queue serializes only work that enters `withTransaction`; it
-does not isolate ordinary queries made elsewhere while a transaction is open. A read on that connection can observe
-uncommitted writes, and a write on it can become part of the open transaction; both behaviors are covered by the
-shared-connection test. Keep transaction callbacks short and use `txDb` for every statement belonging to the
-transaction. A connection per transaction is out of scope unless measurement demonstrates this limitation is material.
+The app's request paths use one shared managed connection. Its `run`, `get`, `all`, `each`, `map`, and `exec` calls and
+prepared-statement methods are gated against active transactions; `prepare` itself does not execute SQL. This
+protects work on that connection in other async contexts; it does not claim to coordinate unmanaged connections,
+other processes, or backup/restore file replacement beyond the lifecycle barrier in `closeDatabase`. Initialization
+migrations run before request use; migrations with `manageTransaction` retain their own transaction-control
+sequence. `closeDatabase` waits for queued work before checkpointing and closing; `getDatabase` waits for that close
+before opening a replacement, while calls from the active transaction context keep using its own handle. Closing
+from that transaction is rejected to avoid self-deadlock. Initialization failures still close through
+`closeFailedConnection`.
+
+Statement callbacks retain their originating async context, including callbacks invoked after waiting for a transaction.
+Statements submitted in `serialize()` while a transaction owns the connection retain their submission order when released.
 
 ## Rebuilding a Referenced Table
 

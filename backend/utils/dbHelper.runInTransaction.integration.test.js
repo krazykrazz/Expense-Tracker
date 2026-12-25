@@ -10,7 +10,7 @@ jest.mock('../database/db', () => ({
 }));
 
 const { getDatabase, withTransaction } = require('../database/db');
-const { runInTransaction, transaction } = require('./dbHelper');
+const { execute, queryOne, runInTransaction, transaction } = require('./dbHelper');
 
 let db;
 
@@ -56,6 +56,30 @@ describe('runInTransaction', () => {
     await runInTransaction((tx) => insert(tx, 'kept'));
 
     expect(await names()).toEqual(['kept']);
+  });
+
+  test('ordinary helper reads and writes stay outside another request rollback', async () => {
+    let started;
+    let release;
+    const ready = new Promise(resolve => { started = resolve; });
+    const hold = new Promise(resolve => { release = resolve; });
+    const owner = runInTransaction(async (tx) => {
+      await insert(tx, 'private');
+      started();
+      await hold;
+      throw new Error('forced rollback');
+    });
+    await ready;
+    const read = queryOne("SELECT value FROM settings WHERE key = 'tx-test:private'");
+    const write = execute("INSERT INTO settings (key, value) VALUES ('tx-test:outside', 'x')");
+    // Let both helpers finish their connection lookup, then drain native SQLite work.
+    await Promise.resolve();
+    await new Promise(resolve => db.wait(resolve));
+    release();
+    await expect(owner).rejects.toThrow('forced rollback');
+    await expect(read).resolves.toBeNull();
+    await expect(write).resolves.toMatchObject({ changes: 1 });
+    expect(await names()).toEqual(['outside']);
   });
 
   test('transactions that overlap run one after the other instead of failing to begin', async () => {

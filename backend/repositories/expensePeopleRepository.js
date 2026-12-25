@@ -1,4 +1,5 @@
 const { getDatabase } = require('../database/db');
+const { runInTransaction } = require('../utils/dbHelper');
 const logger = require('../config/logger');
 
 class ExpensePeopleRepository {
@@ -9,68 +10,32 @@ class ExpensePeopleRepository {
    * @returns {Promise<Array>} Created associations
    */
   async createAssociations(expenseId, personAllocations) {
-    const db = await getDatabase();
-    
-    return new Promise((resolve, reject) => {
-      // Use a transaction to ensure all associations are created atomically
-      db.serialize(() => {
-        db.run('BEGIN TRANSACTION');
-        
+    try {
+      return await runInTransaction(async ({ run }) => {
         const createdAssociations = [];
-        let completed = 0;
-        let hasError = false;
-        
-        if (personAllocations.length === 0) {
-          db.run('COMMIT');
-          resolve([]);
-          return;
-        }
-        
-        personAllocations.forEach((allocation) => {
-          const sql = `
+        for (const allocation of personAllocations) {
+          const originalAmount = allocation.originalAmount !== undefined
+            ? allocation.originalAmount
+            : allocation.amount;
+          const result = await run(`
             INSERT INTO expense_people (expense_id, person_id, amount, original_amount)
             VALUES (?, ?, ?, ?)
-          `;
-          
-          // Use originalAmount if provided, otherwise default to amount
-          const originalAmount = allocation.originalAmount !== undefined 
-            ? allocation.originalAmount 
-            : allocation.amount;
-          
-          db.run(sql, [expenseId, allocation.personId, allocation.amount, originalAmount], function(err) {
-            if (err && !hasError) {
-              hasError = true;
-              logger.error('Error creating expense-person association:', err);
-              db.run('ROLLBACK');
-              reject(err);
-              return;
-            }
-            
-            if (!hasError) {
-              createdAssociations.push({
-                id: this.lastID,
-                expenseId: expenseId,
-                personId: allocation.personId,
-                amount: allocation.amount,
-                originalAmount: originalAmount
-              });
-              
-              completed++;
-              if (completed === personAllocations.length) {
-                db.run('COMMIT', (commitErr) => {
-                  if (commitErr) {
-                    logger.error('Error committing transaction:', commitErr);
-                    reject(commitErr);
-                  } else {
-                    resolve(createdAssociations);
-                  }
-                });
-              }
-            }
+          `, [expenseId, allocation.personId, allocation.amount, originalAmount]);
+
+          createdAssociations.push({
+            id: result.lastID,
+            expenseId,
+            personId: allocation.personId,
+            amount: allocation.amount,
+            originalAmount
           });
-        });
+        }
+        return createdAssociations;
       });
-    });
+    } catch (error) {
+      logger.error('Error creating expense-person associations:', { error: error.message });
+      throw error;
+    }
   }
 
   /**
@@ -128,79 +93,37 @@ class ExpensePeopleRepository {
    * @returns {Promise<Array>} Updated associations
    */
   async updateExpenseAllocations(expenseId, personAllocations) {
-    const db = await getDatabase();
-    
-    return new Promise((resolve, reject) => {
-      db.serialize(() => {
-        db.run('BEGIN TRANSACTION');
-        
-        // First, delete existing associations
-        db.run('DELETE FROM expense_people WHERE expense_id = ?', [expenseId], (err) => {
-          if (err) {
-            logger.error('Error deleting existing associations:', err);
-            db.run('ROLLBACK');
-            reject(err);
-            return;
-          }
-          
-          // Then create new associations
-          if (personAllocations.length === 0) {
-            db.run('COMMIT');
-            resolve([]);
-            return;
-          }
-          
-          const createdAssociations = [];
-          let completed = 0;
-          let hasError = false;
-          
-          personAllocations.forEach((allocation) => {
-            const sql = `
-              INSERT INTO expense_people (expense_id, person_id, amount, original_amount)
-              VALUES (?, ?, ?, ?)
-            `;
-            
-            // Use originalAmount if provided, otherwise default to amount
-            const originalAmount = allocation.originalAmount !== undefined 
-              ? allocation.originalAmount 
-              : allocation.amount;
-            
-            db.run(sql, [expenseId, allocation.personId, allocation.amount, originalAmount], function(err) {
-              if (err && !hasError) {
-                hasError = true;
-                logger.error('Error creating new association:', err);
-                db.run('ROLLBACK');
-                reject(err);
-                return;
-              }
-              
-              if (!hasError) {
-                createdAssociations.push({
-                  id: this.lastID,
-                  expenseId: expenseId,
-                  personId: allocation.personId,
-                  amount: allocation.amount,
-                  originalAmount: originalAmount
-                });
-                
-                completed++;
-                if (completed === personAllocations.length) {
-                  db.run('COMMIT', (commitErr) => {
-                    if (commitErr) {
-                      logger.error('Error committing update transaction:', commitErr);
-                      reject(commitErr);
-                    } else {
-                      logger.debug('Updated expense-person associations for expense:', expenseId);
-                      resolve(createdAssociations);
-                    }
-                  });
-                }
-              }
-            });
+    try {
+      const createdAssociations = await runInTransaction(async ({ run }) => {
+        await run('DELETE FROM expense_people WHERE expense_id = ?', [expenseId]);
+        const associations = [];
+
+        for (const allocation of personAllocations) {
+          const originalAmount = allocation.originalAmount !== undefined
+            ? allocation.originalAmount
+            : allocation.amount;
+          const result = await run(`
+            INSERT INTO expense_people (expense_id, person_id, amount, original_amount)
+            VALUES (?, ?, ?, ?)
+          `, [expenseId, allocation.personId, allocation.amount, originalAmount]);
+
+          associations.push({
+            id: result.lastID,
+            expenseId,
+            personId: allocation.personId,
+            amount: allocation.amount,
+            originalAmount
           });
-        });
+        }
+        return associations;
       });
-    });
+
+      logger.debug('Updated expense-person associations for expense:', expenseId);
+      return createdAssociations;
+    } catch (error) {
+      logger.error('Error updating expense-person associations:', { error: error.message });
+      throw error;
+    }
   }
 
   /**

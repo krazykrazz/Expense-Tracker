@@ -1,7 +1,13 @@
 const fc = require('fast-check');
 const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const merchantAnalyticsService = require('./merchantAnalyticsService');
-const { getDatabase } = require('../database/db');
+const { getDatabase, withTransaction } = require('../database/db');
+
+function run(db, sql) {
+  return new Promise((resolve, reject) => {
+    db.run(sql, (error) => (error ? reject(error) : resolve()));
+  });
+}
 
 /**
  * @invariant Date range filtering and expense filtering must correctly include/exclude expenses
@@ -24,32 +30,11 @@ describe('MerchantAnalyticsService - Filtering Property Tests', () => {
     // Clear all related tables - order matters for foreign keys
     const tables = ['expense_people', 'expenses', 'loan_balances', 'loans', 'investment_values', 'investments', 'budgets', 'fixed_expenses', 'income_sources', 'monthly_gross', 'people'];
     
-    // Use transactions to ensure atomicity
-    await new Promise((resolve, reject) => {
-      db.serialize(() => {
-        db.run('BEGIN TRANSACTION');
-        
-        // Delete from all tables
-        for (const table of tables) {
-          db.run(`DELETE FROM ${table}`, (err) => {
-            if (err && !err.message.includes('no such table')) {
-              console.error(`Error deleting from ${table}:`, err);
-            }
-          });
-        }
-        
-        // Reset auto-increment counters
-        db.run('DELETE FROM sqlite_sequence', (err) => {
-          if (err && !err.message.includes('no such table')) {
-            console.error('Error resetting sequences:', err);
-          }
-        });
-        
-        db.run('COMMIT', (err) => {
-          if (err) reject(err);
-          else resolve();
-        });
-      });
+    await withTransaction(db, async (txDb) => {
+      for (const table of tables) {
+        await run(txDb, `DELETE FROM ${table}`);
+      }
+      await run(txDb, 'DELETE FROM sqlite_sequence');
     });
     
     // Verify cleanup worked by checking count
@@ -220,16 +205,9 @@ describe('MerchantAnalyticsService - Filtering Property Tests', () => {
     test('Expense filtering by merchant name', async () => {
       // Helper function to clean database within property test iterations
       const cleanDbForIteration = async () => {
-        await new Promise((resolve, reject) => {
-          db.serialize(() => {
-            db.run('BEGIN TRANSACTION');
-            db.run('DELETE FROM expense_people', () => {});
-            db.run('DELETE FROM expenses', () => {});
-            db.run('COMMIT', (err) => {
-              if (err) reject(err);
-              else resolve();
-            });
-          });
+        await withTransaction(db, async (txDb) => {
+          await run(txDb, 'DELETE FROM expense_people');
+          await run(txDb, 'DELETE FROM expenses');
         });
         // Small delay to ensure cleanup is complete
         await new Promise(resolve => setTimeout(resolve, 10));

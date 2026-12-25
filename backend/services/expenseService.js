@@ -410,10 +410,10 @@ class ExpenseService {
     }
 
     const db = await getDatabase();
-    const created = await dbHelper.runInTransaction(async () => {
+    const created = await withTransaction(db, async (txDb) => {
       const expenses = [];
       for (const expenseData of expensesData) {
-        expenses.push(await this._createSingleExpense(expenseData, null, { dbConnection: db, skipSideEffects: true }));
+        expenses.push(await this._createSingleExpense(expenseData, null, { dbConnection: txDb, skipSideEffects: true }));
       }
       return expenses;
     });

@@ -1,4 +1,5 @@
 const { getDatabase } = require('../database/db');
+const { roundMoney } = require('../utils/money');
 
 class FixedExpenseRepository {
   /**
@@ -61,7 +62,7 @@ class FixedExpenseRepository {
     const db = await getDatabase();
     return new Promise((resolve, reject) => {
       const sql = `
-        SELECT COALESCE(SUM(amount), 0) as total
+        SELECT ${roundMoney('COALESCE(SUM(amount), 0)')} as total
         FROM fixed_expenses
         WHERE year = ? AND month = ?
       `;
@@ -254,7 +255,7 @@ class FixedExpenseRepository {
     const db = await getDatabase();
     return new Promise((resolve, reject) => {
       const sql = `
-        SELECT category, SUM(amount) as total
+        SELECT category, ${roundMoney('SUM(amount)')} as total
         FROM fixed_expenses
         WHERE year = ? AND month = ?
         GROUP BY category
@@ -283,7 +284,7 @@ class FixedExpenseRepository {
     const db = await getDatabase();
     return new Promise((resolve, reject) => {
       const sql = `
-        SELECT payment_type, SUM(amount) as total
+        SELECT payment_type, ${roundMoney('SUM(amount)')} as total
         FROM fixed_expenses
         WHERE year = ? AND month = ?
         GROUP BY payment_type

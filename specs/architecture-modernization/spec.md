@@ -834,20 +834,27 @@ One entry per merged slice (G7). Newest first.
 **In review: P1-T fixed-expense carry-forward (2026-12-25).** Before implementation, a real-SQLite
 characterization was committed: copying two synthetic rows wrote two destination rows and emitted one activity event
 and one SSE broadcast; a forced second-insert failure left one destination row and emitted neither. The repository
-now uses `withTransaction` for its source read and inserts. The failure regression preserves existing destination and
-source rows and emits no event or broadcast; a nested copy rolls back with its outer transaction. CI backend unit
+now uses `withSharedDatabaseTransaction`, which registers nested work synchronously and delegates to `withTransaction`,
+for its source read and inserts. The failure regression preserves existing destination and source rows and emits no
+event or broadcast; a nested copy rolls back with its outer transaction. A detached nested failure and a copy called
+inside a different-connection transaction both failed regression tests before the follow-up fix; they now roll back
+and reject the mismatched connection, respectively. CI backend unit
 shard 1 failed one existing activity-log test because its auto-mocked `withTransaction` returned undefined; wiring
-that test to the real helper fixed it. Four focused suites passed 29 tests; architecture metrics and touched-file
+that test to the real helper fixed it. After the nested-transaction fix, four focused suites passed 33 tests; architecture metrics and touched-file
 lint warnings did not change. An isolated synthetic comparison
 ran while the full suite was active: five alternating rounds of 40 measured two-row copies per variant, after 10
-warmups each, yielded median-of-round p50/p95 before → after of 14.816/19.885 → 8.346/12.491 ms. The transaction
-adds BEGIN/COMMIT control statements; data queries are unchanged. Independent code and security reviews found no
-significant issues; reviewer and implementation model families are unverified. The user confirmed that, using an
+warmups each, yielded median-of-round p50/p95 before → after of 14.816/19.885 → 8.346/12.491 ms; this comparison
+preceded the nested-transaction follow-up. The transaction
+adds BEGIN/COMMIT control statements; data queries are unchanged. Independent final-diff reviews by Claude Sonnet 5.6
+and GPT-6.2 Sol found no remaining significant issues; the implementation model family is unknown, so a
+reviewer/implementation family distinction is unverified. The user confirmed that, using an
 isolated synthetic two-tab preview, the second page updated without reload. The preview and its data were removed.
 An earlier full backend run was stopped after the test files changed during execution: two tests each in
 `activityLogService.cleanup.pbt.test.js` and `predictionService.core.pbt.test.js` exceeded 30-second timeouts.
-It cannot establish final-revision results. Other transaction adopters and standalone `_createSingleExpense`
-remain in P1-T.
+It cannot establish final-revision results. A second full run on `549e52e2` was stopped after concurrent reviewer
+test setup attempts could have disturbed its shared test directory; it cannot establish a clean result. A new
+sequential full run on the nested-transaction fix is in progress. Other transaction adopters and standalone
+`_createSingleExpense` remain in P1-T.
 
 **In review: P1-T expense creation with people (2026-12-25).** A previous uncommitted draft preceded
 characterization; the user authorized a retrospective synthetic baseline for this work only. On the original

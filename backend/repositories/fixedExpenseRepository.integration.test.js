@@ -4,7 +4,7 @@ const { getDatabase } = require('../database/db');
 // Mock the database module
 jest.mock('../database/db', () => ({
   getDatabase: jest.fn(),
-  withTransaction: jest.fn((db, callback) => callback(db))
+  withSharedDatabaseTransaction: jest.fn((callback, provider) => provider().then(callback))
 }));
 
 describe('fixedExpenseRepository', () => {

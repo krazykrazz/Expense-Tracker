@@ -2,6 +2,7 @@ const { getDatabase, withTransaction } = require('../database/db');
 const fixedExpenseRepository = require('./fixedExpenseRepository');
 const fixedExpenseService = require('../services/fixedExpenseService');
 const activityLogService = require('../services/activityLogService');
+const { createIsolatedTestDb, cleanupIsolatedTestDb } = require('../test/dbIsolation');
 
 let db;
 let broadcast;
@@ -87,4 +88,30 @@ test('a copy joins an existing transaction and rolls back with it', async () => 
   })).rejects.toThrow('synthetic outer failure');
 
   expect(await fixedExpenseRepository.getFixedExpenses(2096, 2)).toEqual([]);
+});
+
+test('a detached failing copy makes its enclosing transaction roll back', async () => {
+  await seedSource();
+  await run(`CREATE TRIGGER synthetic_fixed_copy_failure BEFORE INSERT ON fixed_expenses
+    WHEN NEW.year = 2096 AND NEW.month = 2 AND NEW.name = 'Synthetic Beta'
+    BEGIN SELECT RAISE(ABORT, 'synthetic copy failure'); END`);
+
+  await expect(withTransaction(db, async () => {
+    fixedExpenseRepository.copyFixedExpenses(2096, 1, 2096, 2);
+  })).rejects.toThrow('synthetic copy failure');
+
+  expect(await fixedExpenseRepository.getFixedExpenses(2096, 2)).toEqual([]);
+});
+
+test('a copy rejects a transaction on a different connection without writing', async () => {
+  await seedSource();
+  const otherDb = await createIsolatedTestDb();
+  try {
+    await expect(withTransaction(otherDb, () =>
+      fixedExpenseRepository.copyFixedExpenses(2096, 1, 2096, 2)
+    )).rejects.toThrow('different database connection');
+    expect(await fixedExpenseRepository.getFixedExpenses(2096, 2)).toEqual([]);
+  } finally {
+    cleanupIsolatedTestDb(otherDb);
+  }
 });

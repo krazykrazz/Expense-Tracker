@@ -10,7 +10,10 @@ jest.mock('../database/db');
 jest.mock('./activityLogService');
 
 const { getDatabase, withSharedDatabaseTransaction, withTransaction } = require('../database/db');
-const { withTransaction: realWithTransaction } = jest.requireActual('../database/db');
+const {
+  withTransaction: realWithTransaction,
+  withSharedDatabaseTransaction: realWithSharedDatabaseTransaction
+} = jest.requireActual('../database/db');
 const activityLogService = require('./activityLogService');
 const budgetService = require('./budgetService');
 const allocationService = require('./allocationService');
@@ -31,7 +34,9 @@ beforeAll(async () => {
   db = await createIsolatedTestDb();
   getDatabase.mockResolvedValue(db);
   withTransaction.mockImplementation(realWithTransaction);
-  withSharedDatabaseTransaction.mockImplementation((operation) => realWithTransaction(db, operation));
+  withSharedDatabaseTransaction.mockImplementation((operation, provider = getDatabase) =>
+    realWithSharedDatabaseTransaction(operation, provider)
+  );
 });
 
 afterAll(() => cleanupIsolatedTestDb(db));

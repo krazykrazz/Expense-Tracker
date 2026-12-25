@@ -1,4 +1,4 @@
-const { getDatabase, withTransaction } = require('../database/db');
+const { getDatabase, withSharedDatabaseTransaction } = require('../database/db');
 const { roundMoney } = require('../utils/money');
 
 class FixedExpenseRepository {
@@ -311,9 +311,8 @@ class FixedExpenseRepository {
    * @param {number} toMonth - Target month (1-12)
    * @returns {Promise<Array>} Array of created fixed expense objects
    */
-  async copyFixedExpenses(fromYear, fromMonth, toYear, toMonth) {
-    const db = await getDatabase();
-    return withTransaction(db, async () => {
+  copyFixedExpenses(fromYear, fromMonth, toYear, toMonth) {
+    return withSharedDatabaseTransaction(async () => {
       const sourceExpenses = await this.getFixedExpenses(fromYear, fromMonth);
       const createdExpenses = [];
 
@@ -332,7 +331,7 @@ class FixedExpenseRepository {
       }
 
       return createdExpenses;
-    });
+    }, getDatabase);
   }
 
   /**

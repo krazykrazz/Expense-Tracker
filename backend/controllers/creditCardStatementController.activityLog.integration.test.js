@@ -294,7 +294,8 @@ describe('Credit Card Statement Activity Logging - Integration Tests', () => {
             year: fc.integer({ min: 2020, max: 2030 }),
             month: fc.integer({ min: 1, max: 12 }),
             day: fc.integer({ min: 1, max: 28 }),
-            filename: fc.stringMatching(/^[a-z]{3,10}\.pdf$/)
+            // At least 4 letters: Windows device names such as aux and con are refused
+            filename: fc.stringMatching(/^[a-z]{4,10}\.pdf$/)
           }),
           async (data) => {
             await cleanActivityLogs();

@@ -95,6 +95,44 @@ describe('income routes', () => {
     expect(invalid.body.error).toContain('Amount must be a non-negative number');
   });
 
+  test.each([
+    ['post', '/api/income', 'Year, month, name, and amount are required'],
+    ['put', '/api/income/12', 'Name and amount are required']
+  ])('%s without a body returns a safe validation error', async (method, path, error) => {
+    const res = await request(app)[method](path);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error });
+  });
+
+  test.each([
+    ['name', { toString: null }, 'Name must be a string'],
+    ['amount', { toString: null }, 'Amount must be a valid number'],
+    ['year', { toString: null }, 'Year must be a valid number'],
+    ['month', { toString: null }, 'Month must be between 1 and 12']
+  ])('POST rejects a non-scalar %s without exposing coercion errors', async (field, value, error) => {
+    const body = { year: 2024, month: 2, name: 'Synthetic income', amount: 25, [field]: value };
+    const res = await request(app).post('/api/income').send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain(error);
+  });
+
+  test.each([
+    ['post', '/api/income', 'createIncomeSource', { year: 2024, month: 2, name: 'Synthetic income', amount: 25 }],
+    ['put', '/api/income/12', 'updateIncomeSource', { name: 'Synthetic income', amount: 25 }],
+    ['post', '/api/income/2024/2/copy-previous', 'getIncomeSources', {}]
+  ])('%s masks unexpected repository failures for %s', async (method, path, repositoryMethod, body) => {
+    incomeRepository[repositoryMethod].mockRejectedValue(new Error('synthetic database failure'));
+    const res = await request(app)[method](path).send(body);
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
+  });
+
+  test('GET monthly returns a validation error for an out-of-range year', async () => {
+    const res = await request(app).get('/api/income/1800/2');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Year must be at least 1900' });
+  });
+
   test('PUT returns an updated source or a missing-source response', async () => {
     const source = { id: 12, name: 'Synthetic income', amount: 30, category: 'Other' };
     incomeRepository.updateIncomeSource.mockResolvedValueOnce(source);
@@ -128,6 +166,12 @@ describe('income routes', () => {
     const invalid = await request(app).delete('/api/income/invalid');
     expect(invalid.status).toBe(400);
     expect(invalid.body).toEqual({ error: 'Invalid income source ID' });
+  });
+
+  test('DELETE reports a zero ID as invalid input', async () => {
+    const res = await request(app).delete('/api/income/0');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Income source ID is required' });
   });
 
   test.each([

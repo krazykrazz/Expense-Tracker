@@ -1,5 +1,6 @@
 const { getDatabase } = require('../database/db');
 const logger = require('../config/logger');
+const { roundMoney } = require('../utils/money');
 
 /**
  * Repository for managing payment methods in the database
@@ -399,13 +400,13 @@ class PaymentMethodRepository {
         ) exp_counts ON pm.id = exp_counts.payment_method_id
         LEFT JOIN (
           SELECT payment_method_id, 
-                 SUM(COALESCE(original_cost, amount)) as expense_total
+                 ${roundMoney('SUM(COALESCE(original_cost, amount))')} as expense_total
           FROM expenses
           WHERE COALESCE(posted_date, date) <= ?
           GROUP BY payment_method_id
         ) exp_totals ON pm.id = exp_totals.payment_method_id
         LEFT JOIN (
-          SELECT payment_method_id, SUM(amount) as payment_total
+          SELECT payment_method_id, ${roundMoney('SUM(amount)')} as payment_total
           FROM credit_card_payments
           WHERE payment_date <= ?
           GROUP BY payment_method_id

@@ -1,4 +1,5 @@
 const { getDatabase } = require('../database/db');
+const { roundMoney } = require('../utils/money');
 
 class LoanPaymentRepository {
   /**
@@ -186,7 +187,7 @@ class LoanPaymentRepository {
     
     return new Promise((resolve, reject) => {
       const sql = `
-        SELECT COALESCE(SUM(amount), 0) as total
+        SELECT ${roundMoney('COALESCE(SUM(amount), 0)')} as total
         FROM loan_payments 
         WHERE loan_id = ?
       `;
@@ -214,7 +215,7 @@ class LoanPaymentRepository {
           loan_id,
           CAST(SUBSTR(payment_date, 1, 4) AS INTEGER) as year,
           CAST(SUBSTR(payment_date, 6, 2) AS INTEGER) as month,
-          SUM(amount) as total
+          ${roundMoney('SUM(amount)')} as total
         FROM loan_payments
         GROUP BY loan_id, year, month
       `;
@@ -245,7 +246,7 @@ class LoanPaymentRepository {
       const cutoffDate = `${year}-${monthStr}-31`;
       
       const sql = `
-        SELECT COALESCE(SUM(amount), 0) as total
+        SELECT ${roundMoney('COALESCE(SUM(amount), 0)')} as total
         FROM loan_payments 
         WHERE loan_id = ? AND payment_date > ?
       `;

@@ -17,7 +17,7 @@ describe('loan payment aggregates', () => {
   beforeAll(async () => {
     db = await getDatabase();
     loanIds = [];
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       loanIds.push(await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
         [`Synthetic aggregate ${i}`, 1000, '2023-01-01']));
     }
@@ -59,5 +59,17 @@ describe('loan payment aggregates', () => {
       { loan_id: first, year: 2024, month: 3, total: 40 },
       { loan_id: second, year: 2024, month: 2, total: 50 }
     ]);
+  });
+
+  test('returns exact cents for each aggregate', async () => {
+    const loanId = loanIds[2];
+    for (const amount of [0.1, 0.2]) {
+      await loanPaymentRepository.create({ loan_id: loanId, amount, payment_date: '2025-02-01' });
+    }
+
+    expect(await loanPaymentRepository.getTotalPayments(loanId)).toBe(0.3);
+    expect(await loanPaymentRepository.getTotalPaymentsAfterMonth(loanId, 2025, 1)).toBe(0.3);
+    expect((await loanPaymentRepository.getMonthlyTotalsByLoan()).filter(row => row.loan_id === loanId))
+      .toEqual([{ loan_id: loanId, year: 2025, month: 2, total: 0.3 }]);
   });
 });

@@ -43,6 +43,7 @@ class ExpenseService {
       _validateFutureMonths: this._validateFutureMonths.bind(this),
       _validatePeopleExist: this._validatePeopleExist.bind(this),
       _createSingleExpense: this._createSingleExpense.bind(this),
+      _logExpenseAdded: this._logExpenseAdded.bind(this),
       _calculateFutureDate: this._calculateFutureDate.bind(this),
     });
   }

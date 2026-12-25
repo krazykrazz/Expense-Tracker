@@ -23,7 +23,7 @@ describe('income routes', () => {
     incomeRepository.getIncomeSources.mockResolvedValue([]);
     incomeRepository.getTotalMonthlyGross.mockResolvedValue(0);
     incomeRepository.getIncomeByCategoryForMonth.mockResolvedValue({});
-    incomeRepository.getIncomeByCategoryForYear.mockResolvedValue({});
+    incomeRepository.getIncomeByCategoryForYear.mockResolvedValue({ byCategory: {}, total: 0 });
     incomeRepository.findById.mockResolvedValue(null);
     incomeRepository.updateIncomeSource.mockResolvedValue(null);
     incomeRepository.deleteIncomeSource.mockResolvedValue(false);
@@ -58,11 +58,21 @@ describe('income routes', () => {
   });
 
   test('GET annual returns the category breakdown', async () => {
-    incomeRepository.getIncomeByCategoryForYear.mockResolvedValue({ Other: 25 });
+    incomeRepository.getIncomeByCategoryForYear.mockResolvedValue({ byCategory: { Other: 25 }, total: 25 });
     const res = await request(app).get('/api/income/annual/2024/by-category');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ Other: 25 });
+    expect(res.body).toEqual({ byCategory: { Other: 25 }, total: 25 });
     expect(incomeRepository.getIncomeByCategoryForYear).toHaveBeenCalledWith(2024);
+  });
+
+  test.each([
+    ['/api/income/2024/2', 'getIncomeSources'],
+    ['/api/income/annual/2024/by-category', 'getIncomeByCategoryForYear']
+  ])('GET masks an unexpected repository failure for %s', async (path, method) => {
+    incomeRepository[method].mockRejectedValue(new Error('synthetic database failure'));
+    const res = await request(app).get(path);
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
   });
 
   test('POST creates a source and reports validation errors', async () => {
@@ -99,6 +109,10 @@ describe('income routes', () => {
     const invalid = await request(app).put('/api/income/invalid').send({ name: 'Synthetic income', amount: 30 });
     expect(invalid.status).toBe(400);
     expect(invalid.body).toEqual({ error: 'Invalid income source ID' });
+
+    const missingFields = await request(app).put('/api/income/12').send({ name: 'Synthetic income' });
+    expect(missingFields.status).toBe(400);
+    expect(missingFields.body).toEqual({ error: 'Name and amount are required' });
   });
 
   test('DELETE reports success or a missing source', async () => {
@@ -110,6 +124,19 @@ describe('income routes', () => {
     const missing = await request(app).delete('/api/income/12');
     expect(missing.status).toBe(404);
     expect(missing.body).toEqual({ error: 'Income source not found' });
+
+    const invalid = await request(app).delete('/api/income/invalid');
+    expect(invalid.status).toBe(400);
+    expect(invalid.body).toEqual({ error: 'Invalid income source ID' });
+  });
+
+  test.each([
+    ['/api/income/invalid/2/copy-previous', 'Year and month must be valid numbers'],
+    ['/api/income/2024/13/copy-previous', 'Month must be between 1 and 12']
+  ])('POST copy validates %s', async (path, error) => {
+    const res = await request(app).post(path);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error });
   });
 
   test('POST copy reports copied, missing and already-existing sources', async () => {

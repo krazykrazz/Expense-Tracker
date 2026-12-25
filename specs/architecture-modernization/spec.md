@@ -1,7 +1,7 @@
 # Architecture Modernization — Plan of Record
 
 > **Spec format:** Single-document spec (requirements + design + tasks combined). One file per feature.
-> **Status:** **Plan of record** (accepted 2026-12-11). Decisions D1–D4 and D6 accepted; nothing implemented yet.
+> **Status:** **In progress** (plan accepted 2026-12-11). P1-E, P1-T and P1-M slices are being implemented; P1-V remains blocked until P1-E is complete.
 > **Source:** Critical architecture + UI review, 2026-12-11. All counts measured from non-test source files on that date.
 > **Supersedes** (moved to `specs/archive/`, kept for history and detailed evidence):
 > [codebase-quality-remediation](../archive/codebase-quality-remediation/spec.md) (open items R5, R7–R9, R11–R18),
@@ -257,11 +257,11 @@ Measured by `scripts/report-arch-metrics.js` (A0.1) on 2026-12-11 over non-test 
 `arch-budget.json` through `scripts/check-arch-budget.js` (`npm run arch:check`). Counts are occurrences, not lines.
 Rows marked *manual* aren't automated: their phase checks them in its acceptance criteria.
 
-| Metric (`arch-budget.json` key) | Baseline | Current (2026-12-24) | Target | Phase |
+| Metric (`arch-budget.json` key) | Baseline | Proposed P1-E slice (2026-12-25) | Target | Phase |
 |---|---|---|---|---|
 | Controller error-text matches (`backend.controllerMessageMatches`) | 122 | 113 | 0 | P1-E |
-| Controller `catch` blocks (`backend.controllerCatchBlocks`) | 170 (148 after sync slice) | 125 | ≤ 5, documented | P1-E |
-| Controller `res.status(400)` (`backend.controllerStatus400`) | 314 | 231 | 0 | P1-E/V |
+| Controller `catch` blocks (`backend.controllerCatchBlocks`) | 170 (148 after sync slice) | 119 | ≤ 5, documented | P1-E |
+| Controller `res.status(400)` (`backend.controllerStatus400`) | 314 | 217 | 0 | P1-E/V |
 | Raw `BEGIN` outside the helpers and migrations (`backend.rawTransactionStatements`) | 3 (`expensePeopleRepository` ×2, `placeNameRepository`) | 3 | 0 | P1-T |
 | SQL `SUM(` not in `ROUND(` (`backend.sqlSumWithoutRound`; `arch:not-money` marks count sums) | 72 | 64 | 0 | P1-M |
 | Backend files > 800 lines (`backend.filesOver800Lines`) | 8 | 7 | 0 | P5-S |
@@ -801,7 +801,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.3 | PR template with quality gate | ✅ Done | #627 | |
 | A0.4 | Prettier (D7) | ☐ | | |
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
-| P1-E | Errors (R9 + R12) | ◐ | #35 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value and income controller migrations are covered. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
+| P1-E | Errors (R9 + R12) | ◐ | #35 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value and income controller migrations are covered. The fixed-expense slice is in review. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
 | P1-T | One transaction path (R11, D8) | ◐ | #26 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Slice 2 still migrates adopters; slice 3 remains `_createSingleExpense` atomicity. |
 | P1-M | Rounded aggregates + money math | ◐ | #32 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository` and `allocationRepository` round their money aggregates in SQLite; the current fixed-expense slice covers three more sums. Exact-cent properties cover each repository. The unrounded-SUM metric moved 72 → 64. Other repositories/services remain; M1.2/M1.3 and the P1-M2 decision are pending. |
@@ -828,6 +828,19 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 ## Slice Log
 
 One entry per merged slice (G7). Newest first.
+
+**In review: P1-E `fixedExpenseController` (2026-12-25).** The user authorized retrospective synthetic baselines for
+this work only; characterization and measurements were performed after implementation, not before. Eleven route
+characterization cases pass against the original controller and the modified controller. With an isolated synthetic
+database, one 100-request read run measured p50/p95 3.369/5.831 ms before and 3.574/4.622 ms after, with two queries
+per request; this small sample does not establish production performance. Synthetic create, update, carry-forward and
+delete each emitted one activity event and one broadcast before and after; observed row-count changes were +1, 0,
++1 and -1 respectively, and the update response contained the changed amount. Controller catches 125 → 119 and
+`status(400)` calls 231 → 217. In two browser pages against the isolated slice and synthetic data, create, update and
+delete refreshed the other page's summary; the browser controls were agent-driven and the select fields were set by
+script, so the G3 manual check remains pending. Independent review found no significant remaining issues, but the
+reviewer's model family could not be verified. Strict whole-string numeric validation and create-year bounds remain
+P1-V; this slice does not claim to implement them.
 
 P1-E `incomeController` pre-implementation baseline: 113 controller message matches, 131 catches, 246
 `status(400)` calls and 64 unrounded SQL sums; touched-file ESLint had no warnings. Thirteen real-server

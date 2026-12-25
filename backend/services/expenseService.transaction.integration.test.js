@@ -4,7 +4,9 @@ const expensePeopleRepository = require('../repositories/expensePeopleRepository
 const peopleRepository = require('../repositories/peopleRepository');
 const activityLogService = require('./activityLogService');
 const paymentMethodBalanceService = require('./paymentMethodBalanceService');
-const { getDatabase } = require('../database/db');
+const { getDatabase, withTransaction } = require('../database/db');
+const request = require('supertest');
+const app = require('../server');
 
 function dbGet(db, sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -146,6 +148,38 @@ describe('ExpenseService transaction integration', () => {
     }
   });
 
+  test('a database lookup failure for future months returns 500 and rolls back', async () => {
+    const person = await peopleRepository.create({ name: 'TX_SYNTHETIC_HTTP_FAILURE' });
+    const failure = Object.assign(new Error('Synthetic database failure'), { code: 'SQLITE_IOERR' });
+    jest.spyOn(expensePeopleRepository, 'getPeopleForExpenses').mockRejectedValue(failure);
+    try {
+      const response = await request(app).post('/api/expenses').send({
+        date: '2090-01-31', place: 'TX_ROLLBACK_PEOPLE_HTTP',
+        amount: 42.25, type: 'Tax - Medical', method: 'Debit',
+        peopleAllocations: [{ personId: person.id, amount: 42.25 }], futureMonths: 1
+      }).expect(500);
+      expect(response.body).toEqual({ error: 'Failed to create future expenses. Please try again.' });
+      expect(await dbAll(db, 'SELECT id FROM expenses WHERE place = ?', ['TX_ROLLBACK_PEOPLE_HTTP'])).toEqual([]);
+      expect(await dbAll(db, 'SELECT id FROM expense_people WHERE person_id = ?', [person.id])).toEqual([]);
+    } finally {
+      await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
+    }
+  });
+
+  test('invalid future posted dates still return 400 and roll back', async () => {
+    const person = await peopleRepository.create({ name: 'TX_SYNTHETIC_HTTP_VALIDATION' });
+    try {
+      await request(app).post('/api/expenses').send({
+        date: '2090-01-31', posted_date: '2090-01-31', place: 'TX_ROLLBACK_PEOPLE_VALIDATION',
+        amount: 42.25, type: 'Tax - Medical', method: 'Credit Card',
+        peopleAllocations: [{ personId: person.id, amount: 42.25 }], futureMonths: 1
+      }).expect(400);
+      expect(await dbAll(db, 'SELECT id FROM expenses WHERE place = ?', ['TX_ROLLBACK_PEOPLE_VALIDATION'])).toEqual([]);
+    } finally {
+      await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
+    }
+  });
+
   test('a future expense insert failure rolls back the source and its allocations', async () => {
     const person = await peopleRepository.create({ name: 'TX_SYNTHETIC_INSERT' });
     const logEvent = jest.spyOn(activityLogService, 'logEvent');
@@ -210,6 +244,29 @@ describe('ExpenseService transaction integration', () => {
         .toEqual([{ place: 'TX_ROLLBACK_CONCURRENT_SUCCESS' }]);
     } finally {
       release();
+      await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
+    }
+  });
+
+  test('nested creation is rejected before writes or broadcasts', async () => {
+    const person = await peopleRepository.create({ name: 'TX_SYNTHETIC_NESTED' });
+    const broadcast = jest.fn().mockResolvedValue(undefined);
+    activityLogService.setSseService({ broadcast });
+    const logEvent = jest.spyOn(activityLogService, 'logEvent');
+    try {
+      await withTransaction(db, async () => {
+        await expect(expenseService.createExpenseWithPeople({
+          date: '2090-02-01', place: 'TX_ROLLBACK_PEOPLE_NESTED',
+          amount: 42.25, type: 'Tax - Medical', method: 'Debit'
+        }, [{ personId: person.id, amount: 42.25 }])).rejects.toThrow(
+          'Creating an expense with people requires its own transaction'
+        );
+      });
+      expect(await dbAll(db, 'SELECT id FROM expenses WHERE place = ?', ['TX_ROLLBACK_PEOPLE_NESTED'])).toEqual([]);
+      expect(await dbAll(db, 'SELECT id FROM expense_people WHERE person_id = ?', [person.id])).toEqual([]);
+      expect(logEvent).not.toHaveBeenCalled();
+      expect(broadcast).not.toHaveBeenCalled();
+    } finally {
       await new Promise((resolve, reject) => db.run('DELETE FROM people WHERE id = ?', [person.id], err => err ? reject(err) : resolve()));
     }
   });

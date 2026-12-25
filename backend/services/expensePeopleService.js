@@ -3,6 +3,7 @@ const expenseRepository = require('../repositories/expenseRepository');
 const expenseValidationService = require('./expenseValidationService');
 const logger = require('../config/logger');
 const { getDatabase, withTransaction } = require('../database/db');
+const { findActiveTransactionContext } = require('../database/connectionGate');
 
 class ExpensePeopleService {
   constructor() {
@@ -48,6 +49,9 @@ class ExpensePeopleService {
     const monthsToCreate = futureMonths || 0;
 
     const db = await getDatabase();
+    if (findActiveTransactionContext(db)) {
+      throw new Error('Creating an expense with people requires its own transaction');
+    }
     let created;
     let sourceComplete = false;
     try {
@@ -73,7 +77,11 @@ class ExpensePeopleService {
       });
     } catch (error) {
       if (monthsToCreate > 0 && sourceComplete) {
-        throw new Error('Failed to create future expenses. Please try again.', { cause: error });
+        const wrapped = new Error('Failed to create future expenses. Please try again.', { cause: error });
+        if (error.statusCode >= 500 || (typeof error.code === 'string' && error.code.startsWith('SQLITE_'))) {
+          wrapped.statusCode = 500;
+        }
+        throw wrapped;
       }
       throw error;
     }

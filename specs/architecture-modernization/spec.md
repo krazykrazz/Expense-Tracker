@@ -838,11 +838,20 @@ code, synthetic single-month and two-future-month creation wrote respectively 1/
 committed before this implementation. The creation path now shares one transaction for expenses, allocations
 and response lookup, and emits events after commit; the existing nested adapter joins that transaction.
 Synthetic allocation failures in the source and a future month, future insert failure, lookup failure, and
-overlapping success/rollback are covered. The focused suites passed 89 tests. The independent reviewer found a
-test synchronization gap; the test was strengthened and the finding withdrawn. Reviewer/implementation model-family
-distinction remains unverified. Activity logging remains best effort after commit. The update-with-people path is
-still non-atomic, and is separate P1-T work. The expense controller's existing error handling is tracked by P1-E.
-The manual second-tab refresh check remains pending.
+overlapping success/rollback are covered. The focused suites passed 89 tests. Independent reviews by Claude Sonnet
+5.6 and GPT-6.2 Sol found a test synchronization gap, premature events when nested in an outer transaction, and
+misclassified future-month database errors. The test was strengthened, nested calls are rejected before writes,
+and database failures return 500; both reviewers confirmed their findings resolved. The implementation used Auto,
+so its model family and a cross-family distinction from the reviewers remain unverified. Activity logging remains
+best effort after commit. The update-with-people path is still non-atomic, and is separate P1-T work. The expense
+controller's existing error handling is tracked by P1-E.
+
+An agent-operated two-page check used an isolated synthetic database and production-built frontend: creating a
+medical expense assigned to a synthetic person in one page updated the second page's expense, person and totals
+without a reload. This was not a human manual check. The full backend suite was stopped after four suites timed out;
+the full-suite result is unresolved. The four timed-out suites passed individually and sequentially: prediction
+core PBT 11/11, fixed-expense PBT 10/10, expense-controller PBT 8/8, and loan-balance activity integration 10/10.
+Their isolated passes do not establish the timeout cause.
 
 **In review: P1-E `fixedExpenseController` (2026-12-25).** The user authorized retrospective synthetic baselines for
 this work only; characterization and measurements were performed after implementation, not before. Eleven route

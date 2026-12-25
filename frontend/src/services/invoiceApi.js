@@ -10,6 +10,7 @@ import { apiGet, apiDelete, apiPatch, ApiError } from '../utils/apiClient';
 import { apiGetWithRetry } from '../utils/fetchWithRetry';
 import { TAB_ID } from '../utils/tabId';
 import { getFetchFn } from '../utils/fetchProvider';
+import { uploadWithProgress } from '../utils/fileTransfer';
 
 const logger = createLogger('InvoiceApi');
 
@@ -101,7 +102,7 @@ export const updateInvoicePersonLink = async (invoiceId, personId) => {
  * @param {Function} options.onProgress - Progress callback (optional)
  * @returns {Promise<Object>} Upload response with invoice data
  */
-// Custom fetch: cannot use apiClient because XHR is needed for upload progress tracking
+// Not through apiClient, which only sends JSON
 export const uploadInvoice = async (expenseId, file, options = {}) => {
   const { personId = null, onProgress = null } = options;
   
@@ -115,49 +116,8 @@ export const uploadInvoice = async (expenseId, file, options = {}) => {
       formData.append('personId', personId.toString());
     }
 
-    // Use XMLHttpRequest for progress tracking if callback provided
-    if (onProgress && typeof onProgress === 'function') {
-      return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-
-        // Set up progress tracking
-        xhr.upload.addEventListener('progress', (event) => {
-          if (event.lengthComputable) {
-            const progress = Math.round((event.loaded / event.total) * 100);
-            onProgress(progress);
-          }
-        });
-
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              const response = JSON.parse(xhr.responseText);
-              resolve(response);
-            } catch (parseError) {
-              reject(new Error('Invalid server response'));
-            }
-          } else {
-            try {
-              const errorResponse = JSON.parse(xhr.responseText);
-              reject(new Error(errorResponse.error || `Upload failed (${xhr.status})`));
-            } catch (parseError) {
-              reject(new Error(`Upload failed (${xhr.status})`));
-            }
-          }
-        };
-
-        xhr.onerror = () => {
-          reject(new Error('Network error during upload'));
-        };
-
-        xhr.ontimeout = () => {
-          reject(new Error('Upload timed out'));
-        };
-
-        xhr.open('POST', API_ENDPOINTS.INVOICE_UPLOAD);
-        xhr.timeout = 60000; // 60 second timeout
-        xhr.send(formData);
-      });
+    if (typeof onProgress === 'function') {
+      return await uploadWithProgress(API_ENDPOINTS.INVOICE_UPLOAD, formData, { onProgress });
     }
 
     // Fallback to regular fetch for simpler uploads

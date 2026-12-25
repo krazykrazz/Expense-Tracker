@@ -9,6 +9,7 @@ import { apiGet, apiPost, apiDelete, ApiError } from '../utils/apiClient';
 import { fetchWithRetry, apiGetWithRetry } from '../utils/fetchWithRetry';
 import { TAB_ID } from '../utils/tabId';
 import { getFetchFn } from '../utils/fetchProvider';
+import { uploadWithProgress, fetchFile } from '../utils/fileTransfer';
 
 const logger = createLogger('CreditCardApi');
 
@@ -123,7 +124,7 @@ export const getTotalPayments = async (paymentMethodId, startDate, endDate) => {
  * @param {Function} onProgress - Optional progress callback
  * @returns {Promise<Object>} Created statement data
  */
-// Custom fetch: cannot use apiClient because XHR is needed for upload progress tracking
+// Not through apiClient, which only sends JSON
 export const uploadStatement = async (paymentMethodId, file, metadata, onProgress = null) => {
   try {
     const formData = new FormData();
@@ -132,49 +133,12 @@ export const uploadStatement = async (paymentMethodId, file, metadata, onProgres
     formData.append('statement_period_start', metadata.statement_period_start);
     formData.append('statement_period_end', metadata.statement_period_end);
 
-    // Use XMLHttpRequest for progress tracking if callback provided
-    if (onProgress && typeof onProgress === 'function') {
-      return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-
-        xhr.upload.addEventListener('progress', (event) => {
-          if (event.lengthComputable) {
-            const progress = Math.round((event.loaded / event.total) * 100);
-            onProgress(progress);
-          }
-        });
-
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              const response = JSON.parse(xhr.responseText);
-              resolve(response);
-            } catch (parseError) {
-              reject(new Error('Invalid server response'));
-            }
-          } else {
-            try {
-              const errorResponse = JSON.parse(xhr.responseText);
-              reject(new Error(errorResponse.error || `Upload failed (${xhr.status})`));
-            } catch (parseError) {
-              reject(new Error(`Upload failed (${xhr.status})`));
-            }
-          }
-        };
-
-        xhr.onerror = () => {
-          reject(new Error('Network error during upload'));
-        };
-
-        xhr.ontimeout = () => {
-          reject(new Error('Upload timed out'));
-        };
-
-        xhr.open('POST', API_ENDPOINTS.PAYMENT_METHOD_STATEMENTS(paymentMethodId));
-        xhr.setRequestHeader('X-Tab-ID', TAB_ID);
-        xhr.timeout = 60000;
-        xhr.send(formData);
-      });
+    if (typeof onProgress === 'function') {
+      return await uploadWithProgress(
+        API_ENDPOINTS.PAYMENT_METHOD_STATEMENTS(paymentMethodId),
+        formData,
+        { onProgress, headers: { 'X-Tab-ID': TAB_ID } }
+      );
     }
 
     // Fallback to regular fetch (no progress tracking)
@@ -484,13 +448,16 @@ export const deleteBillingCycle = async (paymentMethodId, cycleId) => {
 };
 
 /**
- * Get URL for billing cycle statement PDF
+ * Download the statement PDF of a billing cycle. Not offered as a URL: a link or iframe would not be signed in.
  * @param {number} paymentMethodId - Payment method ID
  * @param {number} cycleId - Billing cycle record ID
- * @returns {string} URL to the PDF file
+ * @returns {Promise<Blob>}
  */
-export const getBillingCyclePdfUrl = (paymentMethodId, cycleId) => {
-  return API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLE_PDF(paymentMethodId, cycleId);
+export const fetchBillingCyclePdf = async (paymentMethodId, cycleId) => {
+  const { blob } = await fetchFile(
+    API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLE_PDF(paymentMethodId, cycleId)
+  );
+  return blob;
 };
 
 /**

@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getCreditCardDetail, deletePayment, deleteBillingCycle, getBillingCyclePdfUrl } from '../../services/creditCardApi';
+import { getCreditCardDetail, deletePayment, deleteBillingCycle } from '../../services/creditCardApi';
 import { setPaymentMethodActive } from '../../services/paymentMethodApi';
 import { formatCAD as formatCurrency } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
+import BillingCyclePdfViewer from './BillingCyclePdfViewer';
 import CreditCardPaymentForm from './CreditCardPaymentForm';
 import BillingCycleHistoryForm from './BillingCycleHistoryForm';
 import UnifiedBillingCycleList from './UnifiedBillingCycleList';
@@ -776,36 +777,12 @@ const CreditCardDetailView = ({
 
         {/* PDF Viewer Modal */}
         {pdfViewerCycle && (
-          <div className="cc-pdf-viewer-overlay" onClick={handleClosePdfViewer}>
-            <div className="cc-pdf-viewer-modal" onClick={(e) => e.stopPropagation()}>
-              <div className="cc-pdf-viewer-header">
-                <h3>Statement PDF</h3>
-                <span className="cc-pdf-viewer-period">
-                  {formatDate(pdfViewerCycle.cycle_start_date)} - {formatDate(pdfViewerCycle.cycle_end_date)}
-                </span>
-                <button className="cc-pdf-viewer-close" onClick={handleClosePdfViewer}>✕</button>
-              </div>
-              <div className="cc-pdf-viewer-content">
-                <iframe
-                  src={getBillingCyclePdfUrl(paymentMethodId, pdfViewerCycle.id)}
-                  title="Statement PDF"
-                  className="cc-pdf-iframe"
-                />
-              </div>
-              <div className="cc-pdf-viewer-actions">
-                <a
-                  href={getBillingCyclePdfUrl(paymentMethodId, pdfViewerCycle.id)}
-                  download
-                  className="cc-pdf-download-btn"
-                >
-                  📥 Download
-                </a>
-                <button className="cc-pdf-close-btn" onClick={handleClosePdfViewer}>
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
+          <BillingCyclePdfViewer
+            key={pdfViewerCycle.id}
+            paymentMethodId={paymentMethodId}
+            cycle={pdfViewerCycle}
+            onClose={handleClosePdfViewer}
+          />
         )}
       </div>
     </div>

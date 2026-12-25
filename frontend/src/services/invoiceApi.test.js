@@ -45,6 +45,8 @@ vi.mock('../utils/fetchProvider', () => ({
   getFetchFn: vi.fn()
 }));
 
+vi.mock('../utils/fileTransfer', () => ({ uploadWithProgress: vi.fn() }));
+
 // Mock tabId
 vi.mock('../utils/tabId', () => ({
   TAB_ID: 'test-tab-id'
@@ -53,6 +55,7 @@ vi.mock('../utils/tabId', () => ({
 import { apiDelete, apiPatch, ApiError } from '../utils/apiClient';
 import { apiGetWithRetry } from '../utils/fetchWithRetry';
 import { getFetchFn } from '../utils/fetchProvider';
+import { uploadWithProgress } from '../utils/fileTransfer';
 import {
   getInvoiceMetadata,
   getInvoicesForExpense,
@@ -258,89 +261,25 @@ describe('invoiceApi — custom operations', () => {
     await expect(uploadInvoice(42, file)).rejects.toThrow('Unable to upload invoice: Server error');
   });
 
-  test('uploadInvoice XHR path resolves on successful upload', async () => {
-    const file = new File(['content'], 'receipt.pdf');
-    const progressValues = [];
+  // How it is sent and signed in is covered in utils/fileTransfer.test.js
+  test('uploadInvoice with a progress callback uploads with progress', async () => {
+    const onProgress = vi.fn();
+    uploadWithProgress.mockResolvedValue({ invoice: { id: 1 } });
 
-    // Mock XMLHttpRequest with a proper constructor
-    const mockXhr = {
-      upload: { addEventListener: vi.fn() },
-      open: vi.fn(),
-      send: vi.fn(),
-      timeout: 0,
-      onload: null,
-      onerror: null,
-      ontimeout: null
-    };
+    const result = await uploadInvoice(42, new File(['content'], 'receipt.pdf'), { onProgress });
 
-    const OriginalXHR = globalThis.XMLHttpRequest;
-    globalThis.XMLHttpRequest = function () { return mockXhr; };
-
-    const promise = uploadInvoice(42, file, {
-      onProgress: (p) => progressValues.push(p)
-    });
-
-    // Simulate successful response
-    mockXhr.status = 200;
-    mockXhr.responseText = JSON.stringify({ invoice: { id: 1 } });
-    mockXhr.onload();
-
-    const result = await promise;
+    const [url, formData, options] = uploadWithProgress.mock.calls[0];
+    expect(url).toContain('/api/invoices/upload');
+    expect(formData.get('expenseId')).toBe('42');
+    expect(options.onProgress).toBe(onProgress);
     expect(result).toEqual({ invoice: { id: 1 } });
-    expect(mockXhr.open).toHaveBeenCalledWith('POST', expect.stringContaining('/api/invoices/upload'));
-    expect(mockXhr.timeout).toBe(60000);
-
-    globalThis.XMLHttpRequest = OriginalXHR;
   });
 
-  test('uploadInvoice XHR path rejects on error status', async () => {
-    const file = new File(['content'], 'receipt.pdf');
+  test('uploadInvoice with a progress callback wraps errors', async () => {
+    uploadWithProgress.mockRejectedValue(new Error('Invalid file'));
 
-    const mockXhr = {
-      upload: { addEventListener: vi.fn() },
-      open: vi.fn(),
-      send: vi.fn(),
-      timeout: 0,
-      onload: null,
-      onerror: null,
-      ontimeout: null
-    };
-
-    const OriginalXHR = globalThis.XMLHttpRequest;
-    globalThis.XMLHttpRequest = function () { return mockXhr; };
-
-    const promise = uploadInvoice(42, file, { onProgress: vi.fn() });
-
-    mockXhr.status = 400;
-    mockXhr.responseText = JSON.stringify({ error: 'Invalid file' });
-    mockXhr.onload();
-
-    await expect(promise).rejects.toThrow('Invalid file');
-
-    globalThis.XMLHttpRequest = OriginalXHR;
-  });
-
-  test('uploadInvoice XHR path rejects on network error', async () => {
-    const file = new File(['content'], 'receipt.pdf');
-
-    const mockXhr = {
-      upload: { addEventListener: vi.fn() },
-      open: vi.fn(),
-      send: vi.fn(),
-      timeout: 0,
-      onload: null,
-      onerror: null,
-      ontimeout: null
-    };
-
-    const OriginalXHR = globalThis.XMLHttpRequest;
-    globalThis.XMLHttpRequest = function () { return mockXhr; };
-
-    const promise = uploadInvoice(42, file, { onProgress: vi.fn() });
-    mockXhr.onerror();
-
-    await expect(promise).rejects.toThrow('Network error during upload');
-
-    globalThis.XMLHttpRequest = OriginalXHR;
+    await expect(
+      uploadInvoice(42, new File(['content'], 'receipt.pdf'), { onProgress: vi.fn() })
+    ).rejects.toThrow('Unable to upload invoice: Invalid file');
   });
 });

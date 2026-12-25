@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { createBillingCycle, updateBillingCycle, getCurrentCycleStatus, getBillingCyclePdfUrl, recalculateCycleBalance } from '../../services/creditCardApi';
+import BillingCyclePdfViewer from './BillingCyclePdfViewer';
+import { createBillingCycle, updateBillingCycle, getCurrentCycleStatus, recalculateCycleBalance } from '../../services/creditCardApi';
 import { formatCAD as formatCurrency } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
 import HelpTooltip from '../shared/HelpTooltip';
@@ -248,6 +249,8 @@ const BillingCycleHistoryForm = ({
     }
   };
 
+  const [showPdf, setShowPdf] = useState(false);
+
   // Trigger file input click
   const handleBrowseClick = () => {
     fileInputRef.current?.click();
@@ -458,15 +461,14 @@ const BillingCycleHistoryForm = ({
             <div className="billing-cycle-file-existing">
               <span className="file-icon existing">📄</span>
               <span className="file-name">Statement PDF attached</span>
-              <a
-                href={getBillingCyclePdfUrl(paymentMethodId, editingCycle?.id)}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
                 className="file-view-btn"
+                onClick={() => setShowPdf(true)}
                 title="View PDF"
               >
                 View
-              </a>
+              </button>
               <button
                 type="button"
                 className="file-replace-btn"
@@ -539,6 +541,14 @@ const BillingCycleHistoryForm = ({
           </button>
         </div>
       </form>
+      {showPdf && (
+        <BillingCyclePdfViewer
+          key={editingCycle.id}
+          paymentMethodId={paymentMethodId}
+          cycle={editingCycle}
+          onClose={() => setShowPdf(false)}
+        />
+      )}
     </div>
   );
 };

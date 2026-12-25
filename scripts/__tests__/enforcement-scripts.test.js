@@ -469,6 +469,19 @@ describe('validate-no-raw-fetch', () => {
       expect(violations[0].line).toBe(1);
     });
 
+    test.each([
+      'const xhr = new XMLHttpRequest();',
+      'window.location.href = API_ENDPOINTS.BACKUP_DOWNLOAD;',
+      '<iframe src={API_ENDPOINTS.INVOICE_FILE(1, 2)} />',
+      '<a href={API_ENDPOINTS.INVOICE_FILE(1, 2)}>View</a>',
+      'href={getBillingCyclePdfUrl(paymentMethodId, editingCycle?.id)}',
+      'link.href = getInvoiceFileUrl(1, 2);',
+      '<a href="/api/backup">Download</a>',
+    ])('detects a request that skips sign-in: %s', (line) => {
+      tmpDir = createTempTestDir({ 'source.js': `${line}\n` });
+      expect(scanFileForRawFetch(path.join(tmpDir, 'source.js'))).toHaveLength(1);
+    });
+
     test('ignores fetch in comments', () => {
       tmpDir = createTempTestDir({
         'source.js': '// const response = await fetch("/api/data");\n',

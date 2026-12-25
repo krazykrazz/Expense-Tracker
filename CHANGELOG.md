@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.2] - 2026-12-24
+
+### Fixed
+
+- Credit card payment totals now report exact amounts to the cent.
+- With a password set, attaching invoice and statement PDFs, viewing statement PDFs and downloading a backup work again instead of failing with "Authentication required"
+- Invalid investment input now returns a clear validation error, while unexpected failures return a generic server error outside development.
+
 ## [2.0.1] - 2026-12-24
 
 ### Fixed

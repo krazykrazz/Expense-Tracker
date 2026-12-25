@@ -1,5 +1,18 @@
 [
   {
+    "version": "2.0.2",
+    "date": "December 24, 2026",
+    "added": [],
+    "changed": [],
+    "fixed": [
+      "Credit card payment totals now report exact amounts to the cent.",
+      "With a password set, attaching invoice and statement PDFs, viewing statement PDFs and downloading a backup work again instead of failing with \"Authentication required\"",
+      "Invalid investment input now returns a clear validation error, while unexpected failures return a generic server error outside development."
+    ],
+    "security": [],
+    "removed": []
+  },
+  {
     "version": "2.0.1",
     "date": "December 24, 2026",
     "added": [],
@@ -110,17 +123,6 @@
     "added": [],
     "changed": [
       "Show balance now works for brokerage (investment-type) accounts such as a Wealthsimple savings account; a fully reimbursed ($0.00 out of pocket) expense entered by hand is offered to its matching deposit, and a Paid-by-hand $0.00 insurance claim to its payout"
-    ],
-    "fixed": [],
-    "security": [],
-    "removed": []
-  },
-  {
-    "version": "1.39.0",
-    "date": "December 11, 2026",
-    "added": [],
-    "changed": [
-      "Savings accounts: show a bank account's balance on the Financial Overview and count it in net worth (Show balance in Connections); Add accounts to share an account opened since connecting; credit card Cycle/Projected balance fixes already in 1.38.1"
     ],
     "fixed": [],
     "security": [],

@@ -99,6 +99,8 @@ Complete list of mounted endpoints. Paths are relative to the server root. Detai
 | PUT | `/api/budgets/allocations/:id` | Update an allocation |
 | DELETE | `/api/budgets/allocations/:id` | Delete an allocation |
 
+Fixed-expense endpoints return `400` for validation failures and a generic `500` for unexpected failures outside development.
+
 Request/response details for the plan and allocation endpoints: [Budget Plan Endpoints](#budget-plan-endpoints).
 ### Payment Methods, Credit Cards, Billing Cycles — `paymentMethodRoutes.js`, `billingCycleRoutes.js`
 

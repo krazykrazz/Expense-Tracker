@@ -1,0 +1,4 @@
+{
+  "type": "fixed",
+  "summary": "Fixed expense validation now reports invalid entries clearly and handles unexpected errors safely."
+}

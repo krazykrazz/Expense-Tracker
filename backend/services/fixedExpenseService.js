@@ -7,6 +7,7 @@ const { validateYearMonth } = require('../utils/validators');
 const { previousMonth, logMonthCopy } = require('../utils/monthlyRows');
 const { CATEGORIES, normalizeCategory } = require('../utils/categories');
 const { fixedExpectedDate, signedDayDiff } = require('../utils/plaidMatching');
+const { fail } = require('../utils/httpError');
 
 class FixedExpenseService {
   /**
@@ -18,6 +19,18 @@ class FixedExpenseService {
    */
   validateFixedExpense(fixedExpense, validPaymentTypes = []) {
     const errors = [];
+
+    for (const field of ['name', 'category', 'payment_type']) {
+      if (fixedExpense[field] != null && typeof fixedExpense[field] !== 'string') {
+        throw fail(`${field} must be a string`, 400);
+      }
+    }
+    for (const field of ['amount', 'year', 'month', 'payment_due_day', 'linked_loan_id']) {
+      const value = fixedExpense[field];
+      if (value != null && typeof value !== 'string' && typeof value !== 'number') {
+        throw fail(`${field} must be a number`, 400);
+      }
+    }
 
     // Required fields validation
     if (!fixedExpense.name || fixedExpense.name.trim() === '') {
@@ -86,7 +99,7 @@ class FixedExpenseService {
     }
 
     if (errors.length > 0) {
-      throw new Error(errors.join('; '));
+      throw fail(errors.join('; '), 400);
     }
   }
 
@@ -256,7 +269,7 @@ class FixedExpenseService {
   async createFixedExpense(data, tabId = null) {
     // Validate required fields
     if (!data.year || !data.month) {
-      throw new Error('Year and month are required');
+      throw fail('Year and month are required', 400);
     }
 
     // Get valid payment types from database
@@ -268,7 +281,7 @@ class FixedExpenseService {
     // Validate linked_loan_id if provided
     const { error: loanError, loan } = await this.validateLinkedLoanId(data.linked_loan_id);
     if (loanError) {
-      throw new Error(loanError);
+      throw fail(loanError, 400);
     }
 
     // Prepare fixed expense object
@@ -347,7 +360,7 @@ class FixedExpenseService {
   async updateFixedExpense(id, data, tabId = null) {
       // Validate ID
       if (!id) {
-        throw new Error('Fixed expense ID is required');
+        throw fail('Fixed expense ID is required', 400);
       }
 
       // Fetch old fixed expense for change tracking
@@ -365,7 +378,7 @@ class FixedExpenseService {
       // Validate linked_loan_id if provided
       const { error: loanError, loan } = await this.validateLinkedLoanId(data.linked_loan_id);
       if (loanError) {
-        throw new Error(loanError);
+        throw fail(loanError, 400);
       }
 
       // Prepare updates object
@@ -456,7 +469,7 @@ class FixedExpenseService {
   async deleteFixedExpense(id, tabId = null) {
     // Validate ID
     if (!id) {
-      throw new Error('Fixed expense ID is required');
+      throw fail('Fixed expense ID is required', 400);
     }
 
     // Get the fixed expense before deleting for logging

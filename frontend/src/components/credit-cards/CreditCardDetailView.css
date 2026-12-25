@@ -1143,6 +1143,12 @@
   overflow: hidden;
 }
 
+.cc-pdf-viewer-message {
+  padding: var(--spacing-6);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
 .cc-pdf-iframe {
   width: 100%;
   height: 100%;

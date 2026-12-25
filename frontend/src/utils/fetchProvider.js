@@ -12,7 +12,17 @@
 
 // Capture the original native fetch before anything can override it.
 // authFetch.js must use this to avoid infinite recursion.
-const _nativeFetch = window.fetch.bind(window);
+const _windowFetch = window.fetch.bind(window);
+
+/**
+ * Native fetch, or `options.transport` instead: a fetch-compatible function for what fetch can't do (upload progress,
+ * see fileTransfer.js). The auth wrapper is built on this, so such a request is signed in and refreshed like any other.
+ */
+const _nativeFetch = (url, options) => {
+  if (!options?.transport) return _windowFetch(url, options);
+  const { transport, ...rest } = options;
+  return transport(url, rest);
+};
 
 let _fetch = _nativeFetch;
 

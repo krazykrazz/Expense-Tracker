@@ -14,8 +14,9 @@ applyTo: "frontend/src/**"
 
 ## API Calls
 
-- Never call bare `fetch()` — CI fails (`scripts/validate-no-raw-fetch.js`; exempt only `services/authApi.js`, `utils/fetchProvider.js`, tests).
+- Never call bare `fetch()` — CI fails (`scripts/validate-no-raw-fetch.js`; exempt only `services/authApi.js`, `utils/fetchProvider.js`, `utils/fileTransfer.js`, tests).
 - Use `apiClient`, `authAwareFetch` from `utils/fetchProvider.js`, or `fetchWithRetry`. These attach the Bearer token when a password is set and retry once after a silent refresh on `TOKEN_EXPIRED`.
+- Files: use `uploadWithProgress`, `fetchFile` and `saveFile` from `utils/fileTransfer.js`. A link, iframe, page navigation or `XMLHttpRequest` to `/api` carries no token, so it fails once a password is set (the same CI check refuses these).
 - URLs come from `API_ENDPOINTS` in `config.js` (prefixed by `VITE_API_BASE_URL`, empty = same origin). No hard-coded hosts or ports.
 - Per-domain API helpers live in `services/*Api.js`. Prefer `apiClient` for mutations: it adds the `X-Tab-ID` header that lets the originating tab ignore its own sync broadcast.
 

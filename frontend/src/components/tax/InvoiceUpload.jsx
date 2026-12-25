@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from 'react';
 import { API_ENDPOINTS } from '../../config';
 import { createLogger } from '../../utils/logger';
+import { uploadWithProgress } from '../../utils/fileTransfer';
 import { notifyInvoicesChanged } from '../../utils/invoiceEvents';
 import InvoicePDFViewer from './InvoicePDFViewer';
 import InvoiceList from './InvoiceList';
@@ -128,53 +129,7 @@ const InvoiceUpload = ({
         formData.append('personId', effectivePersonId);
       }
 
-      // Create XMLHttpRequest for progress tracking
-      const xhr = new XMLHttpRequest();
-
-      // Set up progress tracking
-      xhr.upload.addEventListener('progress', (event) => {
-        if (event.lengthComputable) {
-          const progress = Math.round((event.loaded / event.total) * 100);
-          setUploadProgress(progress);
-        }
-      });
-
-      // Create promise for XMLHttpRequest
-      const uploadPromise = new Promise((resolve, reject) => {
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              const response = JSON.parse(xhr.responseText);
-              resolve(response);
-            } catch (parseError) {
-              reject(new Error('Invalid server response'));
-            }
-          } else {
-            try {
-              const errorResponse = JSON.parse(xhr.responseText);
-              reject(new Error(errorResponse.error || `Upload failed with status ${xhr.status}`));
-            } catch (parseError) {
-              reject(new Error(`Upload failed with status ${xhr.status}`));
-            }
-          }
-        };
-
-        xhr.onerror = () => {
-          reject(new Error('Network error during upload'));
-        };
-
-        xhr.ontimeout = () => {
-          reject(new Error('Upload timed out'));
-        };
-      });
-
-      // Configure and send request
-      xhr.open('POST', API_ENDPOINTS.INVOICE_UPLOAD);
-      xhr.timeout = 60000; // 60 second timeout
-      xhr.send(formData);
-
-      // Wait for upload to complete
-      const response = await uploadPromise;
+      const response = await uploadWithProgress(API_ENDPOINTS.INVOICE_UPLOAD, formData, { onProgress: setUploadProgress });
 
       if (response.success && response.invoice) {
         setUploadProgress(100);

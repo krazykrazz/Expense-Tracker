@@ -826,6 +826,13 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 
 One entry per merged slice (G7). Newest first.
 
+P1-E `incomeController` pre-implementation baseline: 113 controller message matches, 131 catches, 246
+`status(400)` calls and 64 unrounded SQL sums; touched-file ESLint had no warnings. Thirteen real-server
+route characterizations passed before implementation. In a user-authorized, network-disabled helper with
+a verified read-only production volume, an isolated router ran against a disposable SQLite snapshot without
+app-wide middleware. Median p50/p95 of five 250-sample rounds (ms): monthly 1.9222/3.5381, annual
+0.9051/1.6978; 4 and 1 queries per request respectively. Only aggregate timing and query counts were emitted.
+
 P1-M1.1 fixed-expense aggregates pre-implementation baseline: unrounded SQL sums 67; touched-file ESLint
 had no warnings. In a user-authorized, network-disabled helper with a verified read-only production volume,
 the unmodified repository ran against a disposable SQLite snapshot. Median p50/p95 of five 250-sample rounds

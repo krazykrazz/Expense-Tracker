@@ -861,7 +861,9 @@ sequentially with the same CI settings (60/60 tests); the cause of the full-run 
 complete local full-suite pass is claimed. On `c546f433`, both backend unit shards, all three PBT shards, CodeQL,
 lint, security audit, Docker smoke and change-file checks passed. CI's actual result artifacts contain all 377 files
 discovered by full backend Jest, including integration and backup tests (4,728 passed, none pending); CI partitions
-them across Linux jobs rather than running the same single-process sequence. Other transaction adopters and
+them across Linux jobs rather than running the same single-process sequence. For #39 only, the user explicitly
+accepted this complete partitioned CI suite for verification, with the stopped local full-run failures and their
+unknown cause disclosed above. Other transaction adopters and
 standalone `_createSingleExpense` remain in P1-T.
 
 **In review: P1-T expense creation with people (2026-12-25).** A previous uncommitted draft preceded

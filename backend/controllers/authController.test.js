@@ -187,6 +187,17 @@ describe('Auth HTTP contract', () => {
     expect(logger.error).toHaveBeenCalledTimes(1);
   });
 
+  test('unexpected errors remain generic in development', async () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    authService.getAuthStatus.mockRejectedValue(new Error('synthetic internal detail'));
+    try {
+      await request(app).get('/api/auth/status').expect(500, { error: 'Internal server error' });
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
+
   test('logout still clears the cookie if refresh-token revocation fails', async () => {
     authService.revokeRefreshToken.mockRejectedValue(new Error('synthetic revocation failure'));
 

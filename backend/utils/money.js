@@ -10,21 +10,77 @@ const parseDecimal = (amount, errorMessage = 'Amount must be a finite number') =
   if (!Number.isFinite(value)) throw new TypeError(errorMessage);
 
   const text = String(amount).trim().toLowerCase();
-  const match = text.match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/);
-  if (!match || (!match[2] && !match[3])) {
+  const exponentIndex = text.indexOf('e');
+  if (exponentIndex !== -1 && text.indexOf('e', exponentIndex + 1) !== -1) {
     if (typeof amount === 'string') return parseDecimal(value, errorMessage);
     throw new TypeError(errorMessage);
   }
 
-  const fraction = match[3] || '';
-  let digits = `${match[2] || '0'}${fraction}`;
-  let scale = fraction.length - Number(match[4] || 0);
+  const mantissaEnd = exponentIndex === -1 ? text.length : exponentIndex;
+  let start = 0;
+  let negative = false;
+  if (text[0] === '+' || text[0] === '-') {
+    negative = text[0] === '-';
+    start = 1;
+  }
+
+  let decimalIndex = -1;
+  let digitCount = 0;
+  let fractionLength = 0;
+  let hasNonZeroDigit = false;
+  for (let index = start; index < mantissaEnd; index++) {
+    const code = text.charCodeAt(index);
+    if (code === 46 && decimalIndex === -1) {
+      decimalIndex = index;
+    } else if (code >= 48 && code <= 57) {
+      digitCount++;
+      if (decimalIndex !== -1) fractionLength++;
+      if (code !== 48) hasNonZeroDigit = true;
+    } else {
+      if (typeof amount === 'string') return parseDecimal(value, errorMessage);
+      throw new TypeError(errorMessage);
+    }
+  }
+  if (digitCount === 0) {
+    if (typeof amount === 'string') return parseDecimal(value, errorMessage);
+    throw new TypeError(errorMessage);
+  }
+
+  let exponent = 0;
+  if (exponentIndex !== -1) {
+    const exponentStart = exponentIndex + 1;
+    const exponentText = text.slice(exponentStart);
+    const exponentDigitsStart = exponentText[0] === '+' || exponentText[0] === '-' ? 1 : 0;
+    if (exponentDigitsStart === exponentText.length) {
+      if (typeof amount === 'string') return parseDecimal(value, errorMessage);
+      throw new TypeError(errorMessage);
+    }
+    for (let index = exponentDigitsStart; index < exponentText.length; index++) {
+      const code = exponentText.charCodeAt(index);
+      if (code < 48 || code > 57) {
+        if (typeof amount === 'string') return parseDecimal(value, errorMessage);
+        throw new TypeError(errorMessage);
+      }
+    }
+    exponent = Number(exponentText);
+    if (!Number.isSafeInteger(exponent)) {
+      if (typeof amount === 'string') return parseDecimal(value, errorMessage);
+      throw new TypeError(errorMessage);
+    }
+  }
+
+  let digits = decimalIndex === -1
+    ? text.slice(start, mantissaEnd)
+    : `${text.slice(start, decimalIndex)}${text.slice(decimalIndex + 1, mantissaEnd)}`;
+  if (!hasNonZeroDigit) return { digits: '0', negative: false, scale: 0, value };
+
+  let scale = fractionLength - exponent;
   if (scale < 0) {
     digits += '0'.repeat(-scale);
     scale = 0;
   }
 
-  return { digits, negative: match[1] === '-' && /[1-9]/.test(digits), scale, value };
+  return { digits, negative, scale, value };
 };
 
 const formatDecimal = (digits, negative, scale) => {

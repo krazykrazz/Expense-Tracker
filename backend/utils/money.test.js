@@ -6,6 +6,10 @@ const {
 describe('money precision helpers', () => {
   test('rounds decimal half-cent values consistently', () => {
     expect(round2(1.005)).toBe(1.01);
+    expect(round2('.5')).toBe(0.5);
+    expect(round2('2.')).toBe(2);
+    expect(round2('1.005e0')).toBe(1.01);
+    expect(round2('2e-2')).toBe(0.02);
     expect(round2(2.01 - 1.005)).toBe(1.01);
     expect(round2(-1.005)).toBe(-1.01);
     expect(subtractMoney(100, 99.995)).toBe(0.005);
@@ -35,7 +39,9 @@ describe('money precision helpers', () => {
     expect(hasAtMostTwoDecimals(0.30000000000000004)).toBe(true);
   });
 
-  test('rejects invalid values instead of returning a success-shaped total', () => {
+  test('rejects invalid values and handles long numeric strings', () => {
     expect(() => sumMoney([Infinity])).toThrow('sumMoney expects an array of finite amounts');
+    expect(() => sumMoneyExact(['not-a-number'])).toThrow('sumMoney expects an array of finite amounts');
+    expect(round2(`${'0'.repeat(10000)}1`)).toBe(1);
   });
 });

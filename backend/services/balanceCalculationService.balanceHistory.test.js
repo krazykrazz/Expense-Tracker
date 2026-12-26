@@ -122,12 +122,10 @@ describe('BalanceCalculationService.getBalanceHistory', () => {
       expect(entry).toHaveProperty('principalPaid');
       expect(entry).toHaveProperty('runningBalance');
 
-      // Feb interest on 100000 at 6%: 100000 * 0.06 / 12 = 500
-      expect(entry.interestAccrued).toBe(500);
-      // principalPaid = payment - interest = 2500 - 500 = 2000
-      expect(entry.principalPaid).toBe(2000);
-      // runningBalance = 100000 + 500 - 2500 = 98000
-      expect(entry.runningBalance).toBe(98000);
+      // January interest is included in February's opening balance; February accrues 502.50.
+      expect(entry.interestAccrued).toBe(502.5);
+      expect(entry.principalPaid).toBe(1997.5);
+      expect(entry.runningBalance).toBe(98502.5);
     });
 
     test('accrues interest correctly across multiple months with payments', async () => {
@@ -156,15 +154,15 @@ describe('BalanceCalculationService.getBalanceHistory', () => {
       expect(febEntry.id).toBe(1);
       expect(marchEntry.id).toBe(2);
 
-      // Feb: interest = 100000 * 0.06/12 = 500, balance = 100000 + 500 - 2500 = 98000
-      expect(febEntry.interestAccrued).toBe(500);
-      expect(febEntry.principalPaid).toBe(2000);
-      expect(febEntry.runningBalance).toBe(98000);
+      // February interest includes January's accrual: 100500 * 0.06/12 = 502.50.
+      expect(febEntry.interestAccrued).toBe(502.5);
+      expect(febEntry.principalPaid).toBe(1997.5);
+      expect(febEntry.runningBalance).toBe(98502.5);
 
-      // Mar: interest = 98000 * 0.06/12 = 490, balance = 98000 + 490 - 2500 = 95990
-      expect(marchEntry.interestAccrued).toBe(490);
-      expect(marchEntry.principalPaid).toBe(2010);
-      expect(marchEntry.runningBalance).toBe(95990);
+      // March interest = 98502.50 * 0.06/12 = 492.51.
+      expect(marchEntry.interestAccrued).toBe(492.51);
+      expect(marchEntry.principalPaid).toBe(2007.49);
+      expect(marchEntry.runningBalance).toBe(96495.01);
     });
 
     test('uses snapshot as anchor for mortgage balance history', async () => {
@@ -293,16 +291,40 @@ describe('BalanceCalculationService.getBalanceHistory', () => {
       const history = await balanceCalculationService.getBalanceHistory(1);
 
       expect(history).toHaveLength(2);
-      // First payment absorbs the month's interest (500); second gets 0
-      // First payment (id=1): balance = 100000 + 500 - 1000 = 99500
-      // Second payment (id=2): balance = 99500 - 1500 = 98000
+      // First payment absorbs the month's interest (502.50); second gets 0
+      // First payment (id=1): balance = 100500 + 502.50 - 1000 = 100002.50
+      // Second payment (id=2): balance = 100002.50 - 1500 = 98502.50
       const firstPayment = history.find(h => h.id === 1);
       const secondPayment = history.find(h => h.id === 2);
 
-      expect(firstPayment.interestAccrued).toBe(500);
-      expect(firstPayment.runningBalance).toBe(99500);
+      expect(firstPayment.interestAccrued).toBe(502.5);
+      expect(firstPayment.runningBalance).toBe(100002.5);
       expect(secondPayment.interestAccrued).toBe(0);
-      expect(secondPayment.runningBalance).toBe(98000);
+      expect(secondPayment.runningBalance).toBe(98502.5);
+    });
+
+    test('accrues opening-month interest before applying a payment', async () => {
+      loanRepository.findById.mockResolvedValue({
+        id: 1,
+        initial_balance: 100000,
+        loan_type: 'mortgage',
+        start_date: '2025-01-01',
+        fixed_interest_rate: 6.0
+      });
+
+      loanBalanceRepository.getBalanceHistory.mockResolvedValue([]);
+      loanPaymentRepository.findByLoanOrdered.mockResolvedValue([
+        { id: 1, amount: 1000, payment_date: '2025-01-15', notes: null }
+      ]);
+
+      const history = await balanceCalculationService.getBalanceHistory(1);
+
+      expect(history).toHaveLength(1);
+      expect(history[0]).toEqual(expect.objectContaining({
+        interestAccrued: 500,
+        principalPaid: 500,
+        runningBalance: 99500
+      }));
     });
 
     test('returns empty array when no payments exist for mortgage', async () => {

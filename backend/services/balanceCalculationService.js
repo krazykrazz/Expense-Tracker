@@ -481,7 +481,8 @@ class BalanceCalculationService {
    * Walks every month from the start: a month's closing balance is its snapshot when one
    * exists (snapshots are authoritative), otherwise opening balance + interest − payments.
    * The month's interest is (closing − opening + payments); earlier payments in the month
-   * absorb it first. The last payment of a month lands on the month's closing balance.
+   * absorb it first. The initial balance is the opening anchor for its month, so interest
+   * accrues in that month. The last payment of a month lands on the month's closing balance.
    *
    * @param {Object} loan - Full loan object
    * @returns {Promise<Array>} History entries (newest first) with interestAccrued and principalPaid

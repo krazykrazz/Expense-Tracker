@@ -489,15 +489,13 @@ class LoanService {
       const { anchorSource, anchorYear, anchorMonth, ...displayLoan } = loan;
       return {
         loan: displayLoan,
-        hasAutoSnapshotForMonth: loan.loan_type === 'mortgage' &&
-        targetIndex <= currentIndex &&
-        anchorSource === 'auto' &&
-        anchorYear === year &&
-        anchorMonth === month
+        needsMortgageTimeline: loan.loan_type === 'mortgage' &&
+          targetIndex <= currentIndex &&
+          !(anchorSource === 'manual' && anchorYear === year && anchorMonth === month) &&
+          (anchorSource === 'auto' || Number(loan.currentRate) > 0)
       };
     });
-
-    const coveredMortgages = displayLoans.filter(entry => entry.hasAutoSnapshotForMonth);
+    const coveredMortgages = displayLoans.filter(entry => entry.needsMortgageTimeline);
     const mortgageTimelines = new Map();
     if (coveredMortgages.length > 0) {
       const loanIds = coveredMortgages.map(({ loan }) => loan.id);

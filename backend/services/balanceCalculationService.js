@@ -151,13 +151,13 @@ class BalanceCalculationService {
     const payments = [...paymentsDesc].reverse();
 
     const snapshotByIndex = new Map();
-    // Months whose snapshot rate differs from the snapshot before it: a recorded rate change
+    // The first recorded rate and later changes take effect in their snapshot month.
     const rateChangeIndexes = new Set();
     let previousRate = null;
     for (const snap of snapshots) {
       const index = monthIndex(snap.year, snap.month);
       snapshotByIndex.set(index, snap);
-      if (previousRate !== null && snap.rate !== previousRate) {
+      if (snap.rate != null && (previousRate === null || snap.rate !== previousRate)) {
         rateChangeIndexes.add(index);
       }
       previousRate = snap.rate;
@@ -184,8 +184,8 @@ class BalanceCalculationService {
   }
 
   /**
-   * Rate in effect at a month when no snapshot gives one: the latest earlier snapshot rate,
-   * then the earliest snapshot rate, then the loan's fixed rate.
+   * Rate in effect at a month when no snapshot gives one: the latest snapshot on or before
+   * that month, then the loan's fixed rate. A later first rate must not apply retroactively.
    * @private
    */
   _fallbackRate(loan, snapshots, index) {
@@ -193,7 +193,6 @@ class BalanceCalculationService {
     for (const snap of snapshots) {
       if (monthIndex(snap.year, snap.month) <= index) rate = snap.rate;
     }
-    if (rate == null && snapshots.length > 0) rate = snapshots[0].rate;
     if (rate == null && loan.fixed_interest_rate) rate = loan.fixed_interest_rate;
     return rate;
   }
@@ -331,7 +330,7 @@ class BalanceCalculationService {
       balance = maxZeroMoneyExact(subtractMoneyExact(sumMoneyExact([balance, interest]), paid));
 
       const { year, month } = indexToYearMonth(i);
-      if (i >= fromIndex) {
+      if (i >= fromIndex || !snapshotByIndex.has(i)) {
         await loanBalanceRepository.upsertAuto({ loan_id: loan.id, year, month, remaining_balance: balance, rate });
       }
     }
@@ -393,7 +392,9 @@ class BalanceCalculationService {
     for (const snapshot of snapshots) {
       const index = monthIndex(snapshot.year, snapshot.month);
       snapshotByIndex.set(index, snapshot);
-      if (previousRate !== null && snapshot.rate !== previousRate) rateChangeIndexes.add(index);
+      if (snapshot.rate != null && (previousRate === null || snapshot.rate !== previousRate)) {
+        rateChangeIndexes.add(index);
+      }
       previousRate = snapshot.rate;
     }
 

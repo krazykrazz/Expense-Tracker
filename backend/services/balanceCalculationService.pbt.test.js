@@ -226,6 +226,14 @@ const paymentDataArb = fc.record({
   payment_date: safePaymentDateString(),
   notes: fc.option(safeString({ maxLength: 200 }), { nil: null })
 });
+const centLoanArb = fc.tuple(
+  loanArb,
+  fc.integer({ min: 100000, max: 10000000 })
+).map(([loan, cents]) => ({ ...loan, initial_balance: cents / 100 }));
+const centPaymentDataArb = fc.tuple(
+  paymentDataArb,
+  fc.integer({ min: 1000, max: 500000 })
+).map(([payment, cents]) => ({ ...payment, amount: cents / 100 }));
 
 describe('BalanceCalculationService Property Tests - Balance Calculation Formula', () => {
   // Clear module cache before each test to get fresh service instances
@@ -252,8 +260,8 @@ describe('BalanceCalculationService Property Tests - Balance Calculation Formula
     test('Current balance equals max(0, initial_balance - sum(payments))', async () => {
       await fc.assert(
         fc.asyncProperty(
-          loanArb,
-          fc.array(paymentDataArb, { minLength: 0, maxLength: 5 }),
+          centLoanArb,
+          fc.array(centPaymentDataArb, { minLength: 0, maxLength: 5 }),
           async (loan, payments) => {
             // Create fresh database for each test
             mockDb = await createTestDatabase();
@@ -270,25 +278,26 @@ describe('BalanceCalculationService Property Tests - Balance Calculation Formula
             const createdLoan = await insertLoan(mockDb, loan);
 
             // Insert all payments directly
-            let totalPayments = 0;
+            let totalPaymentCents = 0;
             for (const paymentData of payments) {
               await insertPayment(mockDb, {
                 loan_id: createdLoan.id,
                 ...paymentData
               });
-              totalPayments += paymentData.amount;
+              totalPaymentCents += Math.round(paymentData.amount * 100);
             }
 
             // Calculate balance using the service
             const result = await balanceCalculationService.calculateBalance(createdLoan.id);
 
             // Calculate expected balance: max(0, initial_balance - sum(payments))
-            const expectedBalance = Math.max(0, loan.initial_balance - totalPayments);
+            const initialBalanceCents = Math.round(loan.initial_balance * 100);
+            const expectedBalance = Math.max(0, initialBalanceCents - totalPaymentCents) / 100;
 
             // Verify the formula
             expect(result.loanId).toBe(createdLoan.id);
             expect(result.initialBalance).toBeCloseTo(loan.initial_balance, 2);
-            expect(result.totalPayments).toBe(roundCents(totalPayments));
+            expect(result.totalPayments).toBe(totalPaymentCents / 100);
             expect(result.currentBalance).toBe(roundCents(expectedBalance));
             expect(result.paymentCount).toBe(payments.length);
 

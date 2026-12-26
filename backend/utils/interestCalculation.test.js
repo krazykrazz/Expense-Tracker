@@ -82,6 +82,10 @@ describe('calculateMonthlyInterest', () => {
     it('preserves fractional-cent balance precision through interest rounding', () => {
       expect(calculateMonthlyInterest('100.4999999999999999', 12, 'variable')).toBe(1);
     });
+
+    it('rounds nominal interest at an exact half-cent boundary', () => {
+      expect(calculateMonthlyInterest(2, 15, 'variable')).toBe(0.03);
+    });
   });
 
   describe('very large balance', () => {

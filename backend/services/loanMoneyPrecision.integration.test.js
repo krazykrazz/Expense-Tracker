@@ -40,6 +40,111 @@ describe('loan money precision through SQLite and HTTP', () => {
     return loan.id;
   }
 
+  function monthAtOffset(offset) {
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() + offset);
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1;
+    return {
+      year,
+      month,
+      date: `${year}-${String(month).padStart(2, '0')}-01`
+    };
+  }
+
+  test('monthly summary accrues mortgage interest after its last manual snapshot', async () => {
+    const start = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const id = await createMortgage(
+      'Synthetic summary opening interest', 100, start.date, 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: start.year,
+      month: start.month,
+      remaining_balance: 100,
+      rate: 12,
+      source: 'manual'
+    });
+
+    expect(await loanBalanceRepository.findByLoanAndMonth(id, current.year, current.month)).toBeNull();
+    const summary = (await request(app)
+      .get(`/api/expenses/summary?year=${current.year}&month=${current.month}`)
+      .expect(200)).body;
+    const listedLoan = (await request(app).get('/api/loans').expect(200)).body
+      .find(loan => loan.id === id);
+
+    expect(summary.loans.find(loan => loan.id === id).currentBalance).toBe(101);
+    expect(listedLoan.currentBalance).toBe(101);
+  });
+
+  test('monthly summary rounds the reconstructed balance, not a prior auto snapshot', async () => {
+    const start = monthAtOffset(-2);
+    const previous = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const id = await createMortgage(
+      'Synthetic summary fractional precision', 100, start.date, 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: start.year,
+      month: start.month,
+      remaining_balance: 100,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanPaymentRepository.create({
+      loan_id: id,
+      amount: 0.2450000000000001,
+      payment_date: previous.date
+    });
+    await loanBalanceRepository.upsertAuto({
+      loan_id: id,
+      year: previous.year,
+      month: previous.month,
+      remaining_balance: 99.755,
+      rate: 0
+    });
+
+    expect(await loanBalanceRepository.findByLoanAndMonth(id, current.year, current.month)).toBeNull();
+    const summary = (await request(app)
+      .get(`/api/expenses/summary?year=${current.year}&month=${current.month}`)
+      .expect(200)).body;
+    const listedLoan = (await request(app).get('/api/loans').expect(200)).body
+      .find(loan => loan.id === id);
+
+    expect(Number(summary.loans.find(loan => loan.id === id).currentBalance)).toBeCloseTo(99.75, 12);
+    expect(listedLoan.currentBalance).toBe(99.75);
+  });
+
+  test('updating an auto snapshot with its displayed balance keeps its reconstructed precision', async () => {
+    const id = await createMortgage('Synthetic unchanged auto balance');
+    await loanBalanceRepository.create({
+      loan_id: id, year: 2024, month: 1, remaining_balance: 100, rate: 0, source: 'manual'
+    });
+    await loanPaymentRepository.create({
+      loan_id: id, amount: 0.2450000000000001, payment_date: '2024-02-01'
+    });
+    await balanceCalculationService.recomputeMortgageSnapshots(id, '2024-02-01');
+    const snapshot = await loanBalanceRepository.findByLoanAndMonth(id, 2024, 2);
+
+    await request(app).put(`/api/loan-balances/${snapshot.id}`)
+      .send({
+        loan_id: id,
+        year: 2024,
+        month: 2,
+        remaining_balance: 99.75,
+        rate: 0
+      })
+      .expect(200)
+      .expect(response => expect(response.body.remaining_balance).toBe(99.75));
+
+    expect((await loanBalanceRepository.findByLoanAndMonth(id, 2024, 2)).source).toBe('auto');
+    expect((await request(app).get(`/api/loans/${id}/calculated-balance`).expect(200))
+      .body.currentBalance).toBe(99.75);
+  });
+
   test('keeps legacy fractional-cent payments precise and returns consistent rounded balances', async () => {
     const unanchored = await createLoan('Synthetic unanchored loan');
     const anchored = await createLoan('Synthetic anchored loan');

@@ -4,7 +4,7 @@
  */
 
 import { API_ENDPOINTS } from '../config.js';
-import { apiGet, apiPost, apiDelete, logApiError } from '../utils/apiClient.js';
+import { apiGet, apiPost, apiPut, apiDelete, logApiError } from '../utils/apiClient.js';
 
 /**
  * Get balance history for a specific loan
@@ -46,6 +46,21 @@ export const createOrUpdateBalance = async (balanceData) => {
     return await apiPost(API_ENDPOINTS.LOAN_BALANCES, balanceData, 'create or update balance');
   } catch (error) {
     logApiError('creating or updating balance', error);
+    throw error;
+  }
+};
+
+/**
+ * Update an existing balance entry
+ * @param {number} id - Balance entry ID
+ * @param {Object} balanceData - { loan_id, year, month, remaining_balance, rate }
+ * @returns {Promise<Object>} Updated balance entry
+ */
+export const updateBalance = async (id, balanceData) => {
+  try {
+    return await apiPut(`${API_ENDPOINTS.LOAN_BALANCES}/${id}`, balanceData, 'update balance');
+  } catch (error) {
+    logApiError('updating balance', error);
     throw error;
   }
 };

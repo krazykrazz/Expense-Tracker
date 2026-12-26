@@ -110,10 +110,27 @@ Past confirmed-true patterns on THIS repo:
   land on the other side of a half-cent boundary.
 - Monthly-summary mortgage batch reads must be scoped to eligible mortgage IDs and the
   selected month while retaining earlier snapshots needed for anchors and rate fallback.
+- A monthly summary must reconstruct mortgage balances through the selected month even
+  when the latest auto snapshot is older; otherwise interest disappears at month rollover
+  or a rounded SQLite snapshot changes the displayed cent. A manual snapshot in the
+  selected month remains authoritative.
 - Auto mortgage snapshots are stored as SQLite `REAL` and may round an exact computed
   value when written. Do not treat generated snapshots as exact balance anchors: rebuild
   from the initial balance or a manual snapshot while retaining auto-snapshot rate changes.
   Total-debt history must use the same reconstructed monthly balances as loan detail.
+- Snapshot rebuilds that begin at a later affected month must still insert missing generated
+  rows in earlier gaps while leaving existing earlier auto snapshots untouched; otherwise
+  older balance and equity histories start too late.
+- A mortgage's first recorded rate takes effect in its snapshot month. Do not use a later
+  first rate as the fallback for earlier months, or a new rate accrues retroactively.
+- Edit an existing auto balance through `PUT /api/loan-balances/:id`, not the POST upsert:
+  the update path compares against the reconstructed display balance and preserves its
+  hidden precision. Test the actual edit form request, not just the service method.
+- For nominal mortgage interest, calculate balance × annual percentage / 1200 exactly
+  before cent rounding. The floating-point `annualRate / 12` approximation can turn a
+  half-cent into a lower cent.
+- A property-test oracle for decimal money must use integer-cent generators or independent
+  decimal arithmetic; binary subtraction can disagree with the canonical decimal inputs.
 - Mortgage history can infer a half-cent interest amount from a manual month-end balance.
   Avoid `Math.min`/`Math.max` or conversion to `Number` before allocating that interest to
   payments; use exact decimal minimum/clamp operations through the final display rounding.

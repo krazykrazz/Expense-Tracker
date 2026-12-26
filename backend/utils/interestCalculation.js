@@ -1,5 +1,14 @@
 const { multiplyMoneyExact, round2 } = require('./money');
 
+function nominalMonthlyInterest(balance, annualRate) {
+  const product = multiplyMoneyExact(balance, annualRate);
+  const [whole, fraction = ''] = String(product).split('.');
+  const denominator = 1200n * (10n ** BigInt(fraction.length));
+  const numerator = BigInt(`${whole}${fraction}`) * 100n;
+  const cents = (numerator + denominator / 2n) / denominator;
+  return Number(cents) / 100;
+}
+
 /**
  * Convert a quoted annual rate to the effective rate per payment period.
  *
@@ -32,6 +41,9 @@ function periodicRate(annualRate, periodsPerYear = 12, rateType = null) {
 function calculateMonthlyInterest(balance, annualRate, rateType = null) {
   if (!balance || balance <= 0 || !annualRate || annualRate <= 0) {
     return 0;
+  }
+  if (rateType !== 'fixed') {
+    return nominalMonthlyInterest(balance, annualRate);
   }
   return Number(round2(multiplyMoneyExact(balance, periodicRate(annualRate, 12, rateType))));
 }

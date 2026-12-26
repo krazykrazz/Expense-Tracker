@@ -1,5 +1,6 @@
 const { getDatabase } = require('../database/db');
 const loanRepository = require('./loanRepository');
+const { round2 } = require('../utils/money');
 
 function run(db, sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -54,14 +55,14 @@ describe('loan balance aggregate characterization', () => {
     const march = await loanRepository.getLoansForMonth(2024, 3);
     const byId = (rows, id) => rows.find(row => row.id === id);
     expect(byId(all, anchored)).toMatchObject({ currentBalance: 40, currentRate: 5 });
-    expect(byId(march, anchored)).toMatchObject({ currentBalance: 45, currentRate: 4.25 });
-    expect(byId(march, unanchored)).toMatchObject({ currentBalance: 75, currentRate: 3.5 });
+    expect(byId(march, anchored)).toMatchObject({ currentBalance: 65, currentRate: 4.25 });
+    expect(byId(march, unanchored)).toMatchObject({ currentBalance: 100, currentRate: 3.5 });
     expect(byId(all, future)).toMatchObject({ currentBalance: 100, currentRate: 3.5 });
     expect(byId(march, future)).toBeUndefined();
     expect(await loanRepository.getLoansForMonth(2023, 12)).toEqual([]);
   });
 
-  test('returns exact cent balances after summing and subtracting payments', async () => {
+  test('retains the full balance for service-boundary rounding', async () => {
     for (const anchored of [false, true]) {
       const id = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
         ['Synthetic cents', 0.6, '2024-01-01']);
@@ -78,8 +79,43 @@ describe('loan balance aggregate characterization', () => {
 
     for (const rows of [await loanRepository.getAllWithCurrentBalances(), await loanRepository.getLoansForMonth(2024, 2)]) {
       for (const id of ids) {
-        expect(rows.find(row => row.id === id).currentBalance).toBe(0.3);
+        expect(round2(rows.find(row => row.id === id).currentBalance)).toBe(0.3);
       }
     }
+  });
+
+  test('retains legacy sub-cent payments until after balance subtraction', async () => {
+    const idsWithAnchors = [];
+    for (const anchored of [false, true]) {
+      const id = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
+        ['Synthetic legacy precision', 100, '2024-01-01']);
+      ids.push(id);
+      idsWithAnchors.push(id);
+      if (anchored) {
+        await run(db, 'INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate) VALUES (?, ?, ?, ?, ?)',
+          [id, 2024, 1, 100, 4]);
+      }
+      await run(db, 'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+        [id, 10.125, '2024-02-01']);
+    }
+
+    for (const rows of [await loanRepository.getAllWithCurrentBalances(), await loanRepository.getLoansForMonth(2024, 2)]) {
+      for (const id of idsWithAnchors) {
+        expect(rows.find(row => row.id === id).currentBalance).toBe(89.875);
+      }
+    }
+  });
+
+  test('rejects non-finite legacy amounts without throwing from a SQLite callback', async () => {
+    const id = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
+      ['Synthetic non-finite legacy payment', 100, '2024-01-01']);
+    ids.push(id);
+    await run(db, 'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+      [id, Infinity, '2024-02-01']);
+
+    await expect(loanRepository.getAllWithCurrentBalances())
+      .rejects.toThrow('sumMoney expects an array of finite amounts');
+    await expect(loanRepository.getLoansForMonth(2024, 2))
+      .rejects.toThrow('sumMoney expects an array of finite amounts');
   });
 });

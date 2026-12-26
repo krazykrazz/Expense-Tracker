@@ -6,6 +6,7 @@ const fc = require('fast-check');
 const { getDatabase } = require('../database/db');
 const { dbPbtOptions } = require('../test/pbtArbitraries');
 const loanRepository = require('./loanRepository');
+const { round2 } = require('../utils/money');
 
 function run(db, sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -53,12 +54,18 @@ describe('loan balance aggregate cent properties', () => {
             [ids[payment.loan], payment.cents / 100, payment.date]);
         }
 
-        for (const rows of [await loanRepository.getAllWithCurrentBalances(), await loanRepository.getLoansForMonth(2024, 3)]) {
+        const variants = [
+          { rows: await loanRepository.getAllWithCurrentBalances(), month: false },
+          { rows: await loanRepository.getLoansForMonth(2024, 3), month: true }
+        ];
+        for (const { rows, month } of variants) {
           for (let index = 0; index < ids.length; index++) {
             const eligible = payments.filter(payment =>
-              payment.loan === index && (index === 0 || payment.date > '2024-02-31'));
+              payment.loan === index &&
+              (index === 0 || payment.date > '2024-02-31') &&
+              (!month || payment.date <= '2024-03-31'));
             const cents = eligible.reduce((sum, payment) => sum + payment.cents, 0);
-            expect(rows.find(row => row.id === ids[index]).currentBalance)
+            expect(round2(rows.find(row => row.id === ids[index]).currentBalance))
               .toBe(Math.max(0, anchorCents - cents) / 100);
           }
         }

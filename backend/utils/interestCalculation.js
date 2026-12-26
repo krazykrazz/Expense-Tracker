@@ -1,3 +1,5 @@
+const { multiplyMoneyExact, round2 } = require('./money');
+
 /**
  * Convert a quoted annual rate to the effective rate per payment period.
  *
@@ -31,7 +33,7 @@ function calculateMonthlyInterest(balance, annualRate, rateType = null) {
   if (!balance || balance <= 0 || !annualRate || annualRate <= 0) {
     return 0;
   }
-  return Math.round(balance * periodicRate(annualRate, 12, rateType) * 100) / 100;
+  return Number(round2(multiplyMoneyExact(balance, periodicRate(annualRate, 12, rateType))));
 }
 
 module.exports = { calculateMonthlyInterest, periodicRate };

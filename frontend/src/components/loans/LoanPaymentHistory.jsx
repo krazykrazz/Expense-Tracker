@@ -24,6 +24,7 @@ const LoanPaymentHistory = ({
   disabled = false,
   hideRunningBalance = false,
   serverHistory = null,
+  totalPayments: totalPaymentsOverride = null,
   currentBalance: currentBalanceOverride = null
 }) => {
   const [deletingId, setDeletingId] = useState(null);
@@ -42,7 +43,7 @@ const LoanPaymentHistory = ({
     }
 
     // Mortgages: balances come from the server's interest-aware history
-    if (serverHistory) {
+    if (serverHistory?.length) {
       const byId = new Map(serverHistory.map(entry => [entry.id, entry]));
       return payments.map(payment => {
         const entry = byId.get(payment.id);
@@ -103,11 +104,13 @@ const LoanPaymentHistory = ({
   };
 
   // Calculate totals
-  const totalPayments = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+  const totalPayments = totalPaymentsOverride ?? payments.reduce((sum, p) => sum + (p.amount || 0), 0);
   const currentBalance = currentBalanceOverride != null
     ? currentBalanceOverride
     : Math.max(0, initialBalance - totalPayments);
-  const showSplit = !!serverHistory && !hideRunningBalance;
+  const showSplit = !!serverHistory?.some(entry =>
+    entry.interestAccrued != null && entry.principalPaid != null
+  ) && !hideRunningBalance;
   const formatOptional = (value) => (value == null ? '—' : formatCurrency(value));
 
   if (loading && payments.length === 0) {

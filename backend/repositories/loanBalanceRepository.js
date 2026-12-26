@@ -249,25 +249,44 @@ class LoanBalanceRepository {
 
   /**
    * Get every balance snapshot for every existing loan, with the loan's paid-off flag
-   * @returns {Promise<Array>} Array of {loan_id, is_paid_off, year, month, remaining_balance} sorted by loan then month
+   * @returns {Promise<Array>} Snapshots with loan status/type and source, sorted by loan then month
    */
-  async getAllSnapshotsWithLoanStatus() {
+  async getAllSnapshotsWithLoanStatus({ loanIds, throughYear, throughMonth } = {}) {
+    if (Array.isArray(loanIds) && loanIds.length === 0) return [];
     const db = await getDatabase();
     
     return new Promise((resolve, reject) => {
+      const filters = [];
+      const params = [];
+      if (Array.isArray(loanIds)) {
+        filters.push(`lb.loan_id IN (${loanIds.map(() => '?').join(', ')})`);
+        params.push(...loanIds);
+      }
+      if (Number.isInteger(throughYear) && Number.isInteger(throughMonth)) {
+        filters.push('(lb.year < ? OR (lb.year = ? AND lb.month <= ?))');
+        params.push(throughYear, throughYear, throughMonth);
+      }
       const sql = `
         SELECT 
           lb.loan_id,
           l.is_paid_off,
+          l.loan_type,
+          l.initial_balance,
+          l.start_date,
+          l.rate_type,
+          l.fixed_interest_rate,
           lb.year,
           lb.month,
-          lb.remaining_balance
+          lb.remaining_balance,
+          lb.rate,
+          lb.source
         FROM loan_balances lb
         INNER JOIN loans l ON lb.loan_id = l.id
+        ${filters.length ? `WHERE ${filters.join(' AND ')}` : ''}
         ORDER BY lb.loan_id ASC, lb.year ASC, lb.month ASC
       `;
       
-      db.all(sql, [], (err, rows) => {
+      db.all(sql, params, (err, rows) => {
         if (err) {
           reject(err);
           return;

@@ -61,6 +61,7 @@ class AutoPaymentLoggerService {
     if (fixedExpense.amount === undefined || fixedExpense.amount === null) {
       throw new Error('Fixed expense must have an amount');
     }
+    loanPaymentService.validatePaymentAmount(fixedExpense.amount);
     
     if (!paymentDate) {
       throw new Error('Payment date is required');

@@ -1,1 +1,1 @@
-{ "type": "fixed", "summary": "Loan balances no longer show floating-point rounding errors after payments" }
+{ "type": "fixed", "summary": "Loan and mortgage balances stay consistent across summaries and payment history, including older fractional-cent payments; new payments are limited to cents" }

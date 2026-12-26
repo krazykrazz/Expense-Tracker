@@ -3,12 +3,15 @@ const loanRepository = require('../repositories/loanRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const activityLogService = require('./activityLogService');
 const balanceCalculationService = require('./balanceCalculationService');
-const { toCents } = require('../utils/money');
+const {
+  round2, subtractMoneyExact, maxZeroMoneyExact, sumMoneyExact
+} = require('../utils/money');
 const { validateNumber, validateYearMonth } = require('../utils/validators');
 const logger = require('../config/logger');
 
 const monthStart = (year, month) => `${year}-${String(month).padStart(2, '0')}-01`;
 const nextMonthStart = (year, month) => (month === 12 ? monthStart(year + 1, 1) : monthStart(year, month + 1));
+const roundedBalanceEntry = (entry) => entry && ({ ...entry, remaining_balance: round2(entry.remaining_balance) });
 
 class LoanBalanceService {
   /**
@@ -50,15 +53,19 @@ class LoanBalanceService {
    * @param {Object} data - Balance entry data
    * @returns {Promise<Object>} Created or updated balance entry
    */
-  async createOrUpdateBalance(data) {
+  async createOrUpdateBalance(data, { preserveUnchangedBalance = true } = {}) {
     this.validateBalanceEntry(data);
-    
+
+    const previous = await loanBalanceRepository.findByLoanAndMonth(data.loan_id, data.year, data.month);
+    const unchangedBalance = preserveUnchangedBalance && previous &&
+      round2(previous.remaining_balance) === data.remaining_balance;
     const balanceData = {
       loan_id: data.loan_id,
       year: data.year,
       month: data.month,
-      remaining_balance: data.remaining_balance,
-      rate: data.rate
+      remaining_balance: unchangedBalance ? previous.remaining_balance : data.remaining_balance,
+      rate: data.rate,
+      source: 'manual'
     };
 
     const result = await loanBalanceRepository.upsert(balanceData);
@@ -79,7 +86,7 @@ class LoanBalanceService {
     }
 
     // Auto-mark loan as paid off if balance reaches zero
-    if (data.remaining_balance === 0) {
+    if (result.remaining_balance === 0) {
       await this.autoMarkPaidOff(data.loan_id, 0);
     }
     
@@ -89,7 +96,7 @@ class LoanBalanceService {
     // A user-entered mortgage balance anchors the months after it
     await this.recomputeMortgage(data.loan_id, nextMonthStart(data.year, data.month));
     
-    return result;
+    return roundedBalanceEntry(result);
   }
 
   /**
@@ -101,12 +108,26 @@ class LoanBalanceService {
   async updateBalance(id, data) {
     this.validateBalanceEntry(data);
     const previous = await loanBalanceRepository.findById(id);
-    
+
+    const sameMonth = previous &&
+      previous.year === data.year &&
+      previous.month === data.month;
+    let previousBalance = previous?.remaining_balance;
+    if (sameMonth && previous.source === 'auto') {
+      const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+        previous.loan_id, data.year, data.month
+      );
+      previousBalance = timeline.get(data.year * 12 + data.month - 1) ?? previousBalance;
+    }
+
+    const unchangedBalance = sameMonth && round2(previousBalance) === data.remaining_balance;
+    const remainingBalance = unchangedBalance ? previousBalance : data.remaining_balance;
     const balanceData = {
       year: data.year,
       month: data.month,
-      remaining_balance: data.remaining_balance,
-      rate: data.rate
+      remaining_balance: remainingBalance,
+      rate: data.rate,
+      source: unchangedBalance && previous.source === 'auto' ? 'auto' : 'manual'
     };
 
     const result = await loanBalanceRepository.update(id, balanceData);
@@ -122,26 +143,42 @@ class LoanBalanceService {
       );
     }
 
-    // Auto-mark loan as paid off if balance reaches zero
-    if (result && data.remaining_balance === 0) {
-      await this.autoMarkPaidOff(data.loan_id, 0);
-    }
-    
-    // Recalculate estimated months left
+    let exactAutoBalance = null;
     if (result) {
-      await this.recalculateEstimatedMonths(data.loan_id);
-
       // Same month: the edited anchor drives the months after it. Moved: rebuild from the
       // earlier month, since the old month lost its anchor.
       const newIndex = data.year * 12 + data.month;
       const oldIndex = previous ? previous.year * 12 + previous.month : newIndex;
+      const rateOnlyAutoEdit = unchangedBalance &&
+        previous.source === 'auto' &&
+        previous.rate !== data.rate;
       const fromDate = oldIndex === newIndex
-        ? nextMonthStart(data.year, data.month)
+        ? (rateOnlyAutoEdit ? monthStart(data.year, data.month) : nextMonthStart(data.year, data.month))
         : (oldIndex < newIndex ? monthStart(previous.year, previous.month) : monthStart(data.year, data.month));
       await this.recomputeMortgage(data.loan_id, fromDate);
+
+      if (balanceData.source === 'auto' && previous.source === 'auto' && sameMonth) {
+        const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+          data.loan_id, data.year, data.month
+        );
+        exactAutoBalance = timeline.get(data.year * 12 + data.month - 1) ?? null;
+      }
+
+      // Recompute first so both payoff status and the estimate reflect the rebuilt balance.
+      const balanceForPayoff = exactAutoBalance ?? balanceData.remaining_balance;
+      if ((exactAutoBalance === null && Number(balanceForPayoff) === 0) ||
+        (exactAutoBalance !== null && maxZeroMoneyExact(balanceForPayoff) === '0')) {
+        await this.autoMarkPaidOff(data.loan_id, 0);
+      }
+      await this.recalculateEstimatedMonths(data.loan_id);
     }
     
-    return result;
+    const refreshedResult = result ? await loanBalanceRepository.findById(id) : null;
+    const responseEntry = refreshedResult || result;
+    if (responseEntry && exactAutoBalance !== null) {
+      responseEntry.remaining_balance = exactAutoBalance;
+    }
+    return roundedBalanceEntry(responseEntry);
   }
 
   /**
@@ -185,7 +222,21 @@ class LoanBalanceService {
    * @returns {Promise<Array>} Array of balance entries with change calculations
    */
   async getBalanceHistory(loanId) {
-    const balances = await loanBalanceRepository.getBalanceHistory(loanId);
+    let balances = await loanBalanceRepository.getBalanceHistory(loanId);
+    const loan = balances.some(balance => balance.source === 'auto')
+      ? await loanRepository.findById(loanId)
+      : null;
+    if (loan?.loan_type === 'mortgage') {
+      const last = balances[balances.length - 1];
+      const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+        loanId, last.year, last.month, { loan }
+      );
+      balances = balances.map(balance => {
+        if (balance.source !== 'auto') return balance;
+        const index = balance.year * 12 + balance.month - 1;
+        return timeline.has(index) ? { ...balance, remaining_balance: timeline.get(index) } : balance;
+      });
+    }
     
     // Calculate changes from previous month (balances are in chronological order)
     const balancesWithChanges = balances.map((balance, index) => {
@@ -222,7 +273,8 @@ class LoanBalanceService {
       
       return {
         ...balance,
-        balanceChange,
+        remaining_balance: round2(balance.remaining_balance),
+        balanceChange: balanceChange === null ? null : round2(balanceChange),
         rateChange
       };
     });
@@ -235,7 +287,7 @@ class LoanBalanceService {
    * @returns {number} Balance change (negative means paid down)
    */
   calculateBalanceChange(currentBalance, previousBalance) {
-    return currentBalance - previousBalance;
+    return subtractMoneyExact(currentBalance, previousBalance);
   }
 
   /**
@@ -375,10 +427,42 @@ class LoanBalanceService {
   async getTotalDebtOverTime() {
     const [snapshots, payments] = await Promise.all([
       loanBalanceRepository.getAllSnapshotsWithLoanStatus(),
-      loanPaymentRepository.getMonthlyTotalsByLoan()
+      loanPaymentRepository.getMonthlyTotalsByLoanForBalance()
     ]);
     const now = new Date();
-    return this.buildTotalDebtHistory(snapshots, payments, now.getUTCFullYear(), now.getUTCMonth() + 1);
+    const currentYear = now.getUTCFullYear();
+    const currentMonth = now.getUTCMonth() + 1;
+    const mortgages = new Map();
+    for (const snapshot of snapshots) {
+      if (snapshot.loan_type !== 'mortgage') continue;
+      if (!mortgages.has(snapshot.loan_id)) {
+        mortgages.set(snapshot.loan_id, {
+          loan: {
+            id: snapshot.loan_id,
+            loan_type: snapshot.loan_type,
+            initial_balance: snapshot.initial_balance,
+            start_date: snapshot.start_date,
+            rate_type: snapshot.rate_type,
+            fixed_interest_rate: snapshot.fixed_interest_rate
+          },
+          snapshots: [],
+          monthlyPayments: []
+        });
+      }
+      mortgages.get(snapshot.loan_id).snapshots.push(snapshot);
+    }
+    for (const payment of payments) {
+      mortgages.get(payment.loan_id)?.monthlyPayments.push(payment);
+    }
+    const mortgageBalances = new Map(await Promise.all(
+      [...mortgages].map(async ([loanId, data]) => [
+        loanId,
+        await balanceCalculationService.getMortgageBalanceTimeline(
+          loanId, currentYear, currentMonth, data
+        )
+      ])
+    ));
+    return this.buildTotalDebtHistory(snapshots, payments, currentYear, currentMonth, mortgageBalances);
   }
 
   /**
@@ -387,9 +471,10 @@ class LoanBalanceService {
    * @param {Array} payments - {loan_id, year, month, total}
    * @param {number} currentYear - Year active loans are carried forward to
    * @param {number} currentMonth - Month (1-12) active loans are carried forward to
+   * @param {Map<number, Map<number, number|string>>} [mortgageBalances] - Exact mortgage balances by loan/month index
    * @returns {Array} {year, month, total_debt, loan_count}; loan_count counts loans with a balance above zero
    */
-  buildTotalDebtHistory(snapshots, payments, currentYear, currentMonth) {
+  buildTotalDebtHistory(snapshots, payments, currentYear, currentMonth, mortgageBalances = new Map()) {
     const monthIndex = (year, month) => year * 12 + (month - 1);
     const currentIndex = monthIndex(currentYear, currentMonth);
 
@@ -412,6 +497,7 @@ class LoanBalanceService {
       const last = loanSnapshots[loanSnapshots.length - 1];
       const lastIndex = monthIndex(last.year, last.month);
       const loanPayments = paymentsByLoan.get(loanId) || new Map();
+      const mortgageTimeline = mortgageBalances.get(loanId);
       const lastPaymentIndex = Math.max(-Infinity, ...loanPayments.keys());
       const endIndex = last.is_paid_off
         ? Math.max(lastIndex, lastPaymentIndex)
@@ -419,12 +505,16 @@ class LoanBalanceService {
 
       let balance = 0;
       for (let i = firstIndex; i <= endIndex; i++) {
-        balance = byIndex.has(i)
-          ? toCents(byIndex.get(i))
-          : Math.max(0, balance - toCents(loanPayments.get(i) || 0));
+        if (mortgageTimeline?.has(i)) {
+          balance = mortgageTimeline.get(i);
+        } else {
+          balance = byIndex.has(i)
+            ? byIndex.get(i)
+            : maxZeroMoneyExact(subtractMoneyExact(balance, loanPayments.get(i) || '0'));
+        }
 
-        const entry = totals.get(i) || { total: 0, count: 0 };
-        entry.total += balance / 100;
+        const entry = totals.get(i) || { total: '0', count: 0 };
+        entry.total = sumMoneyExact([entry.total, balance]);
         if (balance > 0) entry.count += 1;
         totals.set(i, entry);
       }
@@ -433,7 +523,7 @@ class LoanBalanceService {
     return [...totals.keys()].sort((a, b) => a - b).map(i => ({
       year: Math.floor(i / 12),
       month: (i % 12) + 1,
-      total_debt: Math.round(totals.get(i).total * 100) / 100,
+      total_debt: round2(totals.get(i).total),
       loan_count: totals.get(i).count
     }));
   }
@@ -501,7 +591,7 @@ class LoanBalanceService {
       { loanId, newRate, previousRate }
     );
 
-    return loanBalanceRepository.findByLoanAndMonth(loanId, currentYear, currentMonth);
+    return roundedBalanceEntry(await loanBalanceRepository.findByLoanAndMonth(loanId, currentYear, currentMonth));
   }
 }
 

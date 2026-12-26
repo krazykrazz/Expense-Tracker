@@ -78,6 +78,10 @@ describe('calculateMonthlyInterest', () => {
       // 100 * (3 / 100) / 12 = 0.25
       expect(calculateMonthlyInterest(100, 3)).toBe(0.25);
     });
+
+    it('preserves fractional-cent balance precision through interest rounding', () => {
+      expect(calculateMonthlyInterest('100.4999999999999999', 12, 'variable')).toBe(1);
+    });
   });
 
   describe('very large balance', () => {

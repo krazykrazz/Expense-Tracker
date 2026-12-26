@@ -39,7 +39,7 @@ const PaymentBalanceChart = ({
   );
 
   // Interest-aware balances (mortgages) when provided, otherwise initial balance minus payments
-  const serverBalanceById = serverHistory
+  const serverBalanceById = serverHistory?.length
     ? new Map(serverHistory.map(entry => [entry.id, entry.runningBalance]))
     : null;
 

@@ -144,15 +144,16 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
     try {
       // Fetch payments and calculated balance in parallel
       const isMortgage = loan.loan_type === 'mortgage';
+      const usesPaymentTracking = loan.loan_type === 'loan' || isMortgage;
       const [paymentsData, balanceData, historyData] = await Promise.all([
         getPayments(loan.id),
         getCalculatedBalance(loan.id),
-        isMortgage ? getPaymentBalanceHistory(loan.id) : Promise.resolve(null)
+        usesPaymentTracking ? getPaymentBalanceHistory(loan.id) : Promise.resolve(null)
       ]);
       
       setPayments(paymentsData || []);
       setCalculatedBalanceData(balanceData);
-      setPaymentBalanceHistory(isMortgage ? (historyData || []) : null);
+      setPaymentBalanceHistory(usesPaymentTracking ? (historyData || []) : null);
     } catch (err) {
       const errorMessage = err.message || 'Failed to load payment data';
       setError(errorMessage);
@@ -1336,6 +1337,9 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                 onEdit={handleEditPayment}
                 onDelete={handleDeletePayment}
                 disabled={loading || loadingPayments}
+                serverHistory={paymentBalanceHistory}
+                totalPayments={totalPayments}
+                currentBalance={calculatedBalanceData?.currentBalance}
               />
 
               {/* Payment Balance Chart - Requirements 7.1, 7.2, 7.3 */}
@@ -1348,6 +1352,7 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                       : loanData.initial_balance
                   }
                   loanName={loanData.name}
+                  serverHistory={paymentBalanceHistory}
                 />
               )}
 

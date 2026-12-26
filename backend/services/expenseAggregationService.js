@@ -1,6 +1,7 @@
 const expenseRepository = require('../repositories/expenseRepository');
 const fixedExpenseRepository = require('../repositories/fixedExpenseRepository');
 const loanService = require('./loanService');
+const { round2 } = require('../utils/money');
 const investmentService = require('./investmentService');
 const allocationService = require('./allocationService');
 const budgetService = require('./budgetService');
@@ -81,6 +82,10 @@ class ExpenseAggregationService {
     
     // Calculate total outstanding debt from active loans
     const totalOutstandingDebt = loanService.calculateTotalOutstandingDebt(loans);
+    const displayedLoans = loans.map(loan => ({
+      ...loan,
+      currentBalance: round2(loan.currentBalance)
+    }));
     
     // Calculate total investment value from all investments
     const totalInvestmentValue = investmentService.calculateTotalInvestmentValue(investments);
@@ -119,7 +124,7 @@ class ExpenseAggregationService {
       plannedAllocations,
       plannedBudgets,
       plannedUnassigned,
-      loans,
+      loans: displayedLoans,
       totalOutstandingDebt,
       investments,
       totalInvestmentValue

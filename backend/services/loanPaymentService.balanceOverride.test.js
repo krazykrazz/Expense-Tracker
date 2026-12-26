@@ -163,7 +163,8 @@ describe('LoanPaymentService - Balance Override', () => {
           year: 2025,
           month: 1,
           remaining_balance: 485000
-        })
+        }),
+        { preserveUnchangedBalance: false }
       );
 
       // Activity log: balance_override_applied event
@@ -200,7 +201,8 @@ describe('LoanPaymentService - Balance Override', () => {
         expect.objectContaining({
           loan_id: 1,
           remaining_balance: 0
-        })
+        }),
+        { preserveUnchangedBalance: false }
       );
 
       // Override event logged
@@ -247,7 +249,8 @@ describe('LoanPaymentService - Balance Override', () => {
         expect.objectContaining({
           year: 2025,
           month: 5
-        })
+        }),
+        { preserveUnchangedBalance: false }
       );
     });
   });
@@ -327,7 +330,8 @@ describe('LoanPaymentService - Balance Override', () => {
           year: 2025,
           month: 1,
           remaining_balance: 485000
-        })
+        }),
+        { preserveUnchangedBalance: false }
       );
 
       // Activity log: balance_override_applied event
@@ -379,7 +383,8 @@ describe('LoanPaymentService - Balance Override', () => {
         expect.objectContaining({
           loan_id: 1,
           remaining_balance: 0
-        })
+        }),
+        { preserveUnchangedBalance: false }
       );
     });
 

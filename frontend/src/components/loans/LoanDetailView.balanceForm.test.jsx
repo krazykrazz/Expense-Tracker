@@ -15,6 +15,7 @@ vi.mock('../../services/loanApi', () => ({
 vi.mock('../../services/loanBalanceApi', () => ({
   getBalanceHistory: vi.fn(),
   createOrUpdateBalance: vi.fn(),
+  updateBalance: vi.fn(),
   deleteBalance: vi.fn()
 }));
 
@@ -79,6 +80,7 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
     vi.clearAllMocks();
     loanBalanceApi.getBalanceHistory.mockResolvedValue(mockBalanceHistory);
     loanBalanceApi.createOrUpdateBalance.mockResolvedValue({ id: 2 });
+    loanBalanceApi.updateBalance.mockResolvedValue({ id: 1 });
     loanPaymentApi.getPayments.mockResolvedValue([]);
     loanPaymentApi.getCalculatedBalance.mockResolvedValue({ currentBalance: 15000 });
     fixedExpenseApi.getFixedExpensesByLoan.mockResolvedValue([]);
@@ -199,6 +201,36 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
   });
 
   describe('Balance Entry Submission', () => {
+    it('updates an existing balance entry through its ID', async () => {
+      const { container } = render(
+        <LoanDetailView
+          loan={fixedRateLoan}
+          isOpen={true}
+          onClose={mockOnClose}
+          onUpdate={mockOnUpdate}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Balance History')).toBeInTheDocument();
+      });
+
+      fireEvent.click(container.querySelector('.balance-edit-button'));
+      const [balanceInput, rateInput] = container.querySelectorAll('tbody input');
+      fireEvent.change(balanceInput, { target: { value: '15000' } });
+      fireEvent.change(rateInput, { target: { value: '5.5' } });
+      fireEvent.click(container.querySelector('.balance-save-button'));
+
+      await waitFor(() => {
+        expect(loanBalanceApi.updateBalance).toHaveBeenCalledWith(1, expect.objectContaining({
+          loan_id: 1,
+          remaining_balance: 15000,
+          rate: 5.5
+        }));
+      });
+      expect(loanBalanceApi.createOrUpdateBalance).not.toHaveBeenCalled();
+    });
+
     it('submits balance entry without rate for fixed rate loan', async () => {
       const { container } = render(
         <LoanDetailView

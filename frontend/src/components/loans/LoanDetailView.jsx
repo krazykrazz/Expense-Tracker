@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import './LoanDetailView.css';
 import { updateLoan, markPaidOff } from '../../services/loanApi';
-import { getBalanceHistory, createOrUpdateBalance, deleteBalance } from '../../services/loanBalanceApi';
+import { getBalanceHistory, createOrUpdateBalance, updateBalance, deleteBalance } from '../../services/loanBalanceApi';
 import { getPayments, deletePayment, getCalculatedBalance, getBalanceHistory as getPaymentBalanceHistory } from '../../services/loanPaymentApi';
 import { getFixedExpensesByLoan } from '../../services/fixedExpenseApi';
 import { unlinkLoanBalance } from '../../services/plaidApi';
@@ -144,15 +144,16 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
     try {
       // Fetch payments and calculated balance in parallel
       const isMortgage = loan.loan_type === 'mortgage';
+      const usesPaymentTracking = loan.loan_type === 'loan' || isMortgage;
       const [paymentsData, balanceData, historyData] = await Promise.all([
         getPayments(loan.id),
         getCalculatedBalance(loan.id),
-        isMortgage ? getPaymentBalanceHistory(loan.id) : Promise.resolve(null)
+        usesPaymentTracking ? getPaymentBalanceHistory(loan.id) : Promise.resolve(null)
       ]);
       
       setPayments(paymentsData || []);
       setCalculatedBalanceData(balanceData);
-      setPaymentBalanceHistory(isMortgage ? (historyData || []) : null);
+      setPaymentBalanceHistory(usesPaymentTracking ? (historyData || []) : null);
     } catch (err) {
       const errorMessage = err.message || 'Failed to load payment data';
       setError(errorMessage);
@@ -477,8 +478,7 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
     setLoading(true);
 
     try {
-      await createOrUpdateBalance({
-        id: balanceId,
+      await updateBalance(balanceId, {
         loan_id: loanData.id,
         year: parseInt(balanceFormData.year),
         month: parseInt(balanceFormData.month),
@@ -628,7 +628,12 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
         balanceData.rate = parseFloat(balanceFormData.rate);
       }
       
-      await createOrUpdateBalance(balanceData);
+      if (existingEntry) {
+        balanceData.rate ??= existingEntry.rate ?? loanData.fixed_interest_rate;
+        await updateBalance(existingEntry.id, balanceData);
+      } else {
+        await createOrUpdateBalance(balanceData);
+      }
       
       // Refresh balance history
       await fetchBalanceHistory();
@@ -1336,6 +1341,9 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                 onEdit={handleEditPayment}
                 onDelete={handleDeletePayment}
                 disabled={loading || loadingPayments}
+                serverHistory={paymentBalanceHistory}
+                totalPayments={totalPayments}
+                currentBalance={calculatedBalanceData?.currentBalance}
               />
 
               {/* Payment Balance Chart - Requirements 7.1, 7.2, 7.3 */}
@@ -1348,6 +1356,7 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                       : loanData.initial_balance
                   }
                   loanName={loanData.name}
+                  serverHistory={paymentBalanceHistory}
                 />
               )}
 

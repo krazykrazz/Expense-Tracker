@@ -132,6 +132,16 @@ describe('LoanBalanceService.buildTotalDebtHistory', () => {
     expect(result.at(-1)).toEqual({ year: 2024, month: 3, total_debt: 0, loan_count: 0 });
   });
 
+  test('preserves legacy sub-cent payments until the displayed debt total is rounded', () => {
+    const result = build(
+      [snap(1, 2024, 1, 100)],
+      [pay(1, 2024, 2, 10.125)],
+      2024, 2
+    );
+
+    expect(result.at(-1)).toEqual({ year: 2024, month: 2, total_debt: 89.88, loan_count: 1 });
+  });
+
   test('crosses year boundaries and returns months in chronological order', () => {
     const result = build([snap(1, 2024, 11, 300)], [pay(1, 2025, 1, 50)], 2025, 2);
 
@@ -153,7 +163,7 @@ describe('LoanBalanceService.getTotalDebtOverTime', () => {
     jest.useFakeTimers().setSystemTime(new Date('2024-03-15T12:00:00Z'));
     try {
       loanBalanceRepository.getAllSnapshotsWithLoanStatus.mockResolvedValue([snap(1, 2024, 2, 1000)]);
-      loanPaymentRepository.getMonthlyTotalsByLoan.mockResolvedValue([pay(1, 2024, 3, 100)]);
+      loanPaymentRepository.getMonthlyTotalsByLoanForBalance.mockResolvedValue([pay(1, 2024, 3, 100)]);
 
       const result = await loanBalanceService.getTotalDebtOverTime();
 

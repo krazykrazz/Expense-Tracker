@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import LoanDetailView from './LoanDetailView';
 import { authAwareFetch } from '../../utils/fetchProvider';
+import {
+  getBalanceHistory as getPaymentBalanceHistory,
+  getCalculatedBalance,
+  getPayments
+} from '../../services/loanPaymentApi';
 
 vi.mock('../../services/loanApi', () => ({ updateLoan: vi.fn(), markPaidOff: vi.fn() }));
 vi.mock('../../services/loanBalanceApi', () => ({ getBalanceHistory: vi.fn().mockResolvedValue([]), createOrUpdateBalance: vi.fn(), deleteBalance: vi.fn() }));
@@ -12,7 +17,15 @@ vi.mock('../../config', () => ({ API_ENDPOINTS: { LOAN_INSIGHTS: (id) => `/api/l
 vi.mock('./MortgageKpiStrip', () => ({ default: () => <div data-testid="mortgage-kpi-strip" /> }));
 vi.mock('./MortgageTabbedContent', () => ({ default: () => <div data-testid="mortgage-tabbed-content" /> }));
 vi.mock('./LoanPaymentForm', () => ({ default: () => <div data-testid="loan-payment-form" /> }));
-vi.mock('./LoanPaymentHistory', () => ({ default: () => <div data-testid="loan-payment-history" /> }));
+vi.mock('./LoanPaymentHistory', () => ({
+  default: ({ serverHistory, currentBalance }) => (
+    <div
+      data-testid="loan-payment-history"
+      data-history-count={serverHistory?.length ?? 'none'}
+      data-current-balance={currentBalance ?? 'none'}
+    />
+  )
+}));
 vi.mock('./PaymentBalanceChart', () => ({ default: () => <div data-testid="payment-balance-chart" /> }));
 vi.mock('./MigrationUtility', () => ({ default: () => <div data-testid="migration-utility" /> }));
 
@@ -170,5 +183,42 @@ describe('LoanDetailView integration tests', () => {
       (args) => args[0] === '/api/loans/2/insights'
     );
     expect(insightsCalls).toHaveLength(0);
+  });
+
+  it('uses the server payment history for ordinary loan balances', async () => {
+    getPaymentBalanceHistory.mockResolvedValue([{ id: 1, runningBalance: 0.99 }]);
+
+    render(
+      <LoanDetailView
+        loan={makeLoan()}
+        isOpen={true}
+        onClose={() => {}}
+        onUpdate={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(getPaymentBalanceHistory).toHaveBeenCalledWith(2);
+      expect(screen.getByTestId('loan-payment-history')).toHaveAttribute('data-history-count', '1');
+    });
+  });
+
+  it('passes the server current balance to the ordinary-loan payment summary', async () => {
+    getPayments.mockResolvedValue([{ id: 1, amount: 1.005, payment_date: '2024-02-01' }]);
+    getCalculatedBalance.mockResolvedValue({ currentBalance: 1.01, totalPayments: 1.01 });
+    getPaymentBalanceHistory.mockResolvedValue([{ id: 1, runningBalance: 1.01 }]);
+
+    render(
+      <LoanDetailView
+        loan={makeLoan({ initial_balance: 2.01 })}
+        isOpen={true}
+        onClose={() => {}}
+        onUpdate={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('loan-payment-history')).toHaveAttribute('data-current-balance', '1.01');
+    });
   });
 });

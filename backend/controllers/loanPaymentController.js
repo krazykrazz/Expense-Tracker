@@ -349,7 +349,7 @@ async function migrateBalances(req, res) {
  * Creates a loan payment entry using the linked fixed expense's amount and due date.
  * _Requirements: 4.4_
  */
-async function autoLogPayment(req, res) {
+async function autoLogPayment(req, res, next) {
   try {
     const loanId = parseInt(req.params.loanId);
     
@@ -404,6 +404,9 @@ async function autoLogPayment(req, res) {
     if (error.message === 'Cannot auto-log payment for a paid-off loan' ||
         error.message === 'A payment already exists for this loan this month') {
       return res.status(400).json({ error: error.message });
+    }
+    if (error.statusCode && error.expose) {
+      return next(error);
     }
     sendServerError(req, res, error);
   }

@@ -14,6 +14,8 @@ const plaidLinkRepository = require('../repositories/plaidLinkRepository');
 const activityLogService = require('./activityLogService');
 const loanBalanceService = require('./loanBalanceService');
 const balanceCalculationService = require('./balanceCalculationService');
+const { hasCanonicalCents } = require('../utils/money');
+const { fail } = require('../utils/httpError');
 const logger = require('../config/logger');
 
 class LoanPaymentService {
@@ -22,19 +24,27 @@ class LoanPaymentService {
    * @param {Object} paymentData - Payment data to validate
    * @throws {Error} If validation fails
    */
-  validatePayment(paymentData) {
+  validatePaymentAmount(amount, allowLegacySubCent = false) {
     // Validate amount - must be a positive number (Requirement 1.5)
-    if (paymentData.amount === undefined || paymentData.amount === null) {
-      throw new Error('Payment amount is required');
+    if (amount === undefined || amount === null) {
+      throw fail('Payment amount is required', 400);
     }
     
-    if (typeof paymentData.amount !== 'number' || isNaN(paymentData.amount)) {
-      throw new Error('Payment amount must be a valid number');
+    if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+      throw fail('Payment amount must be a valid number', 400);
     }
     
-    if (paymentData.amount <= 0) {
-      throw new Error('Payment amount must be a positive number');
+    if (amount <= 0) {
+      throw fail('Payment amount must be a positive number', 400);
     }
+
+    if (!allowLegacySubCent && !hasCanonicalCents(amount)) {
+      throw fail('Payment amount must have at most two decimal places', 400);
+    }
+  }
+
+  validatePayment(paymentData, { allowLegacySubCent = false } = {}) {
+    this.validatePaymentAmount(paymentData.amount, allowLegacySubCent);
     
     // Validate payment_date - must be in YYYY-MM-DD format and not in the future (Requirement 1.6)
     if (!paymentData.payment_date) {
@@ -137,7 +147,7 @@ class LoanPaymentService {
       month,
       remaining_balance: balanceOverride,
       rate
-    });
+    }, { preserveUnchangedBalance: false });
 
     await activityLogService.logEvent(
       'balance_override_applied',
@@ -237,7 +247,9 @@ class LoanPaymentService {
     const loan = await this.verifyLoanEligibility(existingPayment.loan_id);
     
     // Validate the updated payment data
-    this.validatePayment(paymentData);
+    this.validatePayment(paymentData, {
+      allowLegacySubCent: paymentData.amount === existingPayment.amount
+    });
 
     // Validate balance override if provided
     if (paymentData.balanceOverride !== undefined && paymentData.balanceOverride !== null) {

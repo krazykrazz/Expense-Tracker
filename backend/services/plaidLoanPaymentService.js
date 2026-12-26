@@ -3,6 +3,7 @@ const loanRepository = require('../repositories/loanRepository');
 const loanPaymentService = require('./loanPaymentService');
 const { shiftDate, dayDiff } = require('../utils/plaidMatching');
 const { LOAN_PAYMENT_WINDOW_DAYS, pickExistingPayment } = require('../utils/loanPaymentOffer');
+const { hasCanonicalCents } = require('../utils/money');
 const { fail, round2 } = require('./plaidInboxSupport');
 const logger = require('../config/logger');
 
@@ -57,6 +58,9 @@ class PlaidLoanPaymentService {
   async plan(fixed, txn, { loanPayment = 'none', loanPaymentId } = {}) {
     if (loanPayment === 'none' || loanPayment == null) return null;
     if (loanPayment !== 'log' && loanPayment !== 'link') throw fail("loanPayment must be 'log', 'link' or 'none'", 400);
+    if (loanPayment === 'log' && !hasCanonicalCents(txn.amount)) {
+      throw fail('Payment amount must have at most two decimal places', 400);
+    }
     if (!fixed.linkedLoanId) throw fail(`"${fixed.name}" is not linked to a loan`, 400);
     const loan = await loanRepository.findById(fixed.linkedLoanId);
     if (!loan) throw fail('The loan linked to that fixed expense was not found', 404);

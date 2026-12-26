@@ -486,6 +486,7 @@ describe('loanController', () => {
       loanService.updateMortgage.mockResolvedValue({ ...mockMortgage, estimated_property_value: 500000 });
       // Calculated (interest-aware) balance differs from the latest stored snapshot
       balanceCalculationService.calculateBalance.mockResolvedValue({ currentBalance: 301234.56 });
+      balanceCalculationService.getMortgageBalanceTimeline.mockResolvedValue(new Map());
       loanRepository.getCurrentBalance.mockResolvedValue({ remaining_balance: 290000, rate: 5 });
       mortgageService.calculateEquity.mockReturnValue({ equityAmount: 198765.44, equityPercentage: 39.75 });
     });

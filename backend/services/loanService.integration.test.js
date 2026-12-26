@@ -475,6 +475,13 @@ describe('LoanService', () => {
       expect(total).toBe(30000);
     });
 
+    test('rounds combined balances once after summing them', () => {
+      expect(loanService.calculateTotalOutstandingDebt([
+        { currentBalance: 0.1 },
+        { currentBalance: 0.2 }
+      ])).toBe(0.3);
+    });
+
     test('should handle empty array', () => {
       const total = loanService.calculateTotalOutstandingDebt([]);
       expect(total).toBe(0);

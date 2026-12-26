@@ -46,8 +46,7 @@ describe('BalanceCalculationService.calculateMortgageBalance', () => {
     expect(result.interestAware).toBe(true);
     expect(result.loanId).toBe(1);
     expect(result.initialBalance).toBe(500000);
-    // 5 months of interest (Feb-Jun) on 500000 at 5%
-    // Each month: 500000 * 0.05 / 12 = 2083.33
+    // The start month through June accrues interest on 500000 at 5%.
     expect(result.currentBalance).toBeGreaterThan(500000);
     expect(result.totalInterestAccrued).toBeGreaterThan(0);
   });
@@ -100,7 +99,7 @@ describe('BalanceCalculationService.calculateMortgageBalance', () => {
     expect(result.paymentCount).toBe(4);
     expect(result.totalPayments).toBe(10000);
     // Monthly interest on 500k at 5% ≈ $2083, so 4 payments of $2500 don't fully offset
-    // interest over 5 months. Balance will be above initial minus payments.
+    // interest over the months walked. Balance will be above initial minus payments.
     expect(result.currentBalance).toBeGreaterThan(500000 - 10000);
     expect(result.totalInterestAccrued).toBeGreaterThan(0);
   });
@@ -241,10 +240,30 @@ describe('BalanceCalculationService.calculateMortgageBalance', () => {
 
     const result = await balanceCalculationService.calculateMortgageBalance(loan);
 
-    // Anchor is current month (June 2025), so no months to walk
+    // With no start date, the current month is the opening month.
     expect(result.interestAware).toBe(true);
-    expect(result.currentBalance).toBe(500000);
-    expect(result.totalInterestAccrued).toBe(0);
+    expect(result.currentBalance).toBe(502083.33);
+    expect(result.totalInterestAccrued).toBe(2083.33);
+  });
+
+  test('accrues opening-month interest before applying a start-month payment', async () => {
+    const loan = {
+      id: 1,
+      initial_balance: 100000,
+      loan_type: 'mortgage',
+      start_date: '2025-01-01',
+      fixed_interest_rate: 6.0
+    };
+
+    loanBalanceRepository.getBalanceHistory.mockResolvedValue([]);
+    loanPaymentRepository.findByLoanOrdered.mockResolvedValue([
+      { id: 1, amount: 1000, payment_date: '2025-01-15', notes: null }
+    ]);
+
+    const result = await balanceCalculationService.calculateMortgageBalance(loan);
+
+    expect(result.currentBalance).toBe(102012.50);
+    expect(result.totalInterestAccrued).toBe(3012.50);
   });
 
   test('accrues interest correctly for a known scenario', async () => {
@@ -265,13 +284,14 @@ describe('BalanceCalculationService.calculateMortgageBalance', () => {
     const result = await balanceCalculationService.calculateMortgageBalance(loan);
 
     // Month-by-month at 6% (0.5% per month):
-    // Feb: 100000 + 500 = 100500
-    // Mar: 100500 + 502.50 = 101002.50
-    // Apr: 101002.50 + 505.01 = 101507.51
-    // May: 101507.51 + 507.54 = 102015.05
-    // Jun: 102015.05 + 510.08 = 102525.13
-    // Total interest ≈ 2525.13
-    expect(result.currentBalance).toBeCloseTo(102525.13, 0);
-    expect(result.totalInterestAccrued).toBeCloseTo(2525.13, 0);
+    // Jan: 100000 + 500 = 100500
+    // Feb: 100500 + 502.50 = 101002.50
+    // Mar: 101002.50 + 505.01 = 101507.51
+    // Apr: 101507.51 + 507.54 = 102015.05
+    // May: 102015.05 + 510.08 = 102525.13
+    // Jun: 102525.13 + 512.63 = 103037.76
+    // Total interest ≈ 3037.76
+    expect(result.currentBalance).toBeCloseTo(103037.76, 0);
+    expect(result.totalInterestAccrued).toBeCloseTo(3037.76, 0);
   });
 });

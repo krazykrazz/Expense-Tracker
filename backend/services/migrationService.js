@@ -11,6 +11,7 @@ const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const loanRepository = require('../repositories/loanRepository');
 const activityLogService = require('./activityLogService');
+const { round2, subtractMoneyExact } = require('../utils/money');
 
 class MigrationService {
   /**
@@ -52,7 +53,7 @@ class MigrationService {
       const previousEntry = balanceEntries[i - 1];
       const currentEntry = balanceEntries[i];
       
-      const balanceDifference = previousEntry.remaining_balance - currentEntry.remaining_balance;
+      const balanceDifference = round2(subtractMoneyExact(previousEntry.remaining_balance, currentEntry.remaining_balance));
       
       if (balanceDifference > 0) {
         // Balance decreased - this represents a payment (Requirement 4.1)
@@ -130,7 +131,7 @@ class MigrationService {
     // Calculate what would be migrated
     const { payments, skipped } = this.calculatePaymentsFromBalances(balanceEntries);
     
-    const totalPaymentAmount = payments.reduce((sum, p) => sum + p.paymentAmount, 0);
+    const totalPaymentAmount = round2(payments.reduce((sum, p) => sum + p.paymentAmount, 0));
     
     // Build a more helpful message when no payments can be created
     let message;
@@ -151,15 +152,15 @@ class MigrationService {
         balanceEntryId: p.balanceEntryId,
         paymentAmount: p.paymentAmount,
         paymentDate: p.paymentDate,
-        previousBalance: p.previousBalance,
-        currentBalance: p.currentBalance
+        previousBalance: round2(p.previousBalance),
+        currentBalance: round2(p.currentBalance)
       })),
       skipped: skipped.map(s => ({
         balanceEntryId: s.balanceEntryId,
         reason: s.reason,
-        previousBalance: s.previousBalance,
-        currentBalance: s.currentBalance,
-        increase: s.increase
+        previousBalance: round2(s.previousBalance),
+        currentBalance: round2(s.currentBalance),
+        increase: round2(s.increase)
       })),
       summary: {
         totalConverted: payments.length,
@@ -215,7 +216,7 @@ class MigrationService {
           loan_id: loanId,
           amount: payment.paymentAmount,
           payment_date: payment.paymentDate,
-          notes: `Migrated from balance entry (${payment.previousBalance} → ${payment.currentBalance})`
+          notes: `Migrated from balance entry (${round2(payment.previousBalance)} → ${round2(payment.currentBalance)})`
         });
         
         converted.push({
@@ -232,7 +233,7 @@ class MigrationService {
       }
     }
     
-    const totalPaymentAmount = converted.reduce((sum, c) => sum + c.paymentAmount, 0);
+    const totalPaymentAmount = round2(converted.reduce((sum, c) => sum + c.paymentAmount, 0));
 
     if (converted.length > 0) {
       await activityLogService.logEvent(

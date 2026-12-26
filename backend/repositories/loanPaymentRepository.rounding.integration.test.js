@@ -72,4 +72,30 @@ describe('loan payment aggregates', () => {
     expect((await loanPaymentRepository.getMonthlyTotalsByLoan()).filter(row => row.loan_id === loanId))
       .toEqual([{ loan_id: loanId, year: 2025, month: 2, total: 0.3 }]);
   });
+
+  test('keeps exact legacy precision available to balance calculations', async () => {
+    const loanId = loanIds[2];
+    await run(db, 'DELETE FROM loan_payments WHERE loan_id = ?', [loanId]);
+    await loanPaymentRepository.create({ loan_id: loanId, amount: 10.125, payment_date: '2025-02-01' });
+
+    expect(await loanPaymentRepository.getTotalPayments(loanId)).toBe(10.13);
+    expect(await loanPaymentRepository.getTotalPaymentsForBalance(loanId)).toBe('10.125');
+    expect(await loanPaymentRepository.getTotalPaymentsAfterMonthForBalance(loanId, 2025, 1)).toBe('10.125');
+    expect((await loanPaymentRepository.getMonthlyTotalsByLoanForBalance()).filter(row => row.loan_id === loanId))
+      .toEqual([{ loan_id: loanId, year: 2025, month: 2, total: '10.125' }]);
+  });
+
+  test('rejects non-finite legacy amounts without throwing from a SQLite callback', async () => {
+    const loanId = loanIds[2];
+    await run(db, 'DELETE FROM loan_payments WHERE loan_id = ?', [loanId]);
+    await run(db, 'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+      [loanId, Infinity, '2025-02-01']);
+
+    await expect(loanPaymentRepository.getTotalPaymentsForBalance(loanId))
+      .rejects.toThrow('sumMoney expects an array of finite amounts');
+    await expect(loanPaymentRepository.getTotalPaymentsAfterMonthForBalance(loanId, 2025, 1))
+      .rejects.toThrow('sumMoney expects an array of finite amounts');
+    await expect(loanPaymentRepository.getMonthlyTotalsByLoanForBalance())
+      .rejects.toThrow('sumMoney expects an array of finite amounts');
+  });
 });

@@ -143,7 +143,7 @@ const mortgageArb = fc.record({
 });
 
 const paymentArb = fc.record({
-  amount: fc.double({ min: 500, max: 10000, noNaN: true, noDefaultInfinity: true })
+  amount: fc.integer({ min: 50000, max: 1000000 }).map(cents => cents / 100)
     .filter(n => isFinite(n) && n >= 500),
 });
 

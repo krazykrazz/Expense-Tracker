@@ -1,5 +1,5 @@
 const { getDatabase } = require('../database/db');
-const { roundMoney } = require('../utils/money');
+const { roundMoney, sumMoneyExact } = require('../utils/money');
 
 class LoanPaymentRepository {
   /**
@@ -203,8 +203,33 @@ class LoanPaymentRepository {
   }
 
   /**
+   * Get the unrounded payment sum for balance calculations that must preserve legacy sub-cent entries.
+   * @param {number} loanId - Loan ID
+   * @returns {Promise<string>} Exact stored payment total as a decimal string
+   */
+  async getTotalPaymentsForBalance(loanId) {
+    const db = await getDatabase();
+
+    return new Promise((resolve, reject) => {
+      const sql = 'SELECT amount FROM loan_payments WHERE loan_id = ? ORDER BY id';
+
+      db.all(sql, [loanId], (err, rows) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        try {
+          resolve(sumMoneyExact((rows || []).map(row => String(row.amount))));
+        } catch (aggregationError) {
+          reject(aggregationError);
+        }
+      });
+    });
+  }
+
+  /**
    * Get payment totals per loan per calendar month
-   * @returns {Promise<Array>} Array of {loan_id, year, month, total}
+   * @returns {Promise<Array>} Array of {loan_id, year, month, total} with exact decimal-string totals
    */
   async getMonthlyTotalsByLoan() {
     const db = await getDatabase();
@@ -226,6 +251,64 @@ class LoanPaymentRepository {
           return;
         }
         resolve(rows || []);
+      });
+    });
+  }
+
+  /**
+   * Get exact stored payment totals per loan and month for historical balance reconstruction.
+   * @returns {Promise<Array>} Array of {loan_id, year, month, total}
+   */
+  async getMonthlyTotalsByLoanForBalance({ loanIds, throughYear, throughMonth } = {}) {
+    if (Array.isArray(loanIds) && loanIds.length === 0) return [];
+    const db = await getDatabase();
+
+    return new Promise((resolve, reject) => {
+      const filters = [];
+      const params = [];
+      if (Array.isArray(loanIds)) {
+        filters.push(`loan_id IN (${loanIds.map(() => '?').join(', ')})`);
+        params.push(...loanIds);
+      }
+      if (Number.isInteger(throughYear) && Number.isInteger(throughMonth)) {
+        const cutoffDate = throughMonth === 12
+          ? `${throughYear + 1}-01-01`
+          : `${throughYear}-${String(throughMonth + 1).padStart(2, '0')}-01`;
+        filters.push('payment_date < ?');
+        params.push(cutoffDate);
+      }
+      const sql = `
+        SELECT
+          loan_id,
+          CAST(SUBSTR(payment_date, 1, 4) AS INTEGER) as year,
+          CAST(SUBSTR(payment_date, 6, 2) AS INTEGER) as month,
+          amount
+        FROM loan_payments
+        ${filters.length ? `WHERE ${filters.join(' AND ')}` : ''}
+        ORDER BY loan_id, payment_date, id
+      `;
+
+      db.all(sql, params, (err, rows) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        try {
+          const totals = new Map();
+          for (const row of rows || []) {
+            const key = `${row.loan_id}:${row.year}:${row.month}`;
+            if (!totals.has(key)) {
+              totals.set(key, { loan_id: row.loan_id, year: row.year, month: row.month, amounts: [] });
+            }
+            totals.get(key).amounts.push(String(row.amount));
+          }
+          resolve([...totals.values()].map(({ amounts, ...row }) => ({
+            ...row,
+            total: sumMoneyExact(amounts)
+          })));
+        } catch (aggregationError) {
+          reject(aggregationError);
+        }
       });
     });
   }
@@ -257,6 +340,39 @@ class LoanPaymentRepository {
           return;
         }
         resolve(row ? row.total : 0);
+      });
+    });
+  }
+
+  /**
+   * Get exact stored payments after a snapshot month for balance calculations.
+   * @param {number} loanId - Loan ID
+   * @param {number} year - Anchor year
+   * @param {number} month - Anchor month (1-12)
+   * @returns {Promise<string>} Exact stored payment total after the anchor month
+   */
+  async getTotalPaymentsAfterMonthForBalance(loanId, year, month) {
+    const db = await getDatabase();
+    const cutoffDate = `${year}-${String(month).padStart(2, '0')}-31`;
+
+    return new Promise((resolve, reject) => {
+      const sql = `
+        SELECT amount
+        FROM loan_payments
+        WHERE loan_id = ? AND payment_date > ?
+        ORDER BY id
+      `;
+
+      db.all(sql, [loanId, cutoffDate], (err, rows) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        try {
+          resolve(sumMoneyExact((rows || []).map(row => String(row.amount))));
+        } catch (aggregationError) {
+          reject(aggregationError);
+        }
       });
     });
   }

@@ -86,6 +86,32 @@ describe('LoanPaymentHistory', () => {
     expect(balanceCells[2].textContent).toBe('$9,400.00');
   });
 
+  it('uses the exact API history for legacy loan balances and total payments', () => {
+    const payments = [
+      { id: 2, amount: 1.0050000000000001, payment_date: '2024-02-02', notes: null },
+      { id: 1, amount: 1, payment_date: '2024-02-01', notes: null }
+    ];
+    const serverHistory = [
+      { id: 2, runningBalance: 0.99 },
+      { id: 1, runningBalance: 2 }
+    ];
+
+    render(
+      <LoanPaymentHistory
+        {...defaultProps}
+        payments={payments}
+        initialBalance={3}
+        currentBalance={0.99}
+        totalPayments={2.01}
+        serverHistory={serverHistory}
+      />
+    );
+
+    expect(document.querySelector('.running-balance').textContent).toBe('$0.99');
+    expect(screen.queryByText('Interest')).not.toBeInTheDocument();
+    expect(screen.getByText('$2.01')).toBeInTheDocument();
+  });
+
   /**
    * Test payment amounts are displayed correctly
    * Requirements: 6.2

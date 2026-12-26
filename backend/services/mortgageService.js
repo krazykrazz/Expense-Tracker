@@ -6,6 +6,7 @@
  */
 
 const { periodicRate } = require('../utils/interestCalculation');
+const { round2, subtractMoneyExact } = require('../utils/money');
 
 class MortgageService {
   /**
@@ -132,8 +133,9 @@ class MortgageService {
     // Handle edge case: negative balance (treat as zero)
     const balance = remainingBalance < 0 ? 0 : remainingBalance;
 
-    const equityAmount = estimatedPropertyValue - balance;
-    const equityPercentage = (equityAmount / estimatedPropertyValue) * 100;
+    const exactEquityAmount = subtractMoneyExact(estimatedPropertyValue, balance);
+    const equityAmount = round2(exactEquityAmount);
+    const equityPercentage = (Number(exactEquityAmount) / estimatedPropertyValue) * 100;
 
     return {
       equityAmount,

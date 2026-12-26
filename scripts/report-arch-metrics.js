@@ -71,12 +71,13 @@ function countMatches(text, regex) {
 /**
  * SQL `SUM(` calls whose result isn't rounded. A `SUM(` counts as rounded when it is the argument of `ROUND(`
  * (directly or through `COALESCE(`), or appears inside the SQL string passed to `roundMoney`. Lines marked
- * `arch:not-money` (sums of counts or flags) are skipped.
+ * `arch:not-money` (sums of counts or flags) and `arch:preserve-precision` (legacy sub-cent money used before a
+ * final balance-rounding boundary) are skipped.
  */
 function countUnroundedSums(text) {
   let count = 0;
   for (const line of text.split(/\r?\n/)) {
-    if (line.includes('arch:not-money')) continue;
+    if (line.includes('arch:not-money') || line.includes('arch:preserve-precision')) continue;
     const sum = /\bSUM\s*\(/g;
     let match;
     while ((match = sum.exec(line)) !== null) {

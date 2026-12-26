@@ -861,6 +861,7 @@ test('Mortgage with a linked fixed expense should return that amount with source
       }));
       const paymentSuggestionService = require('./paymentSuggestionService');
       const mortgageService = require('./mortgageService');
+      const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 
       const now = new Date();
       const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
@@ -875,9 +876,10 @@ test('Mortgage with a linked fixed expense should return that amount with source
 
       const suggestion = await paymentSuggestionService.getSuggestion(loanId);
 
-      // 25 years = 300 months left from a start this month
+      // 25 years = 300 months left; the current month's interest is in the balance.
+      const currentBalance = 300000 + calculateMonthlyInterest(300000, 5, 'fixed');
       const expected = Math.round(mortgageService.calculatePaymentAmount({
-        balance: 300000, rate: 5, remainingMonths: 300, paymentFrequency: 'monthly', rateType: 'fixed'
+        balance: currentBalance, rate: 5, remainingMonths: 300, paymentFrequency: 'monthly', rateType: 'fixed'
       }) * 100) / 100;
       expect(suggestion.source).toBe('calculated_amortization');
       expect(suggestion.suggestedAmount).toBeCloseTo(expected, 2);

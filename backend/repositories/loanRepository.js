@@ -1,4 +1,5 @@
 const { getDatabase } = require('../database/db');
+const { maxZeroMoneyExact, subtractMoneyExact, sumMoneyExact } = require('../utils/money');
 
 class LoanRepository {
   /**
@@ -282,6 +283,31 @@ class LoanRepository {
     });
   }
 
+  _mapCurrentBalanceRows(rows) {
+    const loans = new Map();
+    for (const row of rows || []) {
+      const { anchorBalance, paymentAmount, ...loan } = row;
+      if (!loans.has(loan.id)) {
+        loans.set(loan.id, { ...loan, anchorBalance, paymentAmounts: [] });
+      }
+      if (paymentAmount != null) {
+        loans.get(loan.id).paymentAmounts.push(String(paymentAmount));
+      }
+    }
+
+    return [...loans.values()].map(({ anchorBalance, paymentAmounts, ...loan }) => {
+      const startingBalance = anchorBalance == null ? loan.initial_balance : anchorBalance;
+      const exactBalance = maxZeroMoneyExact(subtractMoneyExact(
+        startingBalance, sumMoneyExact(paymentAmounts)
+      ));
+      const numericBalance = Number(exactBalance);
+      return {
+        ...loan,
+        currentBalance: String(numericBalance) === exactBalance ? numericBalance : exactBalance
+      };
+    });
+  }
+
   /**
    * Delete a loan by ID (cascades to balance entries)
    * @param {number} id - Loan ID
@@ -366,8 +392,9 @@ class LoanRepository {
       return new Promise((resolve, reject) => {
         // Anchor-based balance calculation:
         // - If a loan_balances snapshot exists, use snapshot_balance minus payments after that snapshot month
-        // - If no snapshot exists, use initial_balance minus all payments
+        // - If no snapshot exists, use initial_balance minus payments through the selected month
         // This matches the logic in balanceCalculationService.calculateBalance()
+        // Keep legacy fractional cents for callers to aggregate before rounding their output.
         const sql = `
           SELECT 
             l.id,
@@ -387,12 +414,8 @@ class LoanRepository {
             l.fixed_interest_rate,
             l.created_at,
             l.updated_at,
-            CASE
-              WHEN lb.remaining_balance IS NOT NULL THEN
-                MAX(0, lb.remaining_balance - COALESCE(pa.payments_after, 0))
-              ELSE
-                MAX(0, l.initial_balance - COALESCE(pt.total_payments, 0))
-            END as currentBalance,
+            lb.remaining_balance as anchorBalance,
+            lp.amount as paymentAmount,
             COALESCE(lb.rate, l.fixed_interest_rate, 0) as currentRate
           FROM loans l
           LEFT JOIN (
@@ -405,29 +428,9 @@ class LoanRepository {
               ROW_NUMBER() OVER (PARTITION BY loan_id ORDER BY year DESC, month DESC) as rn
             FROM loan_balances
           ) lb ON l.id = lb.loan_id AND lb.rn = 1
-          LEFT JOIN (
-            SELECT 
-              lp.loan_id,
-              SUM(lp.amount) as payments_after
-            FROM loan_payments lp
-            INNER JOIN (
-              SELECT 
-                loan_id,
-                year,
-                month,
-                ROW_NUMBER() OVER (PARTITION BY loan_id ORDER BY year DESC, month DESC) as rn
-              FROM loan_balances
-            ) lb2 ON lp.loan_id = lb2.loan_id AND lb2.rn = 1
-            WHERE lp.payment_date > (lb2.year || '-' || SUBSTR('0' || lb2.month, -2) || '-31')
-            GROUP BY lp.loan_id
-          ) pa ON l.id = pa.loan_id
-          LEFT JOIN (
-            SELECT 
-              loan_id,
-              SUM(amount) as total_payments
-            FROM loan_payments
-            GROUP BY loan_id
-          ) pt ON l.id = pt.loan_id
+          LEFT JOIN loan_payments lp ON lp.loan_id = l.id
+            AND (lb.loan_id IS NULL
+              OR lp.payment_date > (lb.year || '-' || SUBSTR('0' || lb.month, -2) || '-31'))
           ORDER BY l.created_at DESC
         `;
 
@@ -436,7 +439,11 @@ class LoanRepository {
             reject(err);
             return;
           }
-          resolve(rows || []);
+          try {
+            resolve(this._mapCurrentBalanceRows(rows));
+          } catch (mappingError) {
+            reject(mappingError);
+          }
         });
       });
     }
@@ -461,6 +468,7 @@ class LoanRepository {
       // Anchor-based balance calculation (same logic as getAllWithCurrentBalances):
       // - If a loan_balances snapshot exists, use snapshot_balance minus payments after that snapshot month
       // - If no snapshot exists, use initial_balance minus all payments
+      // Keep legacy fractional cents for callers to aggregate before rounding their output.
       const sql = `
         SELECT 
           l.id,
@@ -480,12 +488,11 @@ class LoanRepository {
           l.fixed_interest_rate,
           l.created_at,
           l.updated_at,
-          CASE
-            WHEN lb.remaining_balance IS NOT NULL THEN
-              MAX(0, lb.remaining_balance - COALESCE(pa.payments_after, 0))
-            ELSE
-              MAX(0, l.initial_balance - COALESCE(pt.total_payments, 0))
-          END as currentBalance,
+          lb.remaining_balance as anchorBalance,
+          lb.source as anchorSource,
+          lb.year as anchorYear,
+          lb.month as anchorMonth,
+          lp.amount as paymentAmount,
           COALESCE(lb.rate, l.fixed_interest_rate, 0) as currentRate
         FROM loans l
         LEFT JOIN (
@@ -493,6 +500,7 @@ class LoanRepository {
             loan_id,
             remaining_balance,
             rate,
+            source,
             year,
             month,
             ROW_NUMBER() OVER (
@@ -502,43 +510,24 @@ class LoanRepository {
           FROM loan_balances
           WHERE (year < ? OR (year = ? AND month <= ?))
         ) lb ON l.id = lb.loan_id AND lb.rn = 1
-        LEFT JOIN (
-          SELECT 
-            lp.loan_id,
-            SUM(lp.amount) as payments_after
-          FROM loan_payments lp
-          INNER JOIN (
-            SELECT 
-              loan_id,
-              year,
-              month,
-              ROW_NUMBER() OVER (
-                PARTITION BY loan_id 
-                ORDER BY year DESC, month DESC
-              ) as rn
-            FROM loan_balances
-            WHERE (year < ? OR (year = ? AND month <= ?))
-          ) lb2 ON lp.loan_id = lb2.loan_id AND lb2.rn = 1
-          WHERE lp.payment_date > (lb2.year || '-' || SUBSTR('0' || lb2.month, -2) || '-31')
-          GROUP BY lp.loan_id
-        ) pa ON l.id = pa.loan_id
-        LEFT JOIN (
-          SELECT 
-            loan_id,
-            SUM(amount) as total_payments
-          FROM loan_payments
-          GROUP BY loan_id
-        ) pt ON l.id = pt.loan_id
+        LEFT JOIN loan_payments lp ON lp.loan_id = l.id
+          AND (lb.loan_id IS NULL
+            OR lp.payment_date > (lb.year || '-' || SUBSTR('0' || lb.month, -2) || '-31'))
+          AND lp.payment_date <= ?
         WHERE date(l.start_date) <= date(?)
         ORDER BY l.created_at DESC
       `;
       
-      db.all(sql, [year, year, month, year, year, month, selectedDate], (err, rows) => {
+      db.all(sql, [year, year, month, selectedDate, selectedDate], (err, rows) => {
         if (err) {
           reject(err);
           return;
         }
-        resolve(rows || []);
+        try {
+          resolve(this._mapCurrentBalanceRows(rows));
+        } catch (mappingError) {
+          reject(mappingError);
+        }
       });
     });
   }

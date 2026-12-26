@@ -1,9 +1,12 @@
 const loanRepository = require('../repositories/loanRepository');
+const loanBalanceRepository = require('../repositories/loanBalanceRepository');
+const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const mortgageService = require('./mortgageService');
 const { validateNumber, validateString } = require('../utils/validators');
 const activityLogService = require('./activityLogService');
 const balanceCalculationService = require('./balanceCalculationService');
 const logger = require('../config/logger');
+const { round2, sumMoneyExact } = require('../utils/money');
 
 class LoanService {
   /**
@@ -462,6 +465,7 @@ class LoanService {
     // Convert is_paid_off to boolean for easier frontend handling
     return withBalances.map(loan => ({
       ...loan,
+      currentBalance: round2(loan.currentBalance),
       isPaidOff: loan.is_paid_off === 1
     }));
   }
@@ -478,11 +482,58 @@ class LoanService {
     // Filter out paid off loans
     const activeLoans = loans.filter(loan => loan.is_paid_off === 0);
     
-    // Convert to frontend-friendly format
-    return activeLoans.map(loan => ({
-      ...loan,
-      isPaidOff: false
-    }));
+    const targetIndex = year * 12 + month - 1;
+    const now = new Date();
+    const currentIndex = now.getFullYear() * 12 + now.getMonth();
+    const displayLoans = activeLoans.map(loan => {
+      const { anchorSource, anchorYear, anchorMonth, ...displayLoan } = loan;
+      return {
+        loan: displayLoan,
+        needsMortgageTimeline: loan.loan_type === 'mortgage' &&
+          targetIndex <= currentIndex &&
+          !(anchorSource === 'manual' && anchorYear === year && anchorMonth === month) &&
+          (anchorSource === 'auto' || Number(loan.currentRate) > 0)
+      };
+    });
+    const coveredMortgages = displayLoans.filter(entry => entry.needsMortgageTimeline);
+    const mortgageTimelines = new Map();
+    if (coveredMortgages.length > 0) {
+      const loanIds = coveredMortgages.map(({ loan }) => loan.id);
+      const [snapshots, monthlyPayments] = await Promise.all([
+        loanBalanceRepository.getAllSnapshotsWithLoanStatus({
+          loanIds, throughYear: year, throughMonth: month
+        }),
+        loanPaymentRepository.getMonthlyTotalsByLoanForBalance({
+          loanIds, throughYear: year, throughMonth: month
+        })
+      ]);
+      const mortgageData = new Map(coveredMortgages.map(({ loan }) => [
+        loan.id, { loan, snapshots: [], monthlyPayments: [] }
+      ]));
+      for (const snapshot of snapshots) {
+        mortgageData.get(snapshot.loan_id)?.snapshots.push(snapshot);
+      }
+      for (const payment of monthlyPayments) {
+        mortgageData.get(payment.loan_id)?.monthlyPayments.push(payment);
+      }
+
+      const timelines = await Promise.all([...mortgageData].map(async ([loanId, data]) => [
+        loanId,
+        await balanceCalculationService.getMortgageBalanceTimeline(
+          loanId, year, month, data
+        )
+      ]));
+      for (const [loanId, timeline] of timelines) mortgageTimelines.set(loanId, timeline);
+    }
+
+    return displayLoans.map(({ loan }) => {
+      const currentBalance = mortgageTimelines.get(loan.id)?.get(targetIndex) ?? loan.currentBalance;
+      return {
+        ...loan,
+        currentBalance,
+        isPaidOff: false
+      };
+    });
   }
 
   /**
@@ -491,9 +542,7 @@ class LoanService {
    * @returns {number} Total outstanding debt
    */
   calculateTotalOutstandingDebt(loans) {
-    return loans.reduce((total, loan) => {
-      return total + (loan.currentBalance || 0);
-    }, 0);
+    return round2(sumMoneyExact(loans.map(loan => loan.currentBalance || 0)));
   }
 }
 

@@ -62,6 +62,15 @@ describe('sessions', () => {
     await expenses(cookie.split('=')[1]).expect(401);
   });
 
+  test('logout without a bearer or valid refresh token still succeeds and clears the cookie', async () => {
+    for (const cookie of [undefined, 'refreshToken=invalid']) {
+      let logout = request(app).post('/api/auth/logout');
+      if (cookie) logout = logout.set('Cookie', cookie);
+      const response = await logout.expect(200, { message: 'Logged out' });
+      expect(response.headers['set-cookie'][0]).toMatch(/^refreshToken=; Path=\/; Expires=/);
+    }
+  });
+
   test('logout revokes that session\'s refresh token but not another session\'s', async () => {
     const first = await login();
     const second = await login();

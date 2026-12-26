@@ -805,7 +805,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
 | P1-E | Errors (R9 + R12) | ◐ | #35, #36 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value and income controller migrations are covered. The fixed-expense slice is in review. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. For #36 only, the user accepted that the independent reviewer's model family could not be verified. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
-| P1-T | One transaction path (R11, D8) | ◐ | #26, #37 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37; other adopters and standalone `_createSingleExpense` atomicity remain. |
+| P1-T | One transaction path (R11, D8) | ◐ | #26, #37, #39 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward is in review in #39; other adopters and standalone `_createSingleExpense` atomicity remain. |
 | P1-M | Rounded aggregates + money math | ◐ | #23, #32, #38, #40, #659 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository`, `allocationRepository`, `fixedExpenseRepository`, `loanPaymentRepository`, and `paymentMethodRepository` round their money aggregates in SQLite. Exact-cent properties cover each repository; loan balance consumers compare and apply amounts in integer cents. The unrounded-SUM metric moved 72 → 59. Other repositories/services remain, and M1.2/M1.3 and the P1-M2 decision are pending. |
 | P1-M2 | Cents go/no-go | ☐ | | |
 | P2.1 | TanStack Query + `plaid.status` | ☐ | | |
@@ -830,6 +830,41 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 ## Slice Log
 
 One entry per merged slice (G7). Newest first.
+
+**In review: P1-T fixed-expense carry-forward (2026-12-25).** Before implementation, a real-SQLite
+characterization was committed: copying two synthetic rows wrote two destination rows and emitted one activity event
+and one SSE broadcast; a forced second-insert failure left one destination row and emitted neither. The repository
+now uses `withSharedDatabaseTransaction`, which registers nested work synchronously and delegates to `withTransaction`,
+for its source read and inserts. The failure regression preserves existing destination and source rows and emits no
+event or broadcast; a nested copy rolls back with its outer transaction. A detached nested failure and a copy called
+inside a different-connection transaction both failed regression tests before the follow-up fix; they now roll back
+and reject the mismatched connection, respectively. CI backend unit
+shard 1 failed one existing activity-log test because its auto-mocked `withTransaction` returned undefined; wiring
+that test to the real helper fixed it. After the nested-transaction fix, four focused suites passed 33 tests; architecture metrics and touched-file
+lint warnings did not change. An isolated synthetic comparison
+ran while the full suite was active: five alternating rounds of 40 measured two-row copies per variant, after 10
+warmups each, yielded median-of-round p50/p95 before → after of 14.816/19.885 → 8.346/12.491 ms; this comparison
+preceded the nested-transaction follow-up. The transaction
+adds BEGIN/COMMIT control statements; data queries are unchanged. Independent final-diff reviews by Claude Sonnet 5.6
+and GPT-6.2 Sol found no remaining significant issues; the implementation model family is unknown, so a
+reviewer/implementation family distinction is unverified. The user confirmed that, using an
+isolated synthetic two-tab preview, the second page updated without reload. The preview and its data were removed.
+An earlier full backend run was stopped after the test files changed during execution: two tests each in
+`activityLogService.cleanup.pbt.test.js` and `predictionService.core.pbt.test.js` exceeded 30-second timeouts.
+It cannot establish final-revision results. A second full run on `549e52e2` was stopped after concurrent reviewer
+test setup attempts could have disturbed its shared test directory; it cannot establish a clean result. The subsequent
+serial full run used `CI=true FAST_CHECK_NUM_RUNS=15` on the same code and tests as `c546f433`. It was stopped after
+the preserved output recorded failures in eight suites: expense-controller, version-check, loan-payment,
+people and settings PBTs; backup-restore, connection-pragmas and activity-log-cleanup integrations. Several tests
+timed out; the version-check failures also included a mock-restore error. All eight suites passed separately and
+sequentially with the same CI settings (60/60 tests); the cause of the full-run failures remains unverified. No
+complete local full-suite pass is claimed. On `c546f433`, both backend unit shards, all three PBT shards, CodeQL,
+lint, security audit, Docker smoke and change-file checks passed. CI's actual result artifacts contain all 377 files
+discovered by full backend Jest, including integration and backup tests (4,728 passed, none pending); CI partitions
+them across Linux jobs rather than running the same single-process sequence. For #39 only, the user explicitly
+accepted this complete partitioned CI suite for verification, with the stopped local full-run failures and their
+unknown cause disclosed above. Other transaction adopters and
+standalone `_createSingleExpense` remain in P1-T.
 
 **In review: P1-T expense creation with people (2026-12-25).** A previous uncommitted draft preceded
 characterization; the user authorized a retrospective synthetic baseline for this work only. On the original

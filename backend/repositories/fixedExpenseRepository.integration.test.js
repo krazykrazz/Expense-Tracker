@@ -3,7 +3,8 @@ const { getDatabase } = require('../database/db');
 
 // Mock the database module
 jest.mock('../database/db', () => ({
-  getDatabase: jest.fn()
+  getDatabase: jest.fn(),
+  withSharedDatabaseTransaction: jest.fn((callback, provider) => provider().then(callback))
 }));
 
 describe('fixedExpenseRepository', () => {

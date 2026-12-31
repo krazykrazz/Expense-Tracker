@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { waitFor, act } from '@testing-library/react';
-import { renderHook } from '../test-utils/queryWrapper';
+import { renderHook, announceSync } from '../test-utils/queryWrapper';
 import { useCardBalanceChecks } from './useCardBalanceChecks';
 import { getPlaidStatus, getCardBalanceChecks } from '../services/plaidApi';
 
@@ -22,10 +22,10 @@ describe('useCardBalanceChecks', () => {
 
     await waitFor(() => expect(result.current.get(4)).toEqual({ paymentMethodId: 4, status: 'match' }));
 
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'credit_card' } })); });
+    act(() => announceSync('credit_card'));
     await waitFor(() => expect(getCardBalanceChecks).toHaveBeenCalledTimes(2));
 
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
     await waitFor(() => expect(getCardBalanceChecks).toHaveBeenCalledTimes(3));
 
     rerender({ key: 2 });
@@ -36,7 +36,7 @@ describe('useCardBalanceChecks', () => {
     getCardBalanceChecks.mockResolvedValue({ cards: [{ paymentMethodId: 4, status: 'match' }] });
     const { result, rerender } = renderHook(({ enabled }) => useCardBalanceChecks(null, enabled), { initialProps: { enabled: false } });
 
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
     expect(getPlaidStatus).not.toHaveBeenCalled();
     expect(result.current.size).toBe(0);
 
@@ -65,7 +65,7 @@ describe('useCardBalanceChecks', () => {
     const { result } = renderHook(() => useCardBalanceChecks());
     await waitFor(() => expect(getCardBalanceChecks).toHaveBeenCalledTimes(1));
 
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
     await waitFor(() => expect(result.current.get(4)).toMatchObject({ status: 'differs' }));
     await act(async () => { resolveFirst({ cards: [{ paymentMethodId: 4, status: 'match' }] }); });
 

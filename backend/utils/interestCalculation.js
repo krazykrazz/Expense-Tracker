@@ -52,12 +52,13 @@ function periodicRate(annualRate, periodsPerYear = 12, rateType = null) {
  * @param {number} balance - Current balance (must be >= 0)
  * @param {number} annualRate - Annual interest rate as percentage (e.g., 5.25 for 5.25%)
  * @param {string} [rateType] - Mortgage rate type; 'fixed' uses semi-annual compounding
- * @returns {number} Monthly interest amount (rounded to 2 decimal places)
+ * @returns {number} Monthly interest amount (rounded to 2 decimal places), or NaN when the rate isn't a number
  */
 function calculateMonthlyInterest(balance, annualRate, rateType = null) {
   if (!balance || balance <= 0 || !annualRate || annualRate <= 0) {
     return 0;
   }
+  if (!Number.isFinite(Number(annualRate))) return NaN;
   const monthlyRate = periodicRate(annualRate, 12, rateType);
   const roundedInterest = roundUnambiguousCents(Number(balance) * monthlyRate * 100);
   if (roundedInterest !== null) return roundedInterest;

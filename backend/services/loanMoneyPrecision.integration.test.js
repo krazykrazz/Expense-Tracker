@@ -2557,4 +2557,108 @@ describe('loan money precision through SQLite and HTTP', () => {
     expect(migrated.converted[0].balanceEntryId).not.toBe(first.id);
     expect(payment.notes).toBe('Migrated from balance entry (100.01 → 89.87)');
   });
+
+  async function readBalances(id, { year, month } = monthAtOffset(0)) {
+    const summary = (await request(app).get(`/api/expenses/summary?year=${year}&month=${month}`).expect(200)).body;
+    const list = (await request(app).get('/api/loans').expect(200)).body;
+    const detail = (await request(app).get(`/api/loans/${id}/calculated-balance`).expect(200)).body;
+    return {
+      summary: summary.loans.find(loan => loan.id === id).currentBalance,
+      list: list.find(loan => loan.id === id).currentBalance,
+      detail: detail.currentBalance
+    };
+  }
+
+  test.each(['2024-02-30', 'bad-date'])('a payment stored with the date %s counts in every balance', async (date) => {
+    const id = await createLoan('Synthetic impossible payment date', 100);
+    await loanPaymentRepository.create({ loan_id: id, amount: 10, payment_date: date });
+
+    expect(await readBalances(id, { year: 2024, month: 2 })).toEqual({ summary: 90, list: 90, detail: 90 });
+    expect(await readBalances(id)).toEqual({ summary: 90, list: 90, detail: 90 });
+  });
+
+  test('a payment dated 30 February does not count in January', async () => {
+    const id = await createLoan('Synthetic impossible later date', 100);
+    await loanPaymentRepository.create({ loan_id: id, amount: 10, payment_date: '2024-02-30' });
+
+    expect((await readBalances(id, { year: 2024, month: 1 })).summary).toBe(100);
+  });
+
+  async function storeSnapshot(id, offset, { source, rate, balance = 100 }) {
+    const { year, month } = monthAtOffset(offset);
+    const db = await getDatabase();
+    await new Promise((resolve, reject) => db.run(
+      `INSERT INTO loan_balances
+        (loan_id, year, month, remaining_balance, rate, source, exact_remaining_balance)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, year, month, balance, rate, source, source === 'auto' ? String(balance) : null],
+      err => err ? reject(err) : resolve()
+    ));
+  }
+
+  test.each([
+    ['an auto snapshot', [[-1, { source: 'auto', rate: 'bad rate' }]]],
+    ['a manual snapshot from last month', [[-1, { source: 'manual', rate: 'bad rate' }]]],
+    ['an auto snapshot with later exact snapshots', [
+      [-2, { source: 'auto', rate: 'bad rate' }], [-1, { source: 'auto', rate: 0 }], [0, { source: 'auto', rate: 0 }]
+    ]]
+  ])('a mortgage rate that is not a number in %s hides only that balance', async (_label, snapshots) => {
+    const id = await createMortgage('Synthetic unusable rate', 100, monthAtOffset(-3).date);
+    const otherId = await createLoan('Synthetic unaffected loan', 50);
+    for (const [offset, snapshot] of snapshots) await storeSnapshot(id, offset, snapshot);
+    await loanPaymentRepository.create({ loan_id: id, amount: 10, payment_date: monthAtOffset(0).date });
+
+    expect(await readBalances(id)).toEqual({ summary: null, list: null, detail: null });
+    expect(await readBalances(otherId)).toEqual({ summary: 50, list: 50, detail: 50 });
+    const history = (await request(app).get(`/api/loans/${id}/payment-balance-history`).expect(200)).body;
+    expect(history[0]).toMatchObject({ payment: 10, runningBalance: null, interestAccrued: null });
+    await request(app).get(`/api/loans/${id}/insights`).expect(200);
+  });
+
+  test('a fixed mortgage rate that is not a number leaves the balance unavailable until a manual one', async () => {
+    const id = await createMortgage('Synthetic unusable fixed rate', 100, monthAtOffset(-2).date);
+    const db = await getDatabase();
+    await new Promise((resolve, reject) => db.run(
+      "UPDATE loans SET fixed_interest_rate = 'bad rate' WHERE id = ?", [id], err => err ? reject(err) : resolve()
+    ));
+    expect(await readBalances(id)).toEqual({ summary: null, list: null, detail: null });
+
+    await storeSnapshot(id, -1, { source: 'manual', rate: 0, balance: 80 });
+    expect(await readBalances(id)).toEqual({ summary: 80, list: 80, detail: 80 });
+  });
+
+  test('a manual mortgage balance stays usable when a rate stored for its month or earlier is not a number', async () => {
+    const id = await createMortgage('Synthetic usable manual balance', 100, monthAtOffset(-3).date);
+    await storeSnapshot(id, -1, { source: 'auto', rate: 'bad rate' });
+    await storeSnapshot(id, 0, { source: 'manual', rate: 'bad rate', balance: 80 });
+
+    expect(await readBalances(id)).toEqual({ summary: 80, list: 80, detail: 80 });
+  });
+
+  test('a blank stored balance is unavailable and can be replaced by zero', async () => {
+    const id = await createLoan('Synthetic blank balance', 100);
+    await storeSnapshot(id, 0, { source: 'manual', rate: 0, balance: '' });
+    const { year, month } = monthAtOffset(0);
+
+    const history = (await request(app).get(`/api/loan-balances/${id}`).expect(200)).body;
+    expect(history).toEqual([
+      expect.objectContaining({ id: expect.any(Number), remaining_balance: null, hasNonFiniteBalance: true })
+    ]);
+
+    await request(app).post('/api/loan-balances')
+      .send({ loan_id: id, year, month, remaining_balance: 0, rate: 0 }).expect(201);
+    const stored = await loanBalanceRepository.findByLoanAndMonth(id, year, month);
+    expect(stored.remaining_balance).toBe(0);
+  });
+
+  test('a balance override may only have two decimals, and only mortgages use it', async () => {
+    const loanId = await createLoan('Synthetic ignored override', 100);
+    const mortgageId = await createMortgage('Synthetic checked override');
+    const payment = { amount: 10, payment_date: monthAtOffset(0).date, balanceOverride: 80.125 };
+
+    const created = await request(app).post(`/api/loans/${loanId}/loan-payments`).send(payment).expect(201);
+    await request(app).put(`/api/loans/${loanId}/loan-payments/${created.body.id}`).send(payment).expect(200);
+    expect((await readBalances(loanId)).detail).toBe(90);
+    await request(app).post(`/api/loans/${mortgageId}/loan-payments`).send(payment).expect(400);
+  });
 });

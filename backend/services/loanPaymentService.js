@@ -72,7 +72,7 @@ class LoanPaymentService {
     }
   }
 
-  validateBalanceOverride(balanceOverride) {
+  validateBalanceOverride(loan, balanceOverride) {
     if (balanceOverride === undefined || balanceOverride === null) return;
     if ((typeof balanceOverride !== 'number' && typeof balanceOverride !== 'string') ||
         String(balanceOverride).trim() === '' ||
@@ -80,7 +80,8 @@ class LoanPaymentService {
         Number(balanceOverride) < 0) {
       throw fail('Balance override must be a non-negative number', 400);
     }
-    if (!hasCanonicalCents(balanceOverride)) {
+    // Other loan types ignore the override, so its precision doesn't matter there
+    if (loan.loan_type === 'mortgage' && !hasCanonicalCents(balanceOverride)) {
       throw fail('Balance override must have at most two decimal places', 400);
     }
     return Number(balanceOverride);
@@ -193,7 +194,7 @@ class LoanPaymentService {
     // Validate payment data
     this.validatePayment(paymentData);
 
-    const balanceOverride = this.validateBalanceOverride(paymentData.balanceOverride);
+    const balanceOverride = this.validateBalanceOverride(loan, paymentData.balanceOverride);
     
     // Create the payment
     const payment = await loanPaymentRepository.create({
@@ -262,7 +263,7 @@ class LoanPaymentService {
       allowLegacySubCent: paymentData.amount === existingPayment.amount
     });
 
-    const balanceOverride = this.validateBalanceOverride(paymentData.balanceOverride);
+    const balanceOverride = this.validateBalanceOverride(loan, paymentData.balanceOverride);
     
     // Update the payment
     const updatedPayment = await loanPaymentRepository.update(paymentId, {

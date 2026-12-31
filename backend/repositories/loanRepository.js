@@ -5,7 +5,7 @@ const {
 const {
   invalidMortgageSnapshotSql, latestValidManualJoinSql, validExactBalanceSql
 } = require('./loanRepositoryHistorySql');
-const { parsePaymentRecords, paymentRecordsSql } = require('./loanRepositoryPaymentRecords');
+const { monthEndBound, parsePaymentRecords, paymentRecordsSql } = require('./loanRepositoryPaymentRecords');
 
 class LoanRepository {
   /**
@@ -605,8 +605,7 @@ class LoanRepository {
       // A loan that starts any day in January should appear in January's summary
       const lastDayOfMonth = new Date(year, month, 0).getDate();
       const selectedDate = `${year}-${month.toString().padStart(2, '0')}-${lastDayOfMonth.toString().padStart(2, '0')}`;
-      const calculationLastDay = new Date(calculationYear, calculationMonth, 0).getDate();
-      const calculationDate = `${calculationYear}-${calculationMonth.toString().padStart(2, '0')}-${calculationLastDay.toString().padStart(2, '0')}`;
+      const calculationDate = monthEndBound(calculationYear, calculationMonth);
       const calculationIndex = calculationYear * 12 + calculationMonth - 1;
       const sameCalculationMonth = Number(year) === Number(calculationYear) &&
         Number(month) === Number(calculationMonth);
@@ -712,11 +711,11 @@ class LoanRepository {
       `;
       
       db.all(sql, [
-        selectedDate,
+        monthEndBound(year, month),
         year, year, month,
         ...(sameCalculationMonth ? [] : [calculationYear, calculationYear, calculationMonth]),
         calculationYear, calculationYear, calculationMonth,
-        calculationIndex,
+        calculationIndex, calculationIndex,
         calculationYear, calculationYear, calculationMonth,
         year, year, month,
         ...(sameCalculationMonth ? [] : [calculationYear, calculationYear, calculationMonth]),

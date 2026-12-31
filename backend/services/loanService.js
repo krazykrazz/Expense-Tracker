@@ -540,16 +540,19 @@ class LoanService {
       } = loan;
       const futureManualAnchor = anchorSource === 'manual' &&
         anchorYear * 12 + anchorMonth - 1 > currentIndex;
-      const hasUnavailableBalance = !futureManualAnchor && (
-        hasInvalidMortgageHistory ||
-          calculationHasNonFinitePaymentAmount ||
-          calculationHasNonFiniteAnchorBalance ||
-          calculationHasNonFiniteStartingBalance
-      );
       const anchorIndex = calculationAnchorYear == null
         ? null
         : calculationAnchorYear * 12 + calculationAnchorMonth - 1;
       const anchorDistance = anchorIndex == null ? null : timelineIndex - anchorIndex;
+      const dependsOnUnusableRate = loan.loan_type === 'mortgage' && anchorDistance !== 0 &&
+        !isFiniteMoneyAmount(calculationRate);
+      const hasUnavailableBalance = !futureManualAnchor && (
+        hasInvalidMortgageHistory ||
+          dependsOnUnusableRate ||
+          calculationHasNonFinitePaymentAmount ||
+          calculationHasNonFiniteAnchorBalance ||
+          calculationHasNonFiniteStartingBalance
+      );
       const trustedAnchor = calculationAnchorSource === 'manual' || calculationAnchorHasExactBalance;
       const canCalculateFromAnchor = loan.loan_type === 'mortgage' &&
         !hasUnavailableBalance &&

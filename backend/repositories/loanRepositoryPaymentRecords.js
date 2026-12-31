@@ -1,18 +1,22 @@
 const { isFiniteMoneyAmount, sumMoneyExact } = require('../utils/money');
 
+const PAYMENT_DATE_GLOB = '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]';
+const PAYMENT_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 // A valid payment covered by every anchor cannot change the balance. Anything malformed must still reach the
 // invalid-history checks, and a missing anchor covers nothing.
 const settledPaymentSql = (payment, anchors) => `COALESCE(
                 typeof(${payment}.amount) IN ('integer', 'real')
                 AND ABS(${payment}.amount) <= 1.7976931348623157e308
-                AND ${payment}.payment_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+                AND ${payment}.payment_date GLOB '${PAYMENT_DATE_GLOB}'
                 ${anchors.map(anchor => `AND ${anchor}.year IS NOT NULL
                 AND ${payment}.payment_date <= printf('%d-%02d-31', ${anchor}.year, ${anchor}.month)`).join('\n                ')},
               0)`;
 
 /**
  * SQL for one loan's payments as "count,date:amount,...", for a query that has the loan as `l`.
- * Binds the last payment date to include.
+ * Binds the last payment date to include. A date in any other format has no month to be after, so it is
+ * always included, as the loan detail view does.
  */
 const paymentRecordsSql = (anchors) => `(
             SELECT COUNT(*) || ',' || GROUP_CONCAT(lp.payment_date || ':' ||
@@ -20,19 +24,20 @@ const paymentRecordsSql = (anchors) => `(
                 THEN printf('%!.17g', lp.amount) ELSE 'INVALID' END, ',')
             FROM loan_payments lp
             WHERE lp.loan_id = l.id
-              AND lp.payment_date <= ?
+              AND (lp.payment_date <= ? OR lp.payment_date NOT GLOB '${PAYMENT_DATE_GLOB}')
               AND NOT ${settledPaymentSql('lp', anchors)}
           )`;
 
-const snapshotCoverageEnd = (year, month) => `${year}-${String(month).padStart(2, '0')}-31`;
+/** Last date text a month can hold: day 31 also covers stored dates such as 30 February. */
+const monthEndBound = (year, month) => `${year}-${String(month).padStart(2, '0')}-31`;
 
 /** Read the text built by paymentRecordsSql, keeping only the payments after the anchor month. */
 const parsePaymentRecords = (text, { anchorYear, anchorMonth, latestManualIndex, cutoffDate = null }) => {
   const [paymentCount, ...records] = text.split(',');
-  const anchorDate = anchorYear == null ? null : snapshotCoverageEnd(anchorYear, anchorMonth);
+  const anchorDate = anchorYear == null ? null : monthEndBound(anchorYear, anchorMonth);
   const manualAnchorDate = latestManualIndex == null
     ? null
-    : snapshotCoverageEnd(Math.floor(latestManualIndex / 12), (latestManualIndex % 12) + 1);
+    : monthEndBound(Math.floor(latestManualIndex / 12), (latestManualIndex % 12) + 1);
   const amounts = [];
   const monthlyAmounts = new Map();
   let hasInvalidAmount = records.length !== Number(paymentCount);
@@ -46,7 +51,7 @@ const parsePaymentRecords = (text, { anchorYear, anchorMonth, latestManualIndex,
       break;
     }
     const recordDate = record.slice(0, separator);
-    if (cutoffDate && recordDate > cutoffDate) continue;
+    if (cutoffDate && recordDate > cutoffDate && PAYMENT_DATE.test(recordDate)) continue;
     const amountText = record.slice(separator + 1);
     const isValid = isFiniteMoneyAmount(amountText);
     if (!isValid && (!manualAnchorDate || recordDate > manualAnchorDate)) hasInvalidSinceManualAnchor = true;
@@ -73,4 +78,4 @@ const parsePaymentRecords = (text, { anchorYear, anchorMonth, latestManualIndex,
   };
 };
 
-module.exports = { parsePaymentRecords, paymentRecordsSql };
+module.exports = { monthEndBound, parsePaymentRecords, paymentRecordsSql };

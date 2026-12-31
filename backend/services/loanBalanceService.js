@@ -6,7 +6,7 @@ const balanceCalculationService = require('./balanceCalculationService');
 const { getMortgageRateChanges } = require('./mortgageHistory');
 const loanDebtHistoryService = require('./loanDebtHistoryService');
 const {
-  round2, subtractMoneyExact, maxZeroMoneyExact
+  round2, subtractMoneyExact, maxZeroMoneyExact, isFiniteMoneyAmount
 } = require('../utils/money');
 const { validateNumber, validateYearMonth } = require('../utils/validators');
 const logger = require('../config/logger');
@@ -19,7 +19,7 @@ const roundedBalanceEntry = (entry) => {
   const balance = entry.exact_remaining_balance ?? entry.remaining_balance;
   const result = {
     ...entry,
-    remaining_balance: balance == null || !Number.isFinite(Number(balance)) ? null : round2(balance)
+    remaining_balance: isFiniteMoneyAmount(balance) ? round2(balance) : null
   };
   delete result.exact_remaining_balance;
   return result;
@@ -80,7 +80,7 @@ class LoanBalanceService {
       );
       previousBalance = timeline.get(data.year * 12 + data.month - 1) ?? previousBalance;
     }
-    const unchangedBalance = preserveUnchangedBalance && previous &&
+    const unchangedBalance = preserveUnchangedBalance && previous && isFiniteMoneyAmount(previousBalance) &&
       round2(previousBalance) === data.remaining_balance;
     const exactRemainingBalance = unchangedBalance
       ? (previous.exact_remaining_balance ?? (
@@ -177,7 +177,7 @@ class LoanBalanceService {
       previousBalance = timeline.get(previous.year * 12 + previous.month - 1) ?? previousBalance;
     }
 
-    const unchangedBalance = previous && round2(previousBalance) === data.remaining_balance;
+    const unchangedBalance = isFiniteMoneyAmount(previousBalance) && round2(previousBalance) === data.remaining_balance;
     const remainingBalance = unchangedBalance ? previousBalance : data.remaining_balance;
     const rateOnlyAutoEdit = unchangedBalance && sameMonth &&
       previous.source === 'auto' &&
@@ -304,8 +304,7 @@ class LoanBalanceService {
     let balances = await loanBalanceRepository.getBalanceHistory(loanId);
     balances = balances.map(balance => {
       const remainingBalance = balance.exact_remaining_balance ?? balance.remaining_balance;
-      const hasNonFiniteBalance = remainingBalance == null ||
-        !Number.isFinite(Number(remainingBalance));
+      const hasNonFiniteBalance = !isFiniteMoneyAmount(remainingBalance);
       return {
         ...balance,
         remaining_balance: hasNonFiniteBalance ? null : remainingBalance,
@@ -338,8 +337,7 @@ class LoanBalanceService {
         const index = monthIndex(balance);
         if (!timeline.has(index)) return balance;
         const reconstructedBalance = timeline.get(index);
-        const isUnavailable = reconstructedBalance == null ||
-          !Number.isFinite(Number(reconstructedBalance));
+        const isUnavailable = !isFiniteMoneyAmount(reconstructedBalance);
         const reconstructed = {
           ...balance,
           remaining_balance: isUnavailable ? null : reconstructedBalance,

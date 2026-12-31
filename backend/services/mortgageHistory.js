@@ -44,7 +44,7 @@ function fallbackRate(loan, snapshots, index) {
   for (const snap of snapshots) {
     if (monthIndex(snap.year, snap.month) <= index) rate = snap.rate;
   }
-  if (rate == null && loan.fixed_interest_rate != null) rate = loan.fixed_interest_rate;
+  if (rate == null && isFiniteMoneyAmount(loan.fixed_interest_rate)) rate = loan.fixed_interest_rate;
   return rate;
 }
 
@@ -59,7 +59,32 @@ function initialBalanceAtStart(loan, history, throughIndex) {
   return maxZeroMoneyExact(subtractMoneyExact(loan.initial_balance, sumMoneyExact(amounts)));
 }
 
-function indexSnapshots(loan, snapshots) {
+const hasUnusableRate = (rate) => rate != null && !isFiniteMoneyAmount(rate);
+
+/**
+ * Months whose interest can't be calculated because the rate they start from isn't a number. A manual balance
+ * already includes its own month, so there the next month is the first one affected. The loan's fixed rate is
+ * only needed when no manual balance covers the start month.
+ */
+function monthsWithoutUsableRate(loan, snapshots, snapshotByIndex, startIndex) {
+  const months = snapshots
+    .filter(snapshot => hasUnusableRate(snapshot.rate))
+    .map(snapshot => monthIndex(snapshot.year, snapshot.month) + (snapshot.source === 'auto' ? 0 : 1));
+  const startsFromManualBalance = snapshots.some(snapshot =>
+    snapshot.source !== 'auto' && monthIndex(snapshot.year, snapshot.month) <= startIndex
+  );
+  if (hasUnusableRate(loan.fixed_interest_rate) && !startsFromManualBalance) months.push(startIndex);
+  return months.filter(index => {
+    const snapshot = snapshotByIndex.get(index);
+    return !snapshot || snapshot.source === 'auto';
+  });
+}
+
+function indexSnapshots(loan, storedSnapshots) {
+  const startIndex = loan.start_date ? dateIndex(loan.start_date) : currentIndex();
+  const snapshots = storedSnapshots.map(snapshot =>
+    hasUnusableRate(snapshot.rate) ? { ...snapshot, rate: null } : snapshot
+  );
   const snapshotByIndex = new Map();
   const invalidSnapshotIndexes = new Set();
   for (const snapshot of snapshots) {
@@ -69,6 +94,9 @@ function indexSnapshots(loan, snapshots) {
       invalidSnapshotIndexes.add(index);
     }
   }
+  for (const index of monthsWithoutUsableRate(loan, storedSnapshots, snapshotByIndex, startIndex)) {
+    invalidSnapshotIndexes.add(index);
+  }
   return {
     snapshots,
     snapshotByIndex,
@@ -76,7 +104,7 @@ function indexSnapshots(loan, snapshots) {
     rateChangeIndexes: new Set(
       getMortgageRateChanges(snapshots).map(({ year, month }) => monthIndex(year, month))
     ),
-    startIndex: loan.start_date ? dateIndex(loan.start_date) : currentIndex(),
+    startIndex,
     rateType: loan.rate_type || null
   };
 }

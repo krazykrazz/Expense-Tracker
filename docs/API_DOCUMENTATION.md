@@ -1890,7 +1890,7 @@ Record a new loan payment.
 | amount | number | Yes | Positive payment amount with at most two decimal places. Existing stored sub-cent payments are not rewritten. |
 | payment_date | string | Yes | Payment date (YYYY-MM-DD, not future) |
 | notes | string | No | Optional notes |
-| balanceOverride | number | No | Actual remaining balance from mortgage statement (mortgages only, must be non-negative). Stored as a user-entered (`manual`) balance for the payment's month that anchors later months. Silently ignored for non-mortgage loans. |
+| balanceOverride | number | No | Actual remaining balance from mortgage statement (mortgages only, must be non-negative with at most two decimal places). Stored as a user-entered (`manual`) balance for the payment's month that anchors later months. Silently ignored for non-mortgage loans. |
 
 **Side Effects (Mortgages):**
 - The generated (`auto`) monthly balance snapshots are rebuilt from the payment's month through the current month. Non-fatal — if the rebuild fails, the payment still succeeds.

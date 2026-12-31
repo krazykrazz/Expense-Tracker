@@ -38,6 +38,7 @@ import { ExpenseProvider, useExpenseContext } from './contexts/ExpenseContext';
 import { ModalProvider, useModalContext } from './contexts/ModalContext';
 import { SharedDataProvider, useSharedDataContext } from './contexts/SharedDataContext';
 import { AuthProvider, useAuthContext } from './contexts/AuthContext';
+import { QueryProvider } from './queries/QueryProvider';
 import LoginScreen from './components/system/LoginScreen';
 import UserMenu from './components/system/UserMenu';
 import BankImportButton from './components/bank-import/BankImportButton';
@@ -83,17 +84,20 @@ function App() {
     <ErrorBoundary name="AppShell">
       <AuthProvider>
         <AuthGate>
-          <FilterProvider paymentMethods={paymentMethods}>
-            <ExpenseProvider>
-              <ModalProvider>
-                <SharedDataBridge
-                  onPaymentMethodsUpdate={() => {
-                    setPaymentMethodsRefreshTrigger(prev => prev + 1);
-                  }}
-                />
-              </ModalProvider>
-            </ExpenseProvider>
-          </FilterProvider>
+          {/* Inside the gate, so logging out discards everything the session cached */}
+          <QueryProvider>
+            <FilterProvider paymentMethods={paymentMethods}>
+              <ExpenseProvider>
+                <ModalProvider>
+                  <SharedDataBridge
+                    onPaymentMethodsUpdate={() => {
+                      setPaymentMethodsRefreshTrigger(prev => prev + 1);
+                    }}
+                  />
+                </ModalProvider>
+              </ExpenseProvider>
+            </FilterProvider>
+          </QueryProvider>
         </AuthGate>
       </AuthProvider>
     </ErrorBoundary>

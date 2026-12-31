@@ -6,7 +6,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act } from '@testing-library/react';
+import { cleanup, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import * as fc from 'fast-check';
 
 // Mock all API services to prevent real network calls

@@ -20,11 +20,10 @@ const abortError = () => (typeof DOMException === 'function'
   : Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }));
 
 /**
- * Wrap a GET so that callers in the same task share one request: the header button, the attention banner, the
- * Financial page's bank badges, balances and card checks all reload on the same `plaid` sync event. A request
- * started in an earlier task is never reused, since it may predate the change the caller is reacting to. Each
- * caller gets its own copy of the result, and aborting a caller's signal only rejects that caller (the shared
- * request itself is never cancelled).
+ * Wrap a GET so that callers in the same task share one request: the Financial page's bank hooks all reload on the
+ * same `plaid` sync event. A request started in an earlier task is never reused, since it may predate the change the
+ * caller is reacting to. Each caller gets its own copy of the result, and aborting a caller's signal only rejects that
+ * caller (the shared request itself is never cancelled).
  * @param {() => Promise<any>} start
  * @returns {(options?: {signal?: AbortSignal}) => Promise<any>}
  */
@@ -48,13 +47,11 @@ function sharedInTask(start) {
 }
 
 /**
- * Plaid status, shared by the callers in the current task (see sharedInTask).
  * @returns {Promise<{enabled: boolean, source: string, environment?: string, trial?: {limit: number, used: number}|null,
  *   toReview?: number, needsAttention?: Array, staleData?: Array}>}
  */
-export const getPlaidStatus = sharedInTask(
-  () => call('fetching Plaid status', () => apiGet(API_ENDPOINTS.PLAID_STATUS, 'fetch bank import status'))
-);
+export const getPlaidStatus = (options = {}) =>
+  call('fetching Plaid status', () => apiGet(API_ENDPOINTS.PLAID_STATUS, 'fetch bank import status', options));
 
 /** Window event fired after Plaid settings change, so the header entry point can re-check status. */
 export const PLAID_SETTINGS_CHANGED_EVENT = 'plaid-settings-changed';
@@ -133,6 +130,7 @@ export const connectBank = (publicToken, institutionName) =>
 /**
  * The bank connections with their accounts, shared by the callers in the current task (see sharedInTask): the
  * Financial page's payment-method, investment and savings-account hooks each ask on open and on every sync event.
+ *
  * @returns {Promise<{items: Array}>}
  */
 export const getBankConnections = sharedInTask(

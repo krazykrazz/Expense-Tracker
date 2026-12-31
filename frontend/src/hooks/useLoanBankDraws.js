@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getPlaidStatus, getLoanDraws } from '../services/plaidApi';
-import { useSyncEvent } from './useSyncEvent';
+import { getLoanDraws } from '../services/plaidApi';
+import { usePlaidStatus } from './usePlaidStatus';
+
+const EMPTY = new Map();
 
 /** The draws grouped by the balance entry they explain. */
 export const groupDraws = (draws) => {
@@ -24,39 +26,36 @@ export const groupDraws = (draws) => {
  *   reload: () => Promise<void>}}
  */
 export function useLoanBankDraws(loanId, enabled = true) {
+  const wanted = enabled && Boolean(loanId);
+  const [status, , statusConfirmedAt, statusFailed] = usePlaidStatus({ enabled: wanted });
+  const active = wanted && Boolean(status?.enabled) && !statusFailed;
   const [draws, setDraws] = useState(() => new Map());
   const requestRef = useRef(0);
 
   const load = useCallback(async (signal) => {
+    if (!active || !statusConfirmedAt) return;
     const request = ++requestRef.current;
     const current = () => request === requestRef.current && !signal?.aborted;
-    if (!enabled || !loanId) {
-      if (current()) setDraws(new Map());
-      return;
-    }
     try {
-      const status = await getPlaidStatus({ signal });
-      if (!status || !status.enabled) {
-        if (current()) setDraws(new Map());
-        return;
-      }
       const result = await getLoanDraws(loanId, { signal });
       if (current()) setDraws(groupDraws(result.draws));
     } catch (err) {
       if (err.name !== 'AbortError' && current()) setDraws(new Map());
     }
-  }, [loanId, enabled]);
+  }, [loanId, active, statusConfirmedAt]);
+
+  // An action that started before a status change holds the old render's `reload`, so it has to reach the current load
+  const loadRef = useRef(load);
 
   useEffect(() => {
+    loadRef.current = load;
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
   }, [load]);
 
-  useSyncEvent('plaid', () => { load(); });
-
-  const reload = useCallback(() => load(), [load]);
-  return { draws, reload };
+  const reload = useCallback(() => loadRef.current(), []);
+  return { draws: active ? draws : EMPTY, reload };
 }
 
 export default useLoanBankDraws;

@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor, act } from '@testing-library/react';
+import { waitFor, act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import { useLoanBankDraws, groupDraws } from './useLoanBankDraws';
 import { getPlaidStatus, getLoanDraws } from '../services/plaidApi';
 
 vi.mock('../services/plaidApi', () => ({
   getPlaidStatus: vi.fn(),
-  getLoanDraws: vi.fn()
+  getLoanDraws: vi.fn(),
+  PLAID_SETTINGS_CHANGED_EVENT: 'plaidSettingsChanged'
 }));
 
 const draws = [

@@ -26,7 +26,6 @@ vi.mock('../../services/plaidApi', () => ({
   importPaymentMethodFile: vi.fn(),
   getFileAccounts: vi.fn(),
   syncBanks: vi.fn(),
-  getPlaidStatus: vi.fn(),
   getAutoSyncSettings: vi.fn(),
   saveAutoSyncSettings: vi.fn(),
 }));
@@ -119,7 +118,6 @@ describe('BankConnections', () => {
       const confirm = vi.spyOn(window, 'confirm');
       plaidApi.createLinkToken.mockResolvedValue({ linkToken: 'link-select-1' });
       plaidApi.reconnectBank.mockResolvedValue({ item: { ...item, status: 'ok' }, sync: { added: 0 } });
-      plaidApi.getPlaidStatus.mockResolvedValue(production);
 
       render(<BankConnections status={production} onStatusChange={vi.fn()} />);
       fireEvent.click(await screen.findByRole('button', { name: 'Add accounts' }));
@@ -319,16 +317,14 @@ describe('BankConnections', () => {
     await waitFor(() => expect(plaidApi.disconnectBank).toHaveBeenCalledWith(1));
   });
 
-  it('refreshes the status after a manual sync so a failing bank is flagged', async () => {
+  it('asks for a status refresh after a manual sync so a failing bank is flagged', async () => {
     plaidApi.syncBanks.mockResolvedValue({ totals: { added: 0, updated: 0, removed: 0 }, results: [] });
-    const fresh = { ...production, needsAttention: [{ id: 1, institutionName: 'Test Bank', status: 'needs_login' }] };
-    plaidApi.getPlaidStatus.mockResolvedValue(fresh);
     const onStatusChange = vi.fn();
 
     render(<BankConnections status={production} onStatusChange={onStatusChange} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Sync now' }));
 
-    await waitFor(() => expect(onStatusChange).toHaveBeenCalledWith(fresh));
+    await waitFor(() => expect(onStatusChange).toHaveBeenCalled());
   });
 
   it('shows when Plaid last updated the bank, and explains a bank that is not updating', async () => {
@@ -357,7 +353,6 @@ describe('BankConnections', () => {
     plaidApi.refreshBank.mockResolvedValue({ status: 'needs_login', item: { ...stale, status: 'needs_login' } });
     plaidApi.createLinkToken.mockResolvedValue({ linkToken: 'link-update-3' });
     plaidApi.reconnectBank.mockResolvedValue({ item: { ...stale, status: 'ok' }, sync: { added: 2, updated: 1 } });
-    plaidApi.getPlaidStatus.mockResolvedValue(production);
 
     render(<BankConnections status={production} onStatusChange={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Log in again' }));
@@ -466,7 +461,6 @@ describe('BankConnections', () => {
       const confirm = vi.spyOn(window, 'confirm');
       plaidApi.createLinkToken.mockResolvedValue({ linkToken: 'link-update-1' });
       plaidApi.reconnectBank.mockResolvedValue({ item: { ...expired, status: 'ok' }, sync: { added: 2 } });
-      plaidApi.getPlaidStatus.mockResolvedValue(production);
 
       render(<BankConnections status={production} onStatusChange={vi.fn()} />);
       expect(await screen.findByTestId('bank-connection-status')).toHaveTextContent('Needs login');
@@ -488,7 +482,6 @@ describe('BankConnections', () => {
       const { usePlaidLink } = await import('react-plaid-link');
       plaidApi.createLinkToken.mockResolvedValue({ linkToken: 'link-update-2' });
       plaidApi.reconnectBank.mockResolvedValue({ item: expired, sync: { error: 'INSTITUTION_DOWN' } });
-      plaidApi.getPlaidStatus.mockResolvedValue(production);
 
       render(<BankConnections status={production} onStatusChange={vi.fn()} />);
       fireEvent.click(await screen.findByRole('button', { name: 'Reconnect' }));

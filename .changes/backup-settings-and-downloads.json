@@ -1,0 +1,4 @@
+{
+  "type": "fixed",
+  "summary": "Clearing the backup time no longer makes backups run nonstop; the settings page now says the time is invalid. Backup downloads that are cancelled or fail no longer leave files behind or stop the server, and two downloads at once both work."
+}

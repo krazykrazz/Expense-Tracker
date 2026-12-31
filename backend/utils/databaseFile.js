@@ -1,3 +1,4 @@
+const fs = require('fs');
 const sqlite3 = require('sqlite3');
 const logger = require('../config/logger');
 const { fail } = require('./httpError');
@@ -41,4 +42,16 @@ async function assertUsableDatabase(file) {
   }
 }
 
-module.exports = { assertUsableDatabase };
+/** The first `length` bytes of a file as text, without reading the rest (a database can be large). */
+async function readFileHeader(file, length) {
+  const handle = await fs.promises.open(file, 'r');
+  try {
+    const buffer = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buffer, 0, length, 0);
+    return buffer.toString('utf8', 0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+module.exports = { assertUsableDatabase, readFileHeader };

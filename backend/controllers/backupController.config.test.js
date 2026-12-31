@@ -15,10 +15,12 @@ jest.mock('../config/logger', () => ({
 }));
 
 const backupRoutes = require('../routes/backupRoutes');
+const { errorHandler } = require('../middleware/errorHandler');
 
 const app = express();
 app.use(express.json());
 app.use('/api', backupRoutes);
+app.use(errorHandler);
 
 describe('PUT /api/backup/config', () => {
   test('refuses a directory outside the config directory without creating it', async () => {

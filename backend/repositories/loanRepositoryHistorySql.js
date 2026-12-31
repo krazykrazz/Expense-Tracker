@@ -10,32 +10,47 @@ const validExactBalanceSql = (value) => `
 const validRateSql = (rate) =>
   `(typeof(${rate}) IN ('integer', 'real') AND ABS(${rate}) <= 1.7976931348623157e308)`;
 
+/** NULL when there is no rate, so the next source can be tried. */
+const recordedRateValiditySql = (rate) => `CASE WHEN ${rate} IS NOT NULL THEN ${validRateSql(rate)} END`;
+
+const monthIndexSql = (row) => `(${row}.year * 12 + ${row}.month - 1)`;
+const startIndexSql = `(CAST(SUBSTR(l.start_date, 1, 4) AS INTEGER) * 12 +
+                  CAST(SUBSTR(l.start_date, 6, 2) AS INTEGER) - 1)`;
+
 /**
  * Whether a mortgage has a stored balance or rate that makes its balance unknown since its latest valid manual
- * snapshot. That snapshot's own rate only matters to the months after it, and the loan's fixed rate only when
- * there is no such snapshot. Binds the target month index twice.
+ * snapshot. Follows the same rules as monthsWithoutUsableRate in services/mortgageHistory.js: a manual rate first
+ * matters in the next month, unless that month records its own; without a manual snapshot, the start month uses
+ * the rate stored by then. Binds the target month index twice.
  */
 const invalidMortgageSnapshotSql = `
           CASE WHEN l.loan_type = 'mortgage' AND ((
-            latest_manual.id IS NULL AND l.fixed_interest_rate IS NOT NULL
-              AND NOT ${validRateSql('l.fixed_interest_rate')}
+            latest_manual.id IS NULL AND COALESCE((
+              SELECT ${recordedRateValiditySql('opening.rate')}
+              FROM loan_balances opening
+              WHERE opening.loan_id = l.id AND ${monthIndexSql('opening')} <= ${startIndexSql}
+              ORDER BY opening.year DESC, opening.month DESC
+              LIMIT 1
+            ), ${recordedRateValiditySql('l.fixed_interest_rate')}, 1) = 0
           ) OR (
-            latest_manual.id IS NOT NULL
-              AND NOT ${validRateSql('latest_manual.rate')}
-              AND latest_manual.year * 12 + latest_manual.month - 1 < ?
+            ${recordedRateValiditySql('latest_manual.rate')} = 0
+              AND ${monthIndexSql('latest_manual')} < ?
+              AND NOT EXISTS (
+                SELECT 1 FROM loan_balances next_month
+                WHERE next_month.loan_id = l.id
+                  AND ${monthIndexSql('next_month')} = ${monthIndexSql('latest_manual')} + 1
+                  AND ${validRateSql('next_month.rate')}
+              )
           ) OR EXISTS (
             SELECT 1
             FROM loan_balances invalid_snapshot
             WHERE invalid_snapshot.loan_id = l.id
-              AND (invalid_snapshot.source != 'auto' OR
-                invalid_snapshot.year * 12 + invalid_snapshot.month - 1 >=
-                  CAST(SUBSTR(l.start_date, 1, 4) AS INTEGER) * 12 +
-                  CAST(SUBSTR(l.start_date, 6, 2) AS INTEGER) - 1)
-              AND invalid_snapshot.year * 12 + invalid_snapshot.month - 1 >
-                COALESCE(latest_manual.year * 12 + latest_manual.month - 1, -2147483648)
-              AND invalid_snapshot.year * 12 + invalid_snapshot.month - 1 <= ?
+              AND (invalid_snapshot.source != 'auto' OR latest_manual.id IS NOT NULL OR
+                ${monthIndexSql('invalid_snapshot')} >= ${startIndexSql})
+              AND ${monthIndexSql('invalid_snapshot')} > COALESCE(${monthIndexSql('latest_manual')}, -2147483648)
+              AND ${monthIndexSql('invalid_snapshot')} <= ?
               AND (
-                NOT ${validRateSql('invalid_snapshot.rate')}
+                ${recordedRateValiditySql('invalid_snapshot.rate')} = 0
                 OR (invalid_snapshot.exact_remaining_balance IS NULL AND
                   (invalid_snapshot.remaining_balance IS NULL OR
                     typeof(invalid_snapshot.remaining_balance) NOT IN ('integer', 'real') OR

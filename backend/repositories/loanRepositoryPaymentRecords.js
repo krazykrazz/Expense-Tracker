@@ -1,7 +1,8 @@
 const { isFiniteMoneyAmount, sumMoneyExact } = require('../utils/money');
 
 const PAYMENT_DATE_GLOB = '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]';
-const PAYMENT_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const PAYMENT_MONTH_GLOB = '[0-9][0-9][0-9][0-9]-[0-9][0-9]-*';
+const PAYMENT_MONTH = /^\d{4}-\d{2}-/;
 
 // A valid payment covered by every anchor cannot change the balance. Anything malformed must still reach the
 // invalid-history checks, and a missing anchor covers nothing.
@@ -15,8 +16,8 @@ const settledPaymentSql = (payment, anchors) => `COALESCE(
 
 /**
  * SQL for one loan's payments as "count,date:amount,...", for a query that has the loan as `l`.
- * Binds the last payment date to include. A date in any other format has no month to be after, so it is
- * always included, as the loan detail view does.
+ * Binds a date in the last month to include. A payment date that doesn't start with a year and month can't be
+ * placed after it, so it is always included, as the loan detail view does.
  */
 const paymentRecordsSql = (anchors) => `(
             SELECT COUNT(*) || ',' || GROUP_CONCAT(lp.payment_date || ':' ||
@@ -24,7 +25,8 @@ const paymentRecordsSql = (anchors) => `(
                 THEN printf('%!.17g', lp.amount) ELSE 'INVALID' END, ',')
             FROM loan_payments lp
             WHERE lp.loan_id = l.id
-              AND (lp.payment_date <= ? OR lp.payment_date NOT GLOB '${PAYMENT_DATE_GLOB}')
+              AND (SUBSTR(lp.payment_date, 1, 7) <= SUBSTR(?, 1, 7)
+                OR lp.payment_date NOT GLOB '${PAYMENT_MONTH_GLOB}')
               AND NOT ${settledPaymentSql('lp', anchors)}
           )`;
 
@@ -44,14 +46,15 @@ const parsePaymentRecords = (text, { anchorYear, anchorMonth, latestManualIndex,
   let hasInvalidSinceManualAnchor = hasInvalidAmount;
 
   for (const record of records) {
-    const separator = record.indexOf(':');
+    // The last colon: a stored date can include a time
+    const separator = record.lastIndexOf(':');
     if (separator < 0) {
       hasInvalidAmount = true;
       hasInvalidSinceManualAnchor = true;
       break;
     }
     const recordDate = record.slice(0, separator);
-    if (cutoffDate && recordDate > cutoffDate && PAYMENT_DATE.test(recordDate)) continue;
+    if (cutoffDate && recordDate.slice(0, 7) > cutoffDate.slice(0, 7) && PAYMENT_MONTH.test(recordDate)) continue;
     const amountText = record.slice(separator + 1);
     const isValid = isFiniteMoneyAmount(amountText);
     if (!isValid && (!manualAnchorDate || recordDate > manualAnchorDate)) hasInvalidSinceManualAnchor = true;

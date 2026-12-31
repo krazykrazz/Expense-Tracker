@@ -35,17 +35,21 @@ function getMortgageRateChanges(snapshots) {
   return changes;
 }
 
-/**
- * Rate in effect at a month when no snapshot gives one: the latest snapshot on or before
- * that month, then the loan's fixed rate.
- */
-function fallbackRate(loan, snapshots, index) {
+const hasUnusableRate = (rate) => rate != null && !isFiniteMoneyAmount(rate);
+
+/** Rate stored for a month: the latest snapshot on or before it, then the loan's fixed rate. */
+function storedRateAt(loan, snapshots, index) {
   let rate = null;
   for (const snap of snapshots) {
     if (monthIndex(snap.year, snap.month) <= index) rate = snap.rate;
   }
-  if (rate == null && isFiniteMoneyAmount(loan.fixed_interest_rate)) rate = loan.fixed_interest_rate;
-  return rate;
+  return rate ?? loan.fixed_interest_rate;
+}
+
+/** Rate in effect at a month when no snapshot gives one, or null when there is none that can be used. */
+function fallbackRate(loan, snapshots, index) {
+  const rate = storedRateAt(loan, snapshots, index);
+  return rate == null || hasUnusableRate(rate) ? null : rate;
 }
 
 /** Initial balance less the payments made before the loan's start month; null when one of them is invalid. */
@@ -59,21 +63,28 @@ function initialBalanceAtStart(loan, history, throughIndex) {
   return maxZeroMoneyExact(subtractMoneyExact(loan.initial_balance, sumMoneyExact(amounts)));
 }
 
-const hasUnusableRate = (rate) => rate != null && !isFiniteMoneyAmount(rate);
-
 /**
- * Months whose interest can't be calculated because the rate they start from isn't a number. A manual balance
- * already includes its own month, so there the next month is the first one affected. The loan's fixed rate is
- * only needed when no manual balance covers the start month.
+ * Months whose interest can't be calculated because the rate in effect isn't a number. A manual balance already
+ * includes its own month, so its rate first matters in the next one, unless that month records its own rate.
+ * The start month uses the rate stored by then, unless a manual balance covers it.
  */
 function monthsWithoutUsableRate(loan, snapshots, snapshotByIndex, startIndex) {
-  const months = snapshots
-    .filter(snapshot => hasUnusableRate(snapshot.rate))
-    .map(snapshot => monthIndex(snapshot.year, snapshot.month) + (snapshot.source === 'auto' ? 0 : 1));
+  const months = [];
+  for (const snapshot of snapshots) {
+    if (!hasUnusableRate(snapshot.rate)) continue;
+    const index = monthIndex(snapshot.year, snapshot.month);
+    if (snapshot.source === 'auto') {
+      months.push(index);
+    } else if (snapshotByIndex.get(index + 1)?.rate == null) {
+      months.push(index + 1);
+    }
+  }
   const startsFromManualBalance = snapshots.some(snapshot =>
     snapshot.source !== 'auto' && monthIndex(snapshot.year, snapshot.month) <= startIndex
   );
-  if (hasUnusableRate(loan.fixed_interest_rate) && !startsFromManualBalance) months.push(startIndex);
+  if (!startsFromManualBalance && hasUnusableRate(storedRateAt(loan, snapshots, startIndex))) {
+    months.push(startIndex);
+  }
   return months.filter(index => {
     const snapshot = snapshotByIndex.get(index);
     return !snapshot || snapshot.source === 'auto';
@@ -135,7 +146,9 @@ function indexMonthlyMortgageHistory(loan, snapshots, monthlyPayments) {
     if (payment.hasNonFinitePaymentAmount) {
       invalidPaymentIndexes.add(index);
     } else {
-      paymentsByIndex.set(index, [{ amount: payment.total }]);
+      // Months that can't be read share one index
+      if (!paymentsByIndex.has(index)) paymentsByIndex.set(index, []);
+      paymentsByIndex.get(index).push({ amount: payment.total });
     }
   }
 

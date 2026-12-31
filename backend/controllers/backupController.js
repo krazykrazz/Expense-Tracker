@@ -36,7 +36,7 @@ const performManualBackup = asyncHandler(async (req, res) => {
 });
 
 /** Settles once the archive no longer needs to exist: it was sent, or the client went away. */
-const sendArchive = async (res, { archive, filename, size }) => {
+const sendArchive = async (req, res, { archive, filename, size }) => {
   // pipeline would throw
   if (res.destroyed) {
     logger.info('Backup download was cancelled before it started');
@@ -51,9 +51,13 @@ const sendArchive = async (res, { archive, filename, size }) => {
   await new Promise((resolve, reject) => {
     pipeline(archive, res, (error) => {
       if (!error) return resolve();
-      if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') return reject(error);
-      logger.info('Backup download was cancelled');
-      return resolve();
+      if (error.code === 'ERR_STREAM_PREMATURE_CLOSE') {
+        logger.info('Backup download was cancelled');
+        return resolve();
+      }
+      // Destroying a response that waits behind another one on the connection does not close the connection
+      req.socket.destroy();
+      return reject(error);
     });
   });
 };
@@ -63,7 +67,7 @@ const sendArchive = async (res, { archive, filename, size }) => {
  * GET /api/backup
  */
 const downloadBackup = asyncHandler(async (req, res) => {
-  await backupFileService.withTemporaryBackup((backup) => sendArchive(res, backup));
+  await backupFileService.withTemporaryBackup((backup) => sendArchive(req, res, backup));
 });
 
 /**

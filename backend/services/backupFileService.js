@@ -42,9 +42,10 @@ async function withTemporaryBackup(use) {
   try {
     const { path: archivePath, filename, size } = await backupService.performBackup(directory);
     archive = fs.createReadStream(archivePath);
+    // For as long as the file is open: closing it can fail too, and an unhandled 'error' event stops the server
+    archive.on('error', (error) => logger.error('Reading the backup made for a download failed:', error.message));
     // Read the start before `use` sends headers, while an unreadable archive can still get an error response
-    await once(archive, 'readable').catch((error) => {
-      logger.error('Could not read the backup made for a download:', error.message);
+    await once(archive, 'readable').catch(() => {
       throw fail('Failed to download backup', 500);
     });
     return await use({ archive, filename, size });

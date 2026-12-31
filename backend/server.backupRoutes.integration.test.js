@@ -251,17 +251,24 @@ describe('GET /api/backup', () => {
     const largeInvoice = path.join(getInvoicesPath(), 'large.pdf');
     let server;
     let responses;
+    let sending;
 
     beforeAll(async () => {
       // Random bytes do not compress, so the archive is far larger than the socket buffers
       fs.mkdirSync(path.dirname(largeInvoice), { recursive: true });
       fs.writeFileSync(largeInvoice, crypto.randomBytes(32 * 1024 * 1024));
       server = app.listen(0, '127.0.0.1');
-      server.on('request', (_req, res) => responses.push(res));
+      server.on('request', (_req, res) => {
+        responses.push(res);
+        res.on('pipe', (archive) => sending.push({ res, archive }));
+      });
       await once(server, 'listening');
     });
 
-    beforeEach(() => { responses = []; });
+    beforeEach(() => {
+      responses = [];
+      sending = [];
+    });
 
     afterAll(async () => {
       fs.rmSync(largeInvoice);
@@ -303,26 +310,46 @@ describe('GET /api/backup', () => {
       await expectNoDownloadLeft();
     });
 
-    test('by the client while queued behind another download leaves no temporary file', async () => {
+    /** Two downloads on one connection, which is never read: the first stays in progress, the second waits its turn. */
+    const startQueuedDownload = async () => {
       const socket = net.connect(server.address().port, '127.0.0.1');
       socket.on('error', () => {});
       const request = 'GET /api/backup HTTP/1.1\r\nHost: localhost\r\n\r\n';
       socket.write(request + request);
-      // Never read, so the first response stays in progress and the second one waits for its turn
       socket.pause();
-      const sending = () => responses.filter((res) => res.hasHeader('Content-Length'));
-      for (let i = 0; i < 200 && sending().length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-      const queued = sending().map((res) => !res.socket);
+      for (let i = 0; i < 200 && sending.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      const queued = sending.filter(({ res }) => !res.socket);
+      expect([sending.length, queued.length]).toEqual([2, 1]);
+      return { socket, archive: queued[0].archive };
+    };
+
+    test('by the client while queued behind another download leaves no temporary file', async () => {
+      const { socket } = await startQueuedDownload();
+
       socket.destroy();
 
-      expect(queued).toEqual([false, true]);
       await expectNoDownloadLeft();
     });
 
-    test('by the client before the archive is ready closes the archive and removes it', async () => {
+    test('by a read error while queued behind another download closes the connection', async () => {
+      const { socket, archive } = await startQueuedDownload();
+
+      archive.destroy(new Error('disk error'));
+      const closed = once(socket, 'close');
+      socket.resume();
+
+      await closed;
+      await expectNoDownloadLeft();
+    });
+
+    test('by the client before the archive is ready removes it, even when closing it reports an error', async () => {
       const request = http.get({ port: server.address().port, path: '/api/backup' });
       request.on('error', () => {});
-      const opened = captureArchives(() => {}, async () => {
+      const failToClose = (stream) => {
+        const realDestroy = stream._destroy.bind(stream);
+        stream._destroy = (error, done) => realDestroy(error, () => done(new Error('close failed')));
+      };
+      const opened = captureArchives(failToClose, async () => {
         const closed = once(responses[0], 'close');
         request.destroy();
         await closed;

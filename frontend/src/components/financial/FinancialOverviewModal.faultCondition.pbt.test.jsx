@@ -16,7 +16,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { screen, cleanup, fireEvent } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import fc from 'fast-check';
 import LoanRow from '../loans/LoanRow';
 import PaymentMethodForm from '../credit-cards/PaymentMethodForm';

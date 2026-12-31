@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, waitFor, act } from '@testing-library/react';
+import { waitFor, act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 
 vi.mock('../utils/apiClient.js', () => ({
   apiGet: vi.fn(),

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
+import { screen, waitFor, within, fireEvent } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import LoanDetailView from './LoanDetailView';
 import * as loanBalanceApi from '../../services/loanBalanceApi';
 import * as loanPaymentApi from '../../services/loanPaymentApi';
@@ -22,7 +23,8 @@ vi.mock('../../services/fixedExpenseApi', () => ({ getFixedExpensesByLoan: vi.fn
 vi.mock('../../services/plaidApi', () => ({
   getPlaidStatus: vi.fn(),
   getLoanDraws: vi.fn(),
-  unlinkLoanBalance: vi.fn()
+  unlinkLoanBalance: vi.fn(),
+  PLAID_SETTINGS_CHANGED_EVENT: 'plaidSettingsChanged'
 }));
 
 // Poplar HELOC, production 2026-12-11: typed balances, and the Oct 6 draw that explains the November entry's jump

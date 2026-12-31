@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import * as fc from 'fast-check';
 import FinancialOverviewModal from './FinancialOverviewModal.jsx';
 

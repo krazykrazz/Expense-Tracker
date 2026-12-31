@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { getPlaidStatus, getBankConnections, PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { getBankConnections, PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
 import { groupBankLinks } from '../utils/bankAccountLink';
 import { useSyncEvent } from './useSyncEvent';
+import { usePlaidStatus } from './usePlaidStatus';
 
 /**
  * Bank accounts (Plaid) linked to something in the app, grouped by the id of what they link to: `paymentMethodId`
@@ -14,24 +15,23 @@ import { useSyncEvent } from './useSyncEvent';
  * @returns {Map<number, Array<object>>} see toBankLink
  */
 export function useBankLinks(key, group = groupBankLinks) {
-  const [links, setLinks] = useState(() => group([], key));
+  const [status] = usePlaidStatus();
+  const plaidOn = Boolean(status?.enabled);
+  const empty = useMemo(() => group([], key), [key, group]);
+  const [links, setLinks] = useState(empty);
   const requestRef = useRef(0);
 
   const load = useCallback(async (signal) => {
+    if (!plaidOn) return;
     const request = ++requestRef.current;
     const current = () => request === requestRef.current && !signal?.aborted;
     try {
-      const status = await getPlaidStatus({ signal });
-      if (!status || !status.enabled) {
-        if (current()) setLinks(group([], key));
-        return;
-      }
       const { items } = await getBankConnections({ signal });
       if (current()) setLinks(group(items, key));
     } catch (err) {
-      if (err.name !== 'AbortError' && current()) setLinks(group([], key));
+      if (err.name !== 'AbortError' && current()) setLinks(empty);
     }
-  }, [key, group]);
+  }, [plaidOn, key, group, empty]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -46,7 +46,7 @@ export function useBankLinks(key, group = groupBankLinks) {
 
   useSyncEvent('plaid', () => { load(); });
 
-  return links;
+  return plaidOn ? links : empty;
 }
 
 export default useBankLinks;

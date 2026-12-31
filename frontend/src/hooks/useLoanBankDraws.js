@@ -1,6 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getPlaidStatus, getLoanDraws } from '../services/plaidApi';
+import { getLoanDraws } from '../services/plaidApi';
 import { useSyncEvent } from './useSyncEvent';
+import { usePlaidStatus } from './usePlaidStatus';
+
+const EMPTY = new Map();
 
 /** The draws grouped by the balance entry they explain. */
 export const groupDraws = (draws) => {
@@ -24,28 +27,23 @@ export const groupDraws = (draws) => {
  *   reload: () => Promise<void>}}
  */
 export function useLoanBankDraws(loanId, enabled = true) {
+  const wanted = enabled && Boolean(loanId);
+  const [status] = usePlaidStatus({ enabled: wanted });
+  const active = wanted && Boolean(status?.enabled);
   const [draws, setDraws] = useState(() => new Map());
   const requestRef = useRef(0);
 
   const load = useCallback(async (signal) => {
+    if (!active) return;
     const request = ++requestRef.current;
     const current = () => request === requestRef.current && !signal?.aborted;
-    if (!enabled || !loanId) {
-      if (current()) setDraws(new Map());
-      return;
-    }
     try {
-      const status = await getPlaidStatus({ signal });
-      if (!status || !status.enabled) {
-        if (current()) setDraws(new Map());
-        return;
-      }
       const result = await getLoanDraws(loanId, { signal });
       if (current()) setDraws(groupDraws(result.draws));
     } catch (err) {
       if (err.name !== 'AbortError' && current()) setDraws(new Map());
     }
-  }, [loanId, enabled]);
+  }, [loanId, active]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -56,7 +54,7 @@ export function useLoanBankDraws(loanId, enabled = true) {
   useSyncEvent('plaid', () => { load(); });
 
   const reload = useCallback(() => load(), [load]);
-  return { draws, reload };
+  return { draws: active ? draws : EMPTY, reload };
 }
 
 export default useLoanBankDraws;

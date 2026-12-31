@@ -47,12 +47,12 @@ const uploadStatement = statementHandler(
   'Upload credit card statement API error:',
   'Internal server error during statement upload',
   async (req, res) => {
-    const paymentMethodId = parseId(req.params.id, 'payment method');
     // Support both snake_case (from frontend FormData) and camelCase field names
     const statementDate = req.body.statement_date || req.body.statementDate;
     const statementPeriodStart = req.body.statement_period_start || req.body.statementPeriodStart;
     const statementPeriodEnd = req.body.statement_period_end || req.body.statementPeriodEnd;
     const file = req.file;
+    const paymentMethodId = parseId(req.params.id, 'payment method');
 
     if (!file) {
       throw fail('Statement file is required', 400);

@@ -165,8 +165,11 @@ describe('POST /api/payment-methods/:id/statements', () => {
     expectResponse(await upload(card.id), 500, refused('Internal server error during statement upload'));
   });
 
-  it('answers a fixed 500 to a request without a body', async () => {
-    expectResponse(await send('post', base(card.id)), 500, refused('Internal server error during statement upload'));
+  it.each([
+    ['a card', () => card.id],
+    ['a payment method ID that is not a number', () => 'abc']
+  ])('answers a fixed 500 to a request without a body for %s', async (_name, id) => {
+    expectResponse(await send('post', base(id())), 500, refused('Internal server error during statement upload'));
   });
 
   it('leaves a malformed multipart body to the central error handler', async () => {

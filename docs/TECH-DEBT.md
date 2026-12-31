@@ -35,6 +35,12 @@ Small, local items that don't belong to any phase of the plan of record.
 - **Invoice and billing-cycle PDF downloads stream with a bare `pipe`** (`invoiceController`, `billingCycleController`):
   a client that leaves doesn't close the file, and a read failure part way through leaves the response hanging.
   `creditCardStatementController.streamStatement` handles both; share it from a util when these are touched.
+- **Saving a balance for a month that already has one returns the wrong `id`**: `loanBalanceRepository.upsert` answers
+  with `lastID`, which SQLite doesn't change when it updates a row. The `loan_balance_updated` event gets the same id.
+- **Deleting a balance entry doesn't recalculate later estimated months**: `loanBalanceController.deleteBalance` calls the
+  service without the loan ID, and the service only recalculates them when it gets one. Use the deleted row's `loan_id`.
+- **`preserveAmount` in `loanPaymentRepository.update` only decides the shape of the result** (full row or four fields),
+  now that the read and the write share a transaction. Return one shape and drop the option.
 
 ## Frontend
 

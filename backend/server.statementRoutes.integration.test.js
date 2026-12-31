@@ -4,8 +4,10 @@
  */
 
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
+const { once } = require('events');
 const { Readable } = require('stream');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'statement-routes-'));
@@ -146,10 +148,11 @@ describe('POST /api/payment-methods/:id/statements', () => {
     expect(statementFiles()).toHaveLength(before);
   });
 
-  it('answers 507 with the system message when the disk is full', async () => {
-    jest.spyOn(fs.promises, 'writeFile').mockRejectedValue(systemError('ENOSPC', 'no space left on device, write'));
+  it('answers 507 without the server path when the disk is full', async () => {
+    jest.spyOn(fs.promises, 'writeFile')
+      .mockRejectedValue(systemError('ENOSPC', `no space left on device, open '${getStatementsPath()}'`));
 
-    expectResponse(await upload(card.id), 507, refused('ENOSPC: no space left on device, write'));
+    expectResponse(await upload(card.id), 507, refused('Not enough storage space to save the statement'));
   });
 
   it.each([
@@ -307,6 +310,45 @@ describe('GET /api/payment-methods/:id/statements/:statementId', () => {
 
     expect(res.status).toBe(500);
     expect(JSON.parse(res.body)).toEqual(refused('Error reading statement file'));
+    expect(res.headers['content-type']).toMatch(/^application\/json/);
+    expect(res.headers).not.toHaveProperty('content-disposition');
+    expect(res.headers).not.toHaveProperty('cache-control');
+  });
+
+  it('cuts the connection when reading fails part way', async () => {
+    const statement = await createStoredStatement();
+    let sent = false;
+    jest.spyOn(fs, 'createReadStream').mockImplementation(() => new Readable({
+      read() {
+        if (sent) return;
+        sent = true;
+        this.push(PDF.subarray(0, 10));
+        setImmediate(() => this.destroy(systemError('EIO', 'i/o error, read')));
+      }
+    }));
+
+    await expect(send('get', `${base(card.id)}/${statement.id}`).timeout(5000))
+      .rejects.toMatchObject({ message: expect.stringMatching(/aborted|socket hang up|ECONNRESET/) });
+  });
+
+  it('closes the file when the client leaves during a download', async () => {
+    const statement = await createStoredStatement();
+    let stream;
+    jest.spyOn(fs, 'createReadStream').mockImplementation(() => {
+      stream = new Readable({ read() {} });
+      stream.push(PDF.subarray(0, 10));
+      return stream;
+    });
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+
+    const request = http.get(`http://127.0.0.1:${server.address().port}${base(card.id)}/${statement.id}`);
+    const [response] = await once(request, 'response');
+    await once(response, 'data');
+    request.destroy();
+
+    await once(stream, 'close');
+    await new Promise((resolve) => server.close(resolve));
   });
 });
 

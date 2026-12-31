@@ -193,9 +193,9 @@ class CreditCardStatementService {
         );
       }
 
-      // A full disk is something the user can act on, so it is reported as such
+      // A full disk is something the user can act on; the system message is withheld because it names server paths
       if (error.code === 'ENOSPC') {
-        throw fail(error.message, 507, { cause: error });
+        throw fail('Not enough storage space to save the statement', 507, { cause: error });
       }
       throw error;
     }

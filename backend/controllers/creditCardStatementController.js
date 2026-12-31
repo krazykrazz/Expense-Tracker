@@ -39,6 +39,37 @@ async function requireCreditCard(paymentMethodId, notACardMessage) {
 }
 
 /**
+ * Sends a statement file, closing it if the client leaves and cutting the connection if reading fails part way, so a
+ * short file never looks complete.
+ */
+function streamStatement(req, res, filePath, logContext) {
+  // Nothing would close the file: the connection's 'close' event is already past
+  if (req.socket.destroyed) return;
+
+  const fileStream = fs.createReadStream(filePath);
+  // The socket, not the response: Node 22 never closes a response still waiting behind another on its connection
+  const release = () => fileStream.destroy();
+  req.socket.once('close', release);
+  res.once('finish', () => req.socket.off('close', release));
+
+  fileStream.on('error', (error) => {
+    logger.error('Error streaming statement file:', { ...logContext, error });
+    if (res.headersSent) {
+      req.socket.destroy();
+      return;
+    }
+    res.removeHeader('Content-Disposition');
+    res.removeHeader('Cache-Control');
+    res.status(500).type('json').json({
+      success: false,
+      error: 'Error reading statement file'
+    });
+  });
+
+  fileStream.pipe(res);
+}
+
+/**
  * Upload a credit card statement
  * POST /api/payment-methods/:id/statements
  * Body: FormData with statement file, statementDate, statementPeriodStart, statementPeriodEnd
@@ -167,20 +198,7 @@ const downloadStatement = statementHandler(
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader('X-Content-Type-Options', 'nosniff');
 
-    // Stream the file
-    const fileStream = fs.createReadStream(statementData.fullFilePath);
-
-    fileStream.on('error', (error) => {
-      logger.error('Error streaming statement file:', { statementId, paymentMethodId, error });
-      if (!res.headersSent) {
-        res.status(500).json({
-          success: false,
-          error: 'Error reading statement file'
-        });
-      }
-    });
-
-    fileStream.pipe(res);
+    streamStatement(req, res, statementData.fullFilePath, { statementId, paymentMethodId });
   }
 );
 

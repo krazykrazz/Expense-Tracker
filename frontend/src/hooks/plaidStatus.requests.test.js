@@ -148,14 +148,23 @@ describe('Plaid status requests with all four status hooks mounted', () => {
   it('does not reload draws on request while the status is being checked again', async () => {
     const { result } = renderHook(() => useLoanBankDraws(4));
     await settle();
+    let answer;
     apiGet.mockClear();
-    apiGet.mockImplementation(() => new Promise(() => {}));
+    apiGet.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
 
     act(() => { sync('plaid'); });
     await settle();
-    await act(async () => { result.current.reload(); });
-
+    const heldReload = result.current.reload;
+    await act(async () => { heldReload(); });
     expect(apiGet.mock.calls.map(([url]) => url)).toEqual([API_ENDPOINTS.PLAID_STATUS]);
+
+    // An action that started during the check finishes after it, still holding that render's reload
+    apiGet.mockImplementation(async () => ({ draws: [] }));
+    await act(async () => { answer({ enabled: true }); });
+    await settle();
+    apiGet.mockClear();
+    await act(async () => { await heldReload(); });
+    expect(apiGet).toHaveBeenCalledTimes(1);
   });
 
   it('asks again for a change that arrives while the first status request is in flight', async () => {

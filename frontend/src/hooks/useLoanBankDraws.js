@@ -44,13 +44,17 @@ export function useLoanBankDraws(loanId, enabled = true) {
     }
   }, [loanId, active, statusConfirmedAt]);
 
+  // An action that started before a status change holds the old render's `reload`, so it has to reach the current load
+  const loadRef = useRef(load);
+
   useEffect(() => {
+    loadRef.current = load;
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
   }, [load]);
 
-  const reload = useCallback(() => load(), [load]);
+  const reload = useCallback(() => loadRef.current(), []);
   return { draws: active ? draws : EMPTY, reload };
 }
 

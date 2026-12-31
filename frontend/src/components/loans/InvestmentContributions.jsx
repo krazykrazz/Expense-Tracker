@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { getContributions, createContribution, deleteContribution } from '../../services/investmentContributionApi';
 import { formatCurrency, formatDate, getTodayLocalDate } from '../../utils/formatters';
-import { useSyncEvent } from '../../hooks/useSyncEvent';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
 import { createLogger } from '../../utils/logger';
 import Icon from '../shared/Icon';
 
@@ -28,28 +29,25 @@ const InvestmentContributions = ({ investmentId }) => {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
 
-  const load = useCallback(async () => {
-    try {
-      setData(await getContributions(investmentId));
-      setError(null);
-    } catch (err) {
-      logger.error('Failed to load contributions:', err);
-      setError('Unable to load contributions.');
-    }
-  }, [investmentId]);
+  const trackContributions = useReloadTracker();
 
-  useEffect(() => {
-    let stale = false;
-    getContributions(investmentId)
-      .then(result => { if (!stale) { setData(result); setError(null); } })
-      .catch(err => {
-        if (stale) return;
-        logger.error('Failed to load contributions:', err);
-        setError('Unable to load contributions.');
-      });
-    return () => { stale = true; };
-  }, [investmentId]);
-  useSyncEvent(['investment', 'plaid'], load);
+  const load = useCallback(async (background) => {
+    const request = trackContributions(background);
+    try {
+      const result = await getContributions(investmentId);
+      if (!request.isLatest()) return;
+      setData(result);
+      setError(null);
+      request.loaded();
+    } catch (err) {
+      if (!request.isLatest()) return;
+      logger.error('Failed to load contributions:', err);
+      if (!request.quiet) setError('Unable to load contributions.');
+    }
+  }, [investmentId, trackContributions]);
+
+  useEffect(() => { load(); }, [load]);
+  useSyncReload(['investment', 'plaid'], () => load(true));
 
   const handleAdd = async () => {
     setBusy(true);

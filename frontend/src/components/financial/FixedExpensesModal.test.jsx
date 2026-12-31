@@ -112,6 +112,28 @@ describe('FixedExpensesModal', () => {
 
       expect(screen.queryByText('Internet')).not.toBeInTheDocument();
     });
+
+    it('keeps an expense added elsewhere when a delete is confirmed and the reload after it fails', async () => {
+      const remoteChange = connectDataSync();
+      fixedExpenseApi.deleteFixedExpense.mockResolvedValue(undefined);
+      render(<FixedExpensesModal {...defaultProps} />);
+      await screen.findByText('Internet');
+
+      // The confirmation is already open when the other tab's expense arrives
+      fireEvent.click(screen.getAllByTitle('Delete')[1]);
+      fixedExpenseApi.getMonthlyFixedExpenses.mockResolvedValueOnce({
+        items: [...mockFixedExpenses.items, { id: 3, name: 'Water', amount: 40, category: 'Utilities', payment_type: 'Debit' }],
+        total: 1620
+      });
+      await remoteChange('fixed_expense');
+      await screen.findByText('Water');
+
+      fixedExpenseApi.getMonthlyFixedExpenses.mockRejectedValue(new Error('offline'));
+      fireEvent.click(screen.getByRole('button', { name: /^(delete|confirm)$/i }));
+      await waitFor(() => expect(screen.queryByText('Internet')).not.toBeInTheDocument());
+
+      expect(screen.getByText('Water')).toBeInTheDocument();
+    });
   });
 
   describe('Rendering', () => {

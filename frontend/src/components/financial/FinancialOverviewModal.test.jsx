@@ -9,7 +9,7 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 
 // Mock config
 vi.mock('../../config', () => ({
@@ -216,6 +216,24 @@ describe('FinancialOverviewModal', () => {
       await remoteChange('investment');
 
       await waitFor(() => expect(screen.getByTestId('investment-detail-view')).toHaveAttribute('data-value', '26000'));
+    });
+
+    it('keeps the add form disabled when a background reload finishes before the create does', async () => {
+      let finishCreate;
+      investmentApi.createInvestment.mockReturnValue(new Promise((resolve) => { finishCreate = resolve; }));
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
+      const section = await screen.findByTestId('investments-section');
+      await within(section).findByTitle('View details for My TFSA');
+      fireEvent.click(section.querySelector('.financial-section-add-button'));
+      fireEvent.change(screen.getByPlaceholderText('e.g., My TFSA'), { target: { value: 'Kids RESP' } });
+      fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '0' } });
+      fireEvent.click(screen.getByText('Create Investment'));
+
+      await remoteChange('investment');
+
+      expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
+      await act(async () => { finishCreate({ id: 2 }); });
     });
   });
 

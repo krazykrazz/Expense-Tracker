@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { getMerchantDetails, getMerchantTrend } from '../../services/merchantAnalyticsApi';
 import { createLogger } from '../../utils/logger';
 import { useReloadTracker } from '../../hooks/useReloadTracker';
@@ -16,7 +16,7 @@ export const useMerchantData = ({ merchantName, period, includeFixedExpenses, is
 
   const track = useReloadTracker();
 
-  const reload = async (background) => {
+  const reload = useCallback(async (background) => {
     const load = track(background);
     if (!load.quiet) {
       setLoading(true);
@@ -40,11 +40,11 @@ export const useMerchantData = ({ merchantName, period, includeFixedExpenses, is
     } finally {
       if (!load.quiet && load.isLatest()) setLoading(false);
     }
-  };
+  }, [merchantName, period, includeFixedExpenses, track]);
 
   useEffect(() => {
     if (isOpen && merchantName) reload();
-  }, [isOpen, merchantName, period, includeFixedExpenses]);
+  }, [isOpen, merchantName, reload]);
 
   useSyncReload(ANALYTICS_SYNC_TYPES, () => {
     if (isOpen && merchantName) reload(true);

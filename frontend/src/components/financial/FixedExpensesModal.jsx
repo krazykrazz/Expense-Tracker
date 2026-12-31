@@ -99,8 +99,8 @@ const getLoanTypeLabel = (type) => {
 };
 
 const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
-  const [fixedExpenses, setFixedExpenses] = useState([]);
-  const [totalFixed, setTotalFixed] = useState(0);
+  const [list, setList] = useState({ items: [], total: 0 });
+  const { items: fixedExpenses, total: totalFixed } = list;
   const [isAdding, setIsAdding] = useState(false);
   const [newExpenseName, setNewExpenseName] = useState('');
   const [newExpenseAmount, setNewExpenseAmount] = useState('');
@@ -265,8 +265,7 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
     try {
       const data = await getMonthlyFixedExpenses(year, month);
       if (!load.isLatest()) return;
-      setFixedExpenses(data.items || []);
-      setTotalFixed(data.total || 0);
+      setList({ items: data.items || [], total: data.total || 0 });
       load.loaded();
     } catch (err) {
       if (!load.isLatest()) return;
@@ -279,6 +278,14 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
 
   const calculateTotal = (expenses) => {
     return expenses.reduce((sum, expense) => sum + parseFloat(expense.amount || 0), 0);
+  };
+
+  // Applied to the list as it is now: it may have been reloaded while the write was pending
+  const applyToList = (change) => {
+    setList(current => {
+      const items = change(current.items);
+      return { items, total: calculateTotal(items) };
+    });
   };
 
   const clearValidationErrors = () => {
@@ -367,9 +374,7 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
       });
       
       // Update local state
-      const updatedExpenses = [...fixedExpenses, createdExpense];
-      setFixedExpenses(updatedExpenses);
-      setTotalFixed(calculateTotal(updatedExpenses));
+      applyToList(items => [...items.filter(expense => expense.id !== createdExpense.id), createdExpense]);
       // A background reload may have been in flight with the list from before this change
       fetchFixedExpenses(true);
 
@@ -454,11 +459,9 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
       });
       
       // Update local state (the update response has no bank confirmation; editing never changes it)
-      const updatedExpenses = fixedExpenses.map(expense =>
+      applyToList(items => items.map(expense =>
         expense.id === editingId ? { ...updatedExpense, bankConfirmation: expense.bankConfirmation ?? null } : expense
-      );
-      setFixedExpenses(updatedExpenses);
-      setTotalFixed(calculateTotal(updatedExpenses));
+      ));
       fetchFixedExpenses(true);
 
       // Reset edit state
@@ -502,9 +505,7 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
         setError(null);
         try {
           await deleteFixedExpense(id);
-          const updatedExpenses = fixedExpenses.filter(expense => expense.id !== id);
-          setFixedExpenses(updatedExpenses);
-          setTotalFixed(calculateTotal(updatedExpenses));
+          applyToList(items => items.filter(expense => expense.id !== id));
           fetchFixedExpenses(true);
         } catch (err) {
           const errorMessage = err.message || 'Network error. Unable to delete fixed expense. Please check your connection and try again.';

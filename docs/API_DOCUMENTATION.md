@@ -233,7 +233,7 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | GET | `/api/backup/list` | List backups |
 | GET | `/api/backup/stats` | Backup storage statistics |
 | GET | `/api/backup/config` | Backup configuration |
-| PUT | `/api/backup/config` | Update backup configuration |
+| PUT | `/api/backup/config` | Update backup configuration. `400`, with nothing saved, if `time` isn't a 24-hour `HH:MM` time or the folder can't be used |
 | POST | `/api/backup/manual` | Run a backup now |
 | POST | `/api/backup/restore` | Restore from an uploaded backup file (multipart `backup`, one file, up to 2 GB; `413` if larger, or if the archive would unpack to more than 8 GB) |
 | POST | `/api/backup/restore-archive` | Restore from an existing backup by filename |

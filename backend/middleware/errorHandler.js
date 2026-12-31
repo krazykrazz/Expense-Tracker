@@ -67,6 +67,12 @@ function respond(err, req, res, statusCode, message = clientMessage(err, statusC
     method: req.method
   });
 
+  // Too late for an error response: cut the connection, so the client sees a failure and not a complete, short body
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+
   res.status(statusCode).json({
     error: message,
     ...(process.env.NODE_ENV === 'development' && { 

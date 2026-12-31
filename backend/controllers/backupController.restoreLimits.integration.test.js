@@ -20,10 +20,12 @@ const os = require('os');
 const path = require('path');
 const tar = require('tar');
 const backupRoutes = require('../routes/backupRoutes');
+const { errorHandler } = require('../middleware/errorHandler');
 
 const app = express();
 app.use(express.json());
 app.use('/api', backupRoutes);
+app.use(errorHandler);
 
 describe('POST /api/backup/restore limits', () => {
   let workDir;

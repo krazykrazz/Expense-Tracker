@@ -23,6 +23,15 @@ Small, local items that don't belong to any phase of the plan of record.
   `backend/config/logger.js`.
 - **Restore uses synchronous fs calls** (~70 calls in the restore path; codebase-audit-2026-12 R13). It works; switch to
   `fs.promises` only when the restore code is next touched.
+- **A browser download can skip that night's backup**: `performBackup` sets `lastBackup` for downloads too, and the
+  scheduler skips a run less than 5 minutes after `lastBackup`. Record it only for backups kept in the backup folder.
+- **`restore-archive` answers a generic 500 for a damaged stored archive**, and doesn't check its unpacked size, while an
+  uploaded archive gets a 400 or 413. Share the upload path's checks in `backupFileService`.
+- **Restore archive checks**: accept only regular files and directories when an archive is validated, for uploaded and
+  stored archives alike.
+- **Backup downloads have no limit of their own**: give `GET /api/backup` a rate limit and cap simultaneous builds.
+- **Restoring a config doesn't restart the backup scheduler**: the old timer stays (or none runs, if backups were
+  off) until it next fires, the settings are saved, or the server restarts.
 
 ## Frontend
 

@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { waitFor, act } from '@testing-library/react';
 import { renderHook } from '../test-utils/queryWrapper';
 
-vi.mock('../utils/apiClient.js', () => ({
+vi.mock('../utils/apiClient.js', async (importOriginal) => ({
+  ...await importOriginal(),
   apiGet: vi.fn(),
   apiPost: vi.fn(),
   apiPut: vi.fn(),
@@ -10,7 +11,7 @@ vi.mock('../utils/apiClient.js', () => ({
   logApiError: vi.fn()
 }));
 
-import { apiGet } from '../utils/apiClient.js';
+import { apiGet, ApiError } from '../utils/apiClient.js';
 import { API_ENDPOINTS } from '../config';
 import { PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
 import { usePlaidStatus } from './usePlaidStatus';
@@ -65,10 +66,42 @@ describe('Plaid status requests with all four status hooks mounted', () => {
     apiGet.mockClear();
     apiGet.mockImplementation(async (url) => (url === API_ENDPOINTS.PLAID_STATUS ? { enabled: false } : { items: [], cards: [], draws: [] }));
 
-    act(() => { sync('plaid'); settingsChanged(); });
+    // What a tab gets when it reconnects: every entity type, then the settings event
+    act(() => { sync('credit_card'); sync('plaid'); settingsChanged(); });
     await settle();
 
     expect(apiGet.mock.calls.map(([url]) => url)).toEqual([API_ENDPOINTS.PLAID_STATUS]);
+  });
+
+  it('loads no bank data for a status request that a later change superseded', async () => {
+    renderAll();
+    await settle();
+    const answers = [];
+    apiGet.mockClear();
+    apiGet.mockImplementation((url) => new Promise(resolve => answers.push({ url, resolve })));
+
+    act(() => sync('plaid'));
+    await settle();
+    act(() => sync('plaid'));
+    await settle();
+
+    expect(answers.map(({ url }) => url)).toEqual([API_ENDPOINTS.PLAID_STATUS, API_ENDPOINTS.PLAID_STATUS]);
+    await act(async () => { answers[0].resolve({ enabled: true }); });
+    await settle();
+    expect(apiGet).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the last status, and loads nothing, when a refresh fails', async () => {
+    const { result } = renderHook(() => usePlaidStatus()[0]);
+    await settle();
+    apiGet.mockClear();
+    apiGet.mockRejectedValue(new ApiError('forbidden', 403));
+
+    act(() => { sync('plaid'); });
+    await settle();
+
+    expect(result.current).toEqual({ enabled: true });
+    expect(apiGet).toHaveBeenCalledTimes(1);
   });
 
   it('asks again for a change that arrives while the first status request is in flight', async () => {

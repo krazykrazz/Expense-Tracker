@@ -1,8 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { getBankConnections, PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
+import { getBankConnections } from '../services/plaidApi';
 import { groupBankLinks } from '../utils/bankAccountLink';
-import { useSyncEvent } from './useSyncEvent';
-import { usePlaidStatus, useReloadIfPlaidOn } from './usePlaidStatus';
+import { usePlaidStatus } from './usePlaidStatus';
 
 /**
  * Bank accounts (Plaid) linked to something in the app, grouped by the id of what they link to: `paymentMethodId`
@@ -15,7 +14,7 @@ import { usePlaidStatus, useReloadIfPlaidOn } from './usePlaidStatus';
  * @returns {Map<number, Array<object>>} see toBankLink
  */
 export function useBankLinks(key, group = groupBankLinks) {
-  const [status] = usePlaidStatus();
+  const [status, , statusUpdatedAt] = usePlaidStatus();
   const plaidOn = Boolean(status?.enabled);
   const empty = useMemo(() => group([], key), [key, group]);
   const [links, setLinks] = useState(empty);
@@ -33,20 +32,11 @@ export function useBankLinks(key, group = groupBankLinks) {
     }
   }, [plaidOn, key, group, empty]);
 
-  const reload = useReloadIfPlaidOn(load);
-
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, [load]);
-
-  useEffect(() => {
-    window.addEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-  }, [reload]);
-
-  useSyncEvent('plaid', () => { reload(); });
+  }, [load, statusUpdatedAt]);
 
   return plaidOn ? links : empty;
 }

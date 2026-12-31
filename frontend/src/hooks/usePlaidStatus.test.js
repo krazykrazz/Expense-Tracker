@@ -14,14 +14,17 @@ describe('usePlaidStatus', () => {
     vi.clearAllMocks();
   });
 
-  it('loads the status, and is null when the request fails', async () => {
+  it('loads the status, is null while there is none, and keeps it when a refresh fails', async () => {
     getPlaidStatus.mockResolvedValueOnce({ enabled: true });
     const { result } = renderHook(() => usePlaidStatus());
+    expect(result.current[0]).toBeNull();
     await waitFor(() => expect(result.current[0]).toEqual({ enabled: true }));
 
     getPlaidStatus.mockRejectedValueOnce(new Error('offline'));
     act(() => { window.dispatchEvent(new CustomEvent('plaid-settings-changed')); });
-    await waitFor(() => expect(result.current[0]).toBeNull());
+    await waitFor(() => expect(getPlaidStatus).toHaveBeenCalledTimes(2));
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(result.current[0]).toEqual({ enabled: true });
   });
 
   it('reloads on plaid sync events', async () => {

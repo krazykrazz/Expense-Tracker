@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getCardBalanceChecks, PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
+import { getCardBalanceChecks } from '../services/plaidApi';
 import { useSyncEvent } from './useSyncEvent';
-import { usePlaidStatus, useReloadIfPlaidOn } from './usePlaidStatus';
+import { usePlaidStatus } from './usePlaidStatus';
 
 const EMPTY = new Map();
 
@@ -17,7 +17,7 @@ const EMPTY = new Map();
  * @returns {Map<number, object>}
  */
 export function useCardBalanceChecks(refreshKey, enabled = true) {
-  const [status] = usePlaidStatus({ enabled });
+  const [status, reloadStatus, statusUpdatedAt] = usePlaidStatus({ enabled });
   const active = enabled && Boolean(status?.enabled);
   const [checks, setChecks] = useState(() => new Map());
   const requestRef = useRef(0);
@@ -38,18 +38,10 @@ export function useCardBalanceChecks(refreshKey, enabled = true) {
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, [load, refreshKey, active]);
+  }, [load, refreshKey, active, statusUpdatedAt]);
 
-  const reloadAfterBankChange = useReloadIfPlaidOn(load);
-
-  useEffect(() => {
-    if (!active) return undefined;
-    window.addEventListener(PLAID_SETTINGS_CHANGED_EVENT, reloadAfterBankChange);
-    return () => window.removeEventListener(PLAID_SETTINGS_CHANGED_EVENT, reloadAfterBankChange);
-  }, [reloadAfterBankChange, active]);
-
-  useSyncEvent('plaid', () => { if (active) reloadAfterBankChange(); });
-  useSyncEvent('credit_card', () => { if (active) load(); });
+  // Through the status, not load(): after a reconnect this event arrives before Plaid is known to be still on
+  useSyncEvent('credit_card', () => { if (active) reloadStatus(); });
 
   return active ? checks : EMPTY;
 }

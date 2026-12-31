@@ -27,7 +27,7 @@ export const groupDraws = (draws) => {
  */
 export function useLoanBankDraws(loanId, enabled = true) {
   const wanted = enabled && Boolean(loanId);
-  const [status, , statusUpdatedAt] = usePlaidStatus({ enabled: wanted });
+  const [status, , statusConfirmedAt] = usePlaidStatus({ enabled: wanted });
   const active = wanted && Boolean(status?.enabled);
   const [draws, setDraws] = useState(() => new Map());
   const requestRef = useRef(0);
@@ -45,10 +45,11 @@ export function useLoanBankDraws(loanId, enabled = true) {
   }, [loanId, active]);
 
   useEffect(() => {
+    if (!statusConfirmedAt) return undefined;
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, [load, statusUpdatedAt]);
+  }, [load, statusConfirmedAt]);
 
   const reload = useCallback(() => load(), [load]);
   return { draws: active ? draws : EMPTY, reload };

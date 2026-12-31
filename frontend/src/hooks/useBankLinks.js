@@ -14,7 +14,7 @@ import { usePlaidStatus } from './usePlaidStatus';
  * @returns {Map<number, Array<object>>} see toBankLink
  */
 export function useBankLinks(key, group = groupBankLinks) {
-  const [status, , statusUpdatedAt] = usePlaidStatus();
+  const [status, , statusConfirmedAt] = usePlaidStatus();
   const plaidOn = Boolean(status?.enabled);
   const empty = useMemo(() => group([], key), [key, group]);
   const [links, setLinks] = useState(empty);
@@ -33,10 +33,11 @@ export function useBankLinks(key, group = groupBankLinks) {
   }, [plaidOn, key, group, empty]);
 
   useEffect(() => {
+    if (!statusConfirmedAt) return undefined;
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, [load, statusUpdatedAt]);
+  }, [load, statusConfirmedAt]);
 
   return plaidOn ? links : empty;
 }

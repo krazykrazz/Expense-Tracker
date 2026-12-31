@@ -11,12 +11,13 @@ import { refreshPlaidStatus } from '../queries/plaidStatusRefresh';
  * failures, reconnects), so a bank that needs the user shows up without a reload.
  * @param {{enabled?: boolean}} [options] enabled false: don't request it (the caller has no use for it)
  * @returns {[object|null, () => void, number]} status; a reload for changes made in this tab (the server doesn't send
- *   a tab its own sync events); and the time of the last successful answer. Hooks that load bank data reload when
- *   that time changes, so they never ask a bank endpoint before knowing Plaid is still on (it answers 503 when off).
+ *   a tab its own sync events); and when the status was last confirmed, 0 while it is being checked again or the check
+ *   failed. Hooks that load bank data load only when this is set and reload when it changes, so they never ask a bank
+ *   endpoint on the strength of an old answer (it answers 503 once Plaid is off).
  */
 export function usePlaidStatus({ enabled = true } = {}) {
   const client = useQueryClient();
-  const { data, dataUpdatedAt } = useQuery({
+  const { data, dataUpdatedAt, isFetching, isError } = useQuery({
     queryKey: queryKeys.plaid.status(),
     queryFn: ({ signal }) => getPlaidStatus({ signal }),
     enabled
@@ -24,7 +25,7 @@ export function usePlaidStatus({ enabled = true } = {}) {
 
   const reload = useCallback(() => { refreshPlaidStatus(client); }, [client]);
 
-  return [data ?? null, reload, dataUpdatedAt];
+  return [data ?? null, reload, isFetching || isError ? 0 : dataUpdatedAt];
 }
 
 /** Rows waiting in the Inbox (To review); also without Plaid keys when cards are imported from files only. */

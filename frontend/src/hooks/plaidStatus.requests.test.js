@@ -91,6 +91,25 @@ describe('Plaid status requests with all four status hooks mounted', () => {
     expect(apiGet).toHaveBeenCalledTimes(2);
   });
 
+  it('loads no bank data when another input changes while the status is being checked again', async () => {
+    const { rerender } = renderHook(({ refreshKey, loanId }) => {
+      useCardBalanceChecks(refreshKey);
+      useLoanBankDraws(loanId);
+    }, { initialProps: { refreshKey: 0, loanId: 4 } });
+    await settle();
+    let answer;
+    apiGet.mockClear();
+    apiGet.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+
+    act(() => { sync('plaid'); });
+    await settle();
+    rerender({ refreshKey: 1, loanId: 5 });
+    await act(async () => { answer({ enabled: false }); });
+    await settle();
+
+    expect(apiGet.mock.calls.map(([url]) => url)).toEqual([API_ENDPOINTS.PLAID_STATUS]);
+  });
+
   it('keeps the last status, and loads nothing, when a refresh fails', async () => {
     const { result } = renderHook(() => usePlaidStatus()[0]);
     await settle();

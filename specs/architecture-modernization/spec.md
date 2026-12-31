@@ -808,7 +808,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | P1-T | One transaction path (R11, D8) | ◐ | #26, #37, #39 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward is in review in #39; other adopters and standalone `_createSingleExpense` atomicity remain. |
 | P1-M | Rounded aggregates + money math | ◐ | #23, #32, #38, #40, #659 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository`, `allocationRepository`, `fixedExpenseRepository`, `loanPaymentRepository`, and `paymentMethodRepository` round their money aggregates in SQLite. Exact-cent properties cover each repository; loan balance consumers compare and apply amounts in integer cents. The unrounded-SUM metric moved 72 → 59. Other repositories/services remain, and M1.2/M1.3 and the P1-M2 decision are pending. |
 | P1-M2 | Cents go/no-go | ☐ | | |
-| P2.1 | TanStack Query + `plaid.status` | ☐ | | |
+| P2.1 | TanStack Query + `plaid.status` | ◐ | | In review. Foundation and the first resource: one status request per page load and per change event. |
 | P2.2 | SSE → invalidation | ☐ | | |
 | P2.3 | Resource migrations (8) | ☐ | | |
 | P2.4 | Error states + logger (R7) | ☐ | | |
@@ -830,6 +830,27 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 ## Slice Log
 
 One entry per merged slice (G7). Newest first.
+
+**In review: P2.1 TanStack Query foundation (2026-12-26).** Characterization of the status hooks was committed before
+the implementation. TanStack Query v5 now sits inside `AuthGate`, so the cache lasts only as long as the signed-in
+session. Keys are in `queries/keys.js`; test utilities have a `QueryClient` wrapper. Reads are fresh for 30 s and retry
+twice on transient failures only; `apiGet` does not retry, so retries don't stack. Mutations don't retry. `plaid.status`
+is the first resource: one subscriber turns `plaid` sync events and Plaid settings changes into one request, and
+components ask for a refresh instead of writing the cache. The three bank-data hooks load only after the status is
+confirmed and reload when it changes. Behaviour changes: a failed background refresh keeps the last status, so Bank
+Import stays open, while bank badges and draw links are hidden until a check succeeds; bank data also reloads after any
+successful status refresh. A test harness with all status hooks mounted measured requests on mount and per `plaid` event
+going from 8 to 4 (status 5 → 1), and React commits from 2 → 3 on mount and 1 → 2 per event: the extra commit holds bank
+requests back while the status is being checked. Bundle: entry JS 284.3 → 318.0 kB (budget 340), initial JS 513.2 →
+546.9 kB (600), initial CSS unchanged at 283.6 kB. Architecture metrics and the 464 lint warnings are unchanged. The
+frontend suite passed (283 files, 3,132 tests, 7 skipped). On a production build against an empty database, a browser
+showed one status request on load and one more for two `plaid` events in the same task. No CSS or markup changed, and no
+production data was used. Security review found no vulnerabilities. Implementation model: Claude Sonnet 5.6; reviewer
+model: GPT-6.3 Astra. Six review rounds on the then-current diff found ten Medium issues, all fixed with tests: cache
+writes racing fetches; dependents loading against an old `enabled: true` after Plaid was turned off (three paths); a
+superseded refresh releasing dependents early; a failed refresh closing Bank Import, then leaving old balance checks on
+screen; a manual draw reload skipping the status check, then holding an old closure; and a retry test that only
+exercised its predicate. The last round found nothing significant.
 
 **In review: P1-T fixed-expense carry-forward (2026-12-25).** Before implementation, a real-SQLite
 characterization was committed: copying two synthetic rows wrote two destination rows and emitted one activity event

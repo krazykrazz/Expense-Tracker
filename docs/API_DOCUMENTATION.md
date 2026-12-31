@@ -1376,6 +1376,10 @@ Content-Type: application/json
 {
   "success": true,
   "payments": [
+    {
+      "id": 2,
+      "payment_method_id": 4,
+      "amount": 500.00,
       "payment_date": "2026-01-15",
       "notes": "Monthly payment",
       "created_at": "2026-01-15T10:30:00Z"

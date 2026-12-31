@@ -32,6 +32,9 @@ Small, local items that don't belong to any phase of the plan of record.
 - **Backup downloads have no limit of their own**: give `GET /api/backup` a rate limit and cap simultaneous builds.
 - **Restoring a config doesn't restart the backup scheduler**: the old timer stays (or none runs, if backups were
   off) until it next fires, the settings are saved, or the server restarts.
+- **Invoice and billing-cycle PDF downloads stream with a bare `pipe`** (`invoiceController`, `billingCycleController`):
+  a client that leaves doesn't close the file, and a read failure part way through leaves the response hanging.
+  `creditCardStatementController.streamStatement` handles both; share it from a util when these are touched.
 
 ## Frontend
 

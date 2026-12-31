@@ -704,7 +704,7 @@ class LoanRepository {
         year, year, month,
         ...(sameCalculationMonth ? [] : [calculationYear, calculationYear, calculationMonth]),
         calculationYear, calculationYear, calculationMonth,
-        calculationIndex, calculationIndex,
+        calculationIndex, calculationIndex, calculationIndex,
         calculationYear, calculationYear, calculationMonth,
         year, year, month,
         ...(sameCalculationMonth ? [] : [calculationYear, calculationYear, calculationMonth]),

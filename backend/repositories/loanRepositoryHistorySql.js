@@ -21,11 +21,11 @@ const startIndexSql = `(CAST(SUBSTR(l.start_date, 1, 4) AS INTEGER) * 12 +
  * Whether a mortgage has a stored balance or rate that makes its balance unknown since its latest valid manual
  * snapshot. Follows the same rules as monthsWithoutUsableRate in services/mortgageHistory.js: a manual rate first
  * matters in the next month, unless that month records its own; without a manual snapshot, the start month uses
- * the rate stored by then. Binds the target month index twice.
+ * the rate stored by then, once the loan has started. Binds the target month index three times.
  */
 const invalidMortgageSnapshotSql = `
           CASE WHEN l.loan_type = 'mortgage' AND ((
-            latest_manual.id IS NULL AND COALESCE((
+            latest_manual.id IS NULL AND ${startIndexSql} <= ? AND COALESCE((
               SELECT ${recordedRateValiditySql('opening.rate')}
               FROM loan_balances opening
               WHERE opening.loan_id = l.id AND ${monthIndexSql('opening')} <= ${startIndexSql}

@@ -2584,7 +2584,7 @@ describe('loan money precision through SQLite and HTTP', () => {
     expect((await readBalances(id, { year: 2024, month: 1 })).summary).toBe(100);
   });
 
-  test.each(['2024-03-15Z', '2024-03-31 12:00', '2024-03-5'])(
+  test.each(['2024-03-15Z', '2024-03-31 12:00', '2024-03-5', '2024-03'])(
     'a payment stored with the date %s counts from its own month', async (date) => {
       const id = await createLoan('Synthetic loosely formatted payment date', 100);
       await loanPaymentRepository.create({ loan_id: id, amount: 10, payment_date: date });
@@ -2680,6 +2680,22 @@ describe('loan money precision through SQLite and HTTP', () => {
 
     await storeSnapshot(id, 0, { source: 'auto', rate: 12, balance: 1010 });
     expect(await readBalances(id)).toEqual({ summary: 1010, list: 1010, detail: 1010 });
+  });
+
+  test('a start-month rate that is not a number does not matter before the mortgage starts', async () => {
+    const { year, month, date } = monthAtOffset(1);
+    const id = await createMortgage('Synthetic future mortgage', 1000, date);
+    await setVariableRate(id);
+    const db = await getDatabase();
+    await new Promise((resolve, reject) => db.run(
+      'UPDATE loans SET fixed_interest_rate = 12 WHERE id = ?', [id], err => err ? reject(err) : resolve()
+    ));
+    await storeSnapshot(id, 1, { source: 'auto', rate: 'bad rate', balance: 1000 });
+
+    const detail = (await request(app).get(`/api/loans/${id}/calculated-balance`).expect(200)).body;
+    const summary = (await request(app).get(`/api/expenses/summary?year=${year}&month=${month}`).expect(200)).body;
+    expect(detail.currentBalance).toBe(1000);
+    expect(summary.loans.find(loan => loan.id === id).currentBalance).toBe(1000);
   });
 
   test('a manual mortgage balance stays usable when a rate stored for its month or earlier is not a number', async () => {

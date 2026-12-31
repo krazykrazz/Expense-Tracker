@@ -1,8 +1,8 @@
 const { isFiniteMoneyAmount, sumMoneyExact } = require('../utils/money');
 
 const PAYMENT_DATE_GLOB = '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]';
-const PAYMENT_MONTH_GLOB = '[0-9][0-9][0-9][0-9]-[0-9][0-9]-*';
-const PAYMENT_MONTH = /^\d{4}-\d{2}-/;
+const PAYMENT_MONTH_GLOB = '[0-9][0-9][0-9][0-9]-[0-9][0-9]*';
+const PAYMENT_MONTH = /^\d{4}-\d{2}/;
 
 // A valid payment covered by every anchor cannot change the balance. Anything malformed must still reach the
 // invalid-history checks, and a missing anchor covers nothing.

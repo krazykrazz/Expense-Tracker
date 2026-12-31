@@ -58,7 +58,7 @@ Complete list of mounted endpoints. Paths are relative to the server root. Detai
 | GET | `/api/expenses/count` | Lightweight expense count |
 | GET | `/api/expenses/places` | Distinct place names |
 | GET | `/api/expenses/suggest-category` | Suggested category for a place |
-| GET | `/api/expenses/summary` | Monthly summary data; `totalOutstandingDebt` is `null` when an active loan balance is unavailable |
+| GET | `/api/expenses/summary` | Monthly summary data; mortgage loans include `currentEquity` calculated from the exact balance; `totalOutstandingDebt` is `null` when an active loan balance is unavailable |
 | GET | `/api/expenses/annual-summary` | Annual summary data |
 | GET | `/api/expenses/tax-deductible` | Tax-deductible expenses summary |
 | GET | `/api/expenses/tax-deductible/summary` | Lightweight tax-deductible summary (year-over-year) |
@@ -140,7 +140,7 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/loans` | All loans with current balances; an unavailable legacy balance is `null` |
+| GET | `/api/loans` | All loans with current balances; mortgages include `currentEquity` calculated from the exact balance; an unavailable legacy balance is `null` |
 | GET | `/api/loans/current-debt-total` | Current active-loan debt, summed at full precision and rounded once; `totalOutstandingDebt` is `null` if any active balance is unavailable |
 | POST | `/api/loans` | Create a loan |
 | PUT | `/api/loans/:id` | Update a loan |

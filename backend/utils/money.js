@@ -274,6 +274,12 @@ const hasAtMostTwoDecimals = (amount) => {
   return Number.isFinite(value) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 };
 
+/** Whether a stored money amount is a non-empty numeric value. */
+const isFiniteMoneyAmount = (amount) =>
+  (typeof amount === 'number' || typeof amount === 'string') &&
+  !(typeof amount === 'string' && amount.trim() === '') &&
+  Number.isFinite(Number(amount));
+
 /** Whether the numeric value is already exactly a whole-cent amount. */
 const hasCanonicalCents = (amount) => {
   try {
@@ -306,5 +312,6 @@ module.exports = {
   minMoneyExact,
   maxZeroMoneyExact,
   hasAtMostTwoDecimals,
+  isFiniteMoneyAmount,
   hasCanonicalCents
 };

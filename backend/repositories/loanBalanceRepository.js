@@ -307,6 +307,45 @@ class LoanBalanceRepository {
   }
 
   /**
+   * Get only the snapshots that can affect a mortgage replay. An automatic snapshot that is valid,
+   * has no exact balance and repeats the previous rate is recalculated, so it is left out.
+   * @param {Object} options - { loanIds, throughYear, throughMonth }
+   * @returns {Promise<Array>} Snapshots sorted by loan then month
+   */
+  async getMortgageReplaySnapshots({ loanIds, throughYear, throughMonth }) {
+    if (loanIds.length === 0) return [];
+    const db = await getDatabase();
+
+    return new Promise((resolve, reject) => {
+      const sql = `
+        SELECT loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source
+        FROM (
+          SELECT
+            loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source,
+            LAG(rate) OVER (PARTITION BY loan_id ORDER BY year, month) AS previous_rate
+          FROM loan_balances
+          WHERE loan_id IN (${loanIds.map(() => '?').join(', ')})
+            AND (year < ? OR (year = ? AND month <= ?))
+        )
+        WHERE source != 'auto'
+          OR exact_remaining_balance IS NOT NULL
+          OR rate IS NOT previous_rate
+          OR typeof(remaining_balance) NOT IN ('integer', 'real')
+          OR ABS(remaining_balance) > 1.7976931348623157e308
+        ORDER BY loan_id, year, month
+      `;
+
+      db.all(sql, [...loanIds, throughYear, throughYear, throughMonth], (err, rows) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve(rows || []);
+      });
+    });
+  }
+
+  /**
    * Write a generated ('auto') snapshot. Never overwrites a user-entered ('manual') snapshot.
    * @param {Object} entry - { loan_id, year, month, remaining_balance, exact_remaining_balance, rate }
    * @returns {Promise<void>}

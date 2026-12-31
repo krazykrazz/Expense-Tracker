@@ -17,7 +17,8 @@ const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 const {
-  toCents, toSafeCents, round2, sumMoneyExact, subtractMoneyExact, maxZeroMoneyExact, minMoneyExact
+  toCents, toSafeCents, round2, sumMoneyExact, subtractMoneyExact, maxZeroMoneyExact,
+  minMoneyExact, isFiniteMoneyAmount
 } = require('../utils/money');
 const logger = require('../config/logger');
 
@@ -31,7 +32,7 @@ const currentIndex = () => {
   return monthIndex(now.getFullYear(), now.getMonth() + 1);
 };
 const indexToYearMonth = (index) => ({ year: Math.floor(index / 12), month: (index % 12) + 1 });
-const hasFiniteAmount = (amount) => amount != null && Number.isFinite(Number(amount));
+const hasFiniteAmount = isFiniteMoneyAmount;
 
 class BalanceCalculationService {
   /**
@@ -493,7 +494,12 @@ class BalanceCalculationService {
         ? Math.max(latest, index)
         : latest;
     }, -Infinity);
-    const invalidHistoryIndexes = [...invalidPaymentIndexes, ...invalidSnapshotIndexes];
+    const invalidHistoryIndexes = [
+      ...invalidPaymentIndexes,
+      ...[...invalidSnapshotIndexes].filter(index =>
+        snapshotByIndex.get(index)?.source !== 'auto' || index >= startIndex
+      )
+    ];
     const firstInvalidHistoryIndex = invalidHistoryIndexes.reduce((first, index) =>
       index > latestValidManualIndex && index <= endIndex ? Math.min(first, index) : first,
     Infinity);
@@ -502,7 +508,7 @@ class BalanceCalculationService {
       return targetOnly
         ? index <= endIndex && (
           snapshot.source !== 'auto' ||
-          (snapshot.exact_remaining_balance != null &&
+          (hasFiniteAmount(snapshot.exact_remaining_balance) &&
             index < firstInvalidHistoryIndex)
         )
         : snapshot.source !== 'auto' && index <= startIndex;
@@ -516,7 +522,7 @@ class BalanceCalculationService {
     const anchorIndex = anchor ? monthIndex(anchor.year, anchor.month) : null;
     const beginIndex = anchor ? anchorIndex + 1 : startIndex;
     let invalidHistoryPending = Boolean(anchor && invalidSnapshotIndexes.has(anchorIndex));
-    if (!anchor && [...invalidPaymentIndexes, ...invalidSnapshotIndexes]
+    if (!anchor && invalidHistoryIndexes
       .some(index => index < beginIndex && index <= endIndex)) {
       balance = null;
       invalidHistoryPending = true;
@@ -575,7 +581,7 @@ class BalanceCalculationService {
           const interest = rate != null ? calculateMonthlyInterest(balanceCents / 100, rate, data.rateType) : 0;
           balanceCents = Math.max(
             0,
-            balanceCents + toCents(interest) - (monthlyPaymentCents.get(index) || 0)
+            balanceCents + Math.round(interest * 100) - (monthlyPaymentCents.get(index) || 0)
           );
         }
         timelineBalances.set(index, balanceCents / 100);

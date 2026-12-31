@@ -2,7 +2,7 @@ const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const balanceCalculationService = require('./balanceCalculationService');
 const {
-  round2, subtractMoneyExact, maxZeroMoneyExact, sumMoneyExact
+  round2, subtractMoneyExact, maxZeroMoneyExact, sumMoneyExact, isFiniteMoneyAmount
 } = require('../utils/money');
 
 async function getTotalDebtOverTime(buildTotalDebtHistory) {
@@ -12,7 +12,7 @@ async function getTotalDebtOverTime(buildTotalDebtHistory) {
   ]);
   const safeSnapshots = snapshots.map(snapshot => {
     const balance = snapshot.exact_remaining_balance ?? snapshot.remaining_balance;
-    return Number.isFinite(Number(balance))
+    return isFiniteMoneyAmount(balance)
       ? snapshot
       : {
         ...snapshot,
@@ -83,7 +83,7 @@ function buildTotalDebtHistory(snapshots, payments, currentYear, currentMonth, m
     const byIndex = new Map(loanSnapshots.map(s => [
       monthIndex(s.year, s.month),
       !s.hasNonFiniteBalance &&
-        Number.isFinite(Number(s.exact_remaining_balance ?? s.remaining_balance))
+        isFiniteMoneyAmount(s.exact_remaining_balance ?? s.remaining_balance)
         ? s.exact_remaining_balance ?? s.remaining_balance
         : null
     ]));
@@ -108,7 +108,7 @@ function buildTotalDebtHistory(snapshots, payments, currentYear, currentMonth, m
       const snapshot = snapshotsByIndex.get(i);
       const snapshotBalance = snapshot?.exact_remaining_balance ?? snapshot?.remaining_balance;
       const invalidSnapshot = snapshot && (
-        snapshot.hasNonFiniteBalance || !Number.isFinite(Number(snapshotBalance))
+        snapshot.hasNonFiniteBalance || !isFiniteMoneyAmount(snapshotBalance)
       );
       const payment = loanPayments.get(i);
       if (snapshot && snapshot.source !== 'auto') {
@@ -127,7 +127,7 @@ function buildTotalDebtHistory(snapshots, payments, currentYear, currentMonth, m
         ignoreAutoSnapshots = true;
       } else if (mortgageTimeline?.has(i)) {
         balance = mortgageTimeline.get(i);
-        balanceIsKnown = balance != null && Number.isFinite(Number(balance));
+        balanceIsKnown = isFiniteMoneyAmount(balance);
         ignoreAutoSnapshots = !balanceIsKnown;
       } else if (invalidSnapshot || ignoreAutoSnapshots) {
         balance = null;
@@ -135,7 +135,7 @@ function buildTotalDebtHistory(snapshots, payments, currentYear, currentMonth, m
         ignoreAutoSnapshots = true;
       } else if (snapshot) {
         balance = byIndex.get(i);
-        balanceIsKnown = balance != null && Number.isFinite(Number(balance));
+        balanceIsKnown = isFiniteMoneyAmount(balance);
       } else if (!balanceIsKnown) {
         balance = null;
         balanceIsKnown = false;
@@ -277,8 +277,6 @@ async function getYearEndLoansWithAccruedMortgageBalances(yearEndLoans, year) {
     return exactBalance === undefined ? loan : { ...loan, exact_remaining_balance: exactBalance };
   });
 }
-
-const isFiniteMoneyAmount = value => value != null && Number.isFinite(Number(value));
 
 module.exports = {
   getTotalDebtOverTime,

@@ -28,7 +28,9 @@ const LoanRow = ({ loan, needsUpdate = false, fixedExpenseCount = 0, onLogPaymen
   };
 
   const typeBadge = getTypeBadge();
-  const equity = loan_type === 'mortgage' ? mortgageEquity(currentBalance, loan.estimated_property_value) : null;
+  const equity = loan_type === 'mortgage'
+    ? mortgageEquity(currentBalance, loan.estimated_property_value, loan.currentEquity)
+    : null;
   const balanceDisplay = currentBalance != null && Number.isFinite(Number(currentBalance))
     ? formatCurrency(currentBalance)
     : '—';

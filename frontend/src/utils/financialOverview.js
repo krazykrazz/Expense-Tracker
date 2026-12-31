@@ -65,8 +65,16 @@ export function composition(parts, maxParts = Infinity) {
 export const cardUtilization = (balance, limit) => (Number(limit) > 0 ? Math.max(0, Number(balance) || 0) / Number(limit) : null);
 
 /** Equity in a mortgaged property: value − balance, or null when either input is unavailable. */
-export const mortgageEquity = (balance, propertyValue) => {
+export const mortgageEquity = (balance, propertyValue, exactEquity) => {
   const value = Number(propertyValue);
+  if (exactEquity !== undefined) {
+    const amount = Number(exactEquity?.equityAmount);
+    const percentage = Number(exactEquity?.equityPercentage);
+    if (!(value > 0) || !Number.isFinite(value) ||
+        !Number.isFinite(amount) || !Number.isFinite(percentage)) return null;
+    return { amount, fraction: Math.max(0, Math.min(1, percentage / 100)) };
+  }
+
   const numericBalance = Number(balance);
   if (!(value > 0) || !Number.isFinite(value) ||
       balance == null || !Number.isFinite(numericBalance)) return null;

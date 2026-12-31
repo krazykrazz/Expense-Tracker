@@ -1,6 +1,5 @@
 const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
-const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const mortgageService = require('./mortgageService');
 const { validateNumber, validateString } = require('../utils/validators');
 const activityLogService = require('./activityLogService');
@@ -9,10 +8,8 @@ const loanDebtHistoryService = require('./loanDebtHistoryService');
 const logger = require('../config/logger');
 const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 const {
-  round2, sumMoneyExact, subtractMoneyExact, maxZeroMoneyExact
+  round2, sumMoneyExact, subtractMoneyExact, maxZeroMoneyExact, isFiniteMoneyAmount
 } = require('../utils/money');
-
-const isFiniteMoneyAmount = value => value != null && Number.isFinite(Number(value));
 
 class LoanService {
   /**
@@ -483,6 +480,11 @@ class LoanService {
     // Convert is_paid_off to boolean for easier frontend handling
     return withBalances.map(loan => ({
       ...loan,
+      ...(loan.loan_type === 'mortgage' ? {
+        currentEquity: mortgageService.calculateEquity(
+          loan.estimated_property_value, loan.currentBalance
+        )
+      } : {}),
       currentBalance: loan.currentBalance == null ? null : round2(loan.currentBalance),
       isPaidOff: loan.is_paid_off === 1
     }));
@@ -514,64 +516,12 @@ class LoanService {
 
     // Filter out paid off loans
     const activeLoans = loans.filter(loan => loan.is_paid_off === 0);
-    const activeMortgageIds = activeLoans
-      .filter(loan => loan.loan_type === 'mortgage')
-      .map(loan => loan.id);
-    const snapshotsByLoan = new Map(activeMortgageIds.map(id => [id, []]));
-    const paymentsByLoan = new Map(activeMortgageIds.map(id => [id, []]));
-    if (activeMortgageIds.length > 0) {
-      const [snapshots, monthlyPayments] = await Promise.all([
-        loanBalanceRepository.getAllSnapshotsWithLoanStatus({
-          loanIds: activeMortgageIds, throughYear: timelineYear, throughMonth: timelineMonth
-        }),
-        loanPaymentRepository.getMonthlyTotalsByLoanForBalance({
-          loanIds: activeMortgageIds, throughYear: timelineYear, throughMonth: timelineMonth
-        })
-      ]);
-      for (const snapshot of snapshots) {
-        snapshotsByLoan.get(snapshot.loan_id)?.push(snapshot);
-      }
-      for (const payment of monthlyPayments) {
-        paymentsByLoan.get(payment.loan_id)?.push(payment);
-      }
-    }
-
-    const invalidMortgageHistoryIds = new Set();
-    for (const loan of activeLoans) {
-      if (loan.loan_type !== 'mortgage') continue;
-      const snapshots = snapshotsByLoan.get(loan.id) || [];
-      const payments = paymentsByLoan.get(loan.id) || [];
-      const latestValidManualIndex = snapshots.reduce((latest, snapshot) => {
-        const index = snapshot.year * 12 + snapshot.month - 1;
-        const balance = snapshot.exact_remaining_balance ?? snapshot.remaining_balance;
-        return snapshot.source !== 'auto' && index <= timelineIndex &&
-          isFiniteMoneyAmount(balance)
-          ? Math.max(latest, index)
-          : latest;
-      }, -Infinity);
-      const invalidSnapshot = snapshots.some(snapshot => {
-        const index = snapshot.year * 12 + snapshot.month - 1;
-        const balance = snapshot.exact_remaining_balance ?? snapshot.remaining_balance;
-        return index <= timelineIndex && index > latestValidManualIndex &&
-          !isFiniteMoneyAmount(balance);
-      });
-      const invalidPayment = payments.some(payment => {
-        const index = payment.year * 12 + payment.month - 1;
-        return index <= timelineIndex && index > latestValidManualIndex &&
-          (payment.hasNonFinitePaymentAmount || !isFiniteMoneyAmount(payment.total));
-      });
-      if (invalidSnapshot || invalidPayment ||
-          (latestValidManualIndex === -Infinity && !isFiniteMoneyAmount(loan.initial_balance))) {
-        invalidMortgageHistoryIds.add(loan.id);
-      }
-    }
-
     const displayLoans = activeLoans.map(loan => {
-      const hasUnavailableBalance = loan.calculationHasNonFinitePaymentAmount ||
-        loan.calculationHasNonFiniteAnchorBalance ||
-        loan.calculationHasNonFiniteStartingBalance ||
-        invalidMortgageHistoryIds.has(loan.id);
       const {
+        hasInvalidMortgageHistory,
+        anchorBalance,
+        anchorHasExactBalance,
+        paymentsAfterAnchor,
         anchorSource,
         anchorYear,
         anchorMonth,
@@ -588,18 +538,21 @@ class LoanService {
         calculationHasNonFiniteStartingBalance,
         ...displayLoan
       } = loan;
+      const futureManualAnchor = anchorSource === 'manual' &&
+        anchorYear * 12 + anchorMonth - 1 > currentIndex;
+      const hasUnavailableBalance = !futureManualAnchor && (
+        hasInvalidMortgageHistory ||
+          calculationHasNonFinitePaymentAmount ||
+          calculationHasNonFiniteAnchorBalance ||
+          calculationHasNonFiniteStartingBalance
+      );
       const anchorIndex = calculationAnchorYear == null
         ? null
         : calculationAnchorYear * 12 + calculationAnchorMonth - 1;
       const anchorDistance = anchorIndex == null ? null : timelineIndex - anchorIndex;
       const trustedAnchor = calculationAnchorSource === 'manual' || calculationAnchorHasExactBalance;
-      const futureManualAnchor = anchorSource === 'manual' &&
-        anchorYear * 12 + anchorMonth - 1 > currentIndex;
       const canCalculateFromAnchor = loan.loan_type === 'mortgage' &&
-        !calculationHasNonFinitePaymentAmount &&
-        !calculationHasNonFiniteAnchorBalance &&
-        !calculationHasNonFiniteStartingBalance &&
-        !invalidMortgageHistoryIds.has(loan.id) &&
+        !hasUnavailableBalance &&
         !futureManualAnchor &&
         trustedAnchor &&
         (anchorDistance === 0 || anchorDistance === 1);
@@ -629,10 +582,7 @@ class LoanService {
       return {
         loan: displayLoan,
         needsMortgageTimeline: loan.loan_type === 'mortgage' &&
-          !calculationHasNonFinitePaymentAmount &&
-          !calculationHasNonFiniteAnchorBalance &&
-          !calculationHasNonFiniteStartingBalance &&
-          !invalidMortgageHistoryIds.has(loan.id) &&
+          !hasUnavailableBalance &&
           !futureManualAnchor &&
           (
             targetIndex > currentIndex ||
@@ -641,18 +591,30 @@ class LoanService {
               (calculationAnchorSource === 'auto' ||
                 Number(calculationRate) > 0 || hasPositiveCalculationRateHistory))
           ),
-          hasUnavailableBalance,
+        hasUnavailableBalance,
         paymentsAfterAnchor: calculationPaymentsAfterAnchor
       };
     });
     const coveredMortgages = displayLoans.filter(entry => entry.needsMortgageTimeline);
     const mortgageTimelines = new Map();
     if (coveredMortgages.length > 0) {
-      const mortgageData = new Map(coveredMortgages.map(({ loan }) => [
+      const coveredMortgageIds = coveredMortgages.map(({ loan }) => loan.id);
+      const snapshotsByLoan = new Map(coveredMortgageIds.map(id => [id, []]));
+      const snapshots = await loanBalanceRepository.getMortgageReplaySnapshots({
+        loanIds: coveredMortgageIds, throughYear: timelineYear, throughMonth: timelineMonth
+      });
+      for (const snapshot of snapshots) {
+        snapshotsByLoan.get(snapshot.loan_id)?.push(snapshot);
+      }
+      const mortgageData = new Map(coveredMortgages.map(({ loan, paymentsAfterAnchor }) => [
         loan.id, {
           loan,
           snapshots: snapshotsByLoan.get(loan.id) || [],
-          monthlyPayments: paymentsByLoan.get(loan.id) || []
+          monthlyPayments: paymentsAfterAnchor.map(({ amount, payment_date: paymentDate }) => ({
+            year: Number(paymentDate.slice(0, 4)),
+            month: Number(paymentDate.slice(5, 7)),
+            total: amount
+          }))
         }
       ]));
 
@@ -677,6 +639,11 @@ class LoanService {
       return {
         ...loan,
         currentBalance,
+        ...(loan.loan_type === 'mortgage' ? {
+          currentEquity: mortgageService.calculateEquity(
+            loan.estimated_property_value, currentBalance
+          )
+        } : {}),
         isPaidOff: false
       };
     });
@@ -692,7 +659,7 @@ class LoanService {
    * @returns {number} Total outstanding debt
    */
   calculateTotalOutstandingDebt(loans) {
-    if (loans.some(loan => loan.currentBalance == null || !Number.isFinite(Number(loan.currentBalance)))) {
+    if (loans.some(loan => !isFiniteMoneyAmount(loan.currentBalance))) {
       return null;
     }
     return round2(sumMoneyExact(loans.map(loan => loan.currentBalance || 0)));

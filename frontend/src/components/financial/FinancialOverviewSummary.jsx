@@ -260,7 +260,9 @@ const FinancialOverviewSummary = ({
           {s.activeLoans.length === 0 ? (
             <p className="fo-summary-empty">No active loans</p>
           ) : s.activeLoans.map(loan => {
-            const equity = loan.loan_type === 'mortgage' ? mortgageEquity(loan.currentBalance, loan.estimated_property_value) : null;
+            const equity = loan.loan_type === 'mortgage'
+              ? mortgageEquity(loan.currentBalance, loan.estimated_property_value, loan.currentEquity)
+              : null;
             // Type and rate on one line, the equity under its bar, instead of one long line that wrapped mid-phrase
             const detail = [
               loanTypeLabel(loan.loan_type),

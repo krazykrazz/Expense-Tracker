@@ -1,5 +1,7 @@
 const { getDatabase } = require('../database/db');
-const { roundMoney, sumMoneyExact } = require('../utils/money');
+const {
+  roundMoney, sumMoneyExact, isFiniteMoneyAmount
+} = require('../utils/money');
 
 class LoanPaymentRepository {
   /**
@@ -315,7 +317,7 @@ class LoanPaymentRepository {
             totals.get(key).amounts.push(String(row.amount));
           }
           resolve([...totals.values()].map(({ amounts, ...row }) => {
-            const hasNonFinitePaymentAmount = amounts.some(amount => !Number.isFinite(Number(amount)));
+            const hasNonFinitePaymentAmount = amounts.some(amount => !isFiniteMoneyAmount(amount));
             return {
               ...row,
               total: hasNonFinitePaymentAmount ? '0' : sumMoneyExact(amounts),

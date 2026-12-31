@@ -1311,7 +1311,7 @@ Record a payment made to a credit card.
 |-------|------|----------|-------------|
 | amount | number | Yes | Payment amount (must be positive) |
 | payment_date | string | Yes | Payment date (YYYY-MM-DD) |
-| notes | string | No | Optional notes |
+| notes | string | No | Optional notes, at most 500 characters |
 
 **Success Response:**
 ```json
@@ -1335,6 +1335,7 @@ Content-Type: application/json
 ```json
 HTTP/1.1 400 Bad Request
 {
+  "success": false,
   "error": "Payments can only be recorded for credit card payment methods"
 }
 ```
@@ -1342,9 +1343,12 @@ HTTP/1.1 400 Bad Request
 ```json
 HTTP/1.1 400 Bad Request
 {
+  "success": false,
   "error": "Payment amount must be greater than zero"
 }
 ```
+
+An unexpected failure answers `500` with a fixed message per action, without the cause.
 
 ---
 

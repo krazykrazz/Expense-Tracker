@@ -140,17 +140,14 @@ describe('POST /api/payment-methods/:id/payments', () => {
     ['a date that does not exist', () => card.id, { ...PAYMENT, payment_date: '2025-02-30' }, 400,
       'Payment date must be a valid date'],
     ['notes that are not text', () => card.id, { ...PAYMENT, notes: 5 }, 400, 'Notes must be text'],
+    ['notes over 500 characters', () => card.id, { ...PAYMENT, notes: 'n'.repeat(501) }, 400,
+      'Notes must not exceed 500 characters'],
     ['several invalid fields', () => card.id, { amount: -1, notes: 'n'.repeat(501) }, 400,
       'Payment amount must be greater than zero; Payment date is required; Notes must not exceed 500 characters']
   ])('refuses %s', async (_case, id, body, status, error) => {
     expectResponse(await record(id(), body), status, refused(error));
     expect(await paymentCount()).toBe(0);
     expect(autoLinkTabs).toEqual([]);
-  });
-
-  // Only this validation message matches none of the texts the route reads as bad input
-  it('answers 500 when notes over 500 characters are the only problem', async () => {
-    expectResponse(await record(card.id, { ...PAYMENT, notes: 'n'.repeat(501) }), 500, failed('recording payment'));
   });
 
   it.each([['a valid ID', () => card.id], ['an ID that is not a number', () => 'abc']])(
@@ -330,7 +327,7 @@ describe('DELETE /api/payment-methods/:id/payments/:paymentId', () => {
   });
 });
 
-// The bank import records through the same service and answers with the status its error carries (400 if none)
+// The bank import records through the same service and answers with the status its error carries
 describe('payment service errors seen by the bank import', () => {
   const bankRow = () => ({
     id: 1, paymentMethodId: card.id, amount: -10, date: '2025-06-14', name: 'Made up bank row'
@@ -341,12 +338,12 @@ describe('payment service errors seen by the bank import', () => {
   );
 
   it.each([
-    ['the card is gone', () => null, 'Payment method not found'],
-    ['the payment method is not a card', () => cash, 'Payments can only be recorded for credit card payment methods']
-  ])('answers 400 when %s by the time the payment is recorded', async (_case, found, message) => {
+    ['the card is gone', () => null, 404, 'Payment method not found'],
+    ['the payment method is not a card', () => cash, 400, 'Payments can only be recorded for credit card payment methods']
+  ])('are kept when %s by the time the payment is recorded', async (_case, found, status, message) => {
     jest.spyOn(paymentMethodRepository, 'findById').mockResolvedValueOnce(card).mockResolvedValueOnce(found());
 
-    await expect(refusalOf(plaidCardPaymentService._record(bankRow(), null))).resolves.toEqual({ status: 400, message });
+    await expect(refusalOf(plaidCardPaymentService._record(bankRow(), null))).resolves.toEqual({ status, message });
   });
 
   it('answers 400 for invalid payment data', async () => {

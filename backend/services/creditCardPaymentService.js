@@ -3,6 +3,7 @@ const paymentMethodRepository = require('../repositories/paymentMethodRepository
 const plaidReimbursementRepository = require('../repositories/plaidReimbursementRepository');
 const activityLogService = require('./activityLogService');
 const { runInTransaction } = require('../utils/dbHelper');
+const { fail } = require('../utils/httpError');
 const logger = require('../config/logger');
 
 /**
@@ -78,17 +79,17 @@ class CreditCardPaymentService {
     // Validate input
     const validation = this.validatePayment(data);
     if (!validation.isValid) {
-      throw new Error(validation.errors.join('; '));
+      throw fail(validation.errors.join('; '), 400);
     }
 
     // Verify payment method exists and is a credit card
     const paymentMethod = await paymentMethodRepository.findById(data.payment_method_id);
     if (!paymentMethod) {
-      throw new Error('Payment method not found');
+      throw fail('Payment method not found', 404);
     }
 
     if (paymentMethod.type !== 'credit_card') {
-      throw new Error('Payments can only be recorded for credit card payment methods');
+      throw fail('Payments can only be recorded for credit card payment methods', 400);
     }
 
     const payment = await runInTransaction(async (tx) => {
@@ -147,7 +148,7 @@ class CreditCardPaymentService {
     // Verify payment method exists and is a credit card
     const paymentMethod = await paymentMethodRepository.findById(paymentMethodId);
     if (!paymentMethod) {
-      throw new Error('Payment method not found');
+      throw fail('Payment method not found', 404);
     }
 
     if (paymentMethod.type !== 'credit_card') {
@@ -183,13 +184,13 @@ class CreditCardPaymentService {
     // Validate date formats
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(startDate) || !dateRegex.test(endDate)) {
-      throw new Error('Dates must be in YYYY-MM-DD format');
+      throw fail('Dates must be in YYYY-MM-DD format', 400);
     }
 
     // Verify payment method exists
     const paymentMethod = await paymentMethodRepository.findById(paymentMethodId);
     if (!paymentMethod) {
-      throw new Error('Payment method not found');
+      throw fail('Payment method not found', 404);
     }
 
     const total = await creditCardPaymentRepository.getTotalPayments(paymentMethodId, startDate, endDate);
@@ -223,13 +224,13 @@ class CreditCardPaymentService {
     // Validate date formats
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(startDate) || !dateRegex.test(endDate)) {
-      throw new Error('Dates must be in YYYY-MM-DD format');
+      throw fail('Dates must be in YYYY-MM-DD format', 400);
     }
 
     // Verify payment method exists
     const paymentMethod = await paymentMethodRepository.findById(paymentMethodId);
     if (!paymentMethod) {
-      throw new Error('Payment method not found');
+      throw fail('Payment method not found', 404);
     }
 
     return creditCardPaymentRepository.findByDateRange(paymentMethodId, startDate, endDate);

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Unit tests for invoiceApi after migration to apiClient.
  * Verifies that all operations correctly delegate to apiClient methods

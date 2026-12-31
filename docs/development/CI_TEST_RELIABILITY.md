@@ -22,10 +22,10 @@ CI mode is on when `CI=true` or `GITHUB_ACTIONS=true`. It is detected separately
 Consequences:
 
 - Retries and fail-fast are disabled so first-attempt failures and all failing files remain visible.
-- Validate with CI settings before pushing:
+- Before pushing, run the tests covering the change with CI settings. The PR's CI runs the full suite of each side it touches:
   ```bash
-  cd backend && npm run test:unit:ci          # or test:pbt:ci / test:backup:ci / test:ci
-  cd frontend && npx cross-env CI=true npx vitest --run
+  cd backend && npx cross-env CI=true FAST_CHECK_NUM_RUNS=15 npm test -- --testPathPatterns <name>   # backup suites: npm run test:backup:ci
+  cd frontend && npx cross-env CI=true npx vitest --run <pattern>
   ```
 
 ## PBT Helpers
@@ -161,7 +161,7 @@ Components should still clear their own timers on unmount — a callback firing 
 | `frontend` | `npm test` (`vitest --run`), `test:fast` | `forks` pool, Vitest's default worker count |
 | `frontend` | `test:parallel`, `test:fast:parallel` | adds `--pool=forks --maxWorkers=75%` |
 
-`test:fast*` set `FAST_CHECK_NUM_RUNS=10`. For routine backend validation use `npm run test:unit:parallel` followed by `npm run test:backup:ci`; `test:parallel` also runs the backup suites in parallel.
+`test:fast*` set `FAST_CHECK_NUM_RUNS=10`. To run every non-PBT backend suite locally, use `npm run test:unit:parallel` followed by `npm run test:backup:ci`; `test:parallel` also runs the backup suites in parallel.
 
 `scripts/promote-feature.ps1` runs `npm run test:parallel` in `frontend/` and `backend/` unless `-SkipTests` is passed. `scripts/run-test-summary.ps1` runs backend non-integration suites with `--maxWorkers=75%` and `integration|backupService` suites with `--runInBand`.
 

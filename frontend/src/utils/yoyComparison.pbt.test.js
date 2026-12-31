@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Property-Based Tests for YoY Comparison Utilities
  * Tests percentage change calculations and change indicators

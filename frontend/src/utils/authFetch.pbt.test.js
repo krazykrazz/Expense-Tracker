@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Property-Based Tests for authFetch — Silent Refresh on TOKEN_EXPIRED
  *

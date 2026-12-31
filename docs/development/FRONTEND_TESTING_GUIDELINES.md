@@ -17,7 +17,7 @@ Practical guide for writing and running frontend tests (`frontend/`). It covers 
 | `@testing-library/jest-dom` | `^7.0.1` |
 | `fast-check` | `^4.10.2` |
 
-There is no browser/E2E runner (Playwright, Cypress) in the project. Everything runs in Vitest + jsdom.
+There is no browser/E2E runner (Playwright, Cypress) in the project. Everything runs in Vitest, in jsdom unless the file opts out (see [Test environment](#test-environment)).
 
 ### `vitest.config.js`
 
@@ -33,6 +33,16 @@ There is no browser/E2E runner (Playwright, Cypress) in the project. Everything 
 | `reporters` | `verbose` | `default` |
 
 It defines `import.meta.env.VITE_API_BASE_URL` as `http://expense-tracker.test.invalid`, `import.meta.env.CI`, and `import.meta.env.GITHUB_ACTIONS`. The reserved invalid host ensures a missed mock cannot target a real local or production service.
+
+### Test environment
+
+jsdom is the default, but building it for each file takes longer than most tests. A file that needs no DOM, `window` or browser storage opts out on its first line:
+
+```javascript
+// @vitest-environment node
+```
+
+Use it for utils, API services with a mocked `fetchProvider`, and pure calculations. Keep jsdom for anything that renders, uses Testing Library, or checks code that reads browser globals. If the code under test later starts using `window` or `document`, remove the line. Don't stub the global.
 
 ### `vitest.setup.js`
 
@@ -65,10 +75,10 @@ npm run test:changed              # only tests affected by uncommitted changes
 npm run test:core                 # also: test:sections, test:people, test:futureMonths, test:dataPreservation
 ```
 
-**Always validate with `CI=true` before pushing.** `vitest.config.js`, `vitest.setup.js` and `src/test/pbtArbitraries.js` all branch on CI detection, so a suite can pass locally and fail in CI:
+**Run the tests covering your change with `CI=true` before pushing**, and leave the full suite to the PR's CI. `vitest.config.js`, `vitest.setup.js` and `src/test/pbtArbitraries.js` all branch on CI detection, so a test can pass locally and fail in CI:
 
 ```bash
-npx cross-env CI=true npx vitest --run
+npx cross-env CI=true npx vitest --run <pattern>
 ```
 
 CI runs `npx vitest --run --exclude '**/App.performance.test.jsx'` with default and JSON reporters, uploads the JSON result, and then runs `scripts/check-test-budget.js frontend-tests` (see [GitHub Actions CI/CD](./GITHUB_ACTIONS_CICD.md#runtime-budgets)).
@@ -331,7 +341,7 @@ test('Property 1: ...', () => {
 | `EventSource` missing | Already provided by `vitest.setup.js` |
 | Unmocked `fetch` rejects | The setup-level fail-closed mock intentionally blocks it; mock the service module or `fetchProvider` (above) |
 | Month-end date flakiness (e.g. running on the 31st) | Call `date.setDate(1)` before `date.setMonth(...)` when building relative months |
-| Passes locally, fails in CI | Re-run with `npx cross-env CI=true npx vitest --run`; CI has 4 forks, console suppression and a fixed PBT seed, with retries and bail disabled so first-attempt failures stay visible |
+| Passes locally, fails in CI | Re-run the failing file with `npx cross-env CI=true npx vitest --run <pattern>`; CI has 4 forks, console suppression and a fixed PBT seed, with retries and bail disabled so first-attempt failures stay visible |
 | Tests pass alone, fail together | Leaked globals/timers/module state. Restore spies (`vi.restoreAllMocks()`), unstub globals, and use `vi.useRealTimers()` after fake timers. `vi.clearAllMocks()` already runs after each test |
 | "act" warnings | `await` every `userEvent` call; wait for async effects with `findBy*` / `waitFor` before the test ends |
 | Mock not applied | Check the path is relative to the **test file** (e.g. `../shared/CollapsibleSection` from `components/expenses/`) and that the factory returns the right `default` / named exports |

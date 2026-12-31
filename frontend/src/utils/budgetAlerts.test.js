@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Property-Based Tests for Budget Alert Utilities
  * Tests universal properties of alert calculation logic

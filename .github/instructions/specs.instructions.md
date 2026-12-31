@@ -15,4 +15,4 @@ applyTo: "specs/**"
 2. Note safe cleanup/refactor opportunities found while implementing.
 3. Docs updated: affected `docs/features/*`, `docs/API_DOCUMENTATION.md` (Endpoint Reference), `docs/DATABASE_SCHEMA.md`, `docs/guides/USER_GUIDE.md`, README.
 4. Tests follow the testing rules (test type choice, PBT invariant comments, no raw `fetch`).
-5. Full-suite validation tasks use `.\scripts\run-test-summary.ps1`.
+5. Validation tasks name the targeted tests to run; the full suites run in the PR's CI.

@@ -165,8 +165,8 @@ Go through every row and write N/A where a row doesn't apply. Each row lists che
 
 ### G6 — Verify
 
-- The narrow test suite for the touched area, then `.\scripts\run-test-summary.ps1` when shared code changed
-  (`shared/`, contexts, `db.js`, `errorHandler`, primitives).
+- The narrow test suite for the touched area. When shared code changed (`shared/`, contexts, `db.js`, `errorHandler`,
+  primitives), also the tests of its consumers. The full suites run in the PR's CI, not locally.
 - `npm run lint`: zero new warnings; ratchet values lowered where the slice cleared them.
 - New or changed routes are tested **through `server.js`** (real middleware, body limits, auth), not only through the
   router.

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * @invariant No rem units in migrated CSS: For any CSS file in {CollapsibleSection, BudgetReminderBanner, LoanPaymentReminderBanner, PeopleManagementModal, FinancialOverviewModal}, zero rem-based font-size values and zero hardcoded numeric font-weight values exist.
  * Feature: ux-consistency, Property 5: No rem units in migrated component CSS

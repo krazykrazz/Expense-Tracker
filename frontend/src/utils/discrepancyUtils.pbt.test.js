@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Property-Based Tests for Discrepancy Utils
  * Tests frontend discrepancy calculation equivalence with backend logic.

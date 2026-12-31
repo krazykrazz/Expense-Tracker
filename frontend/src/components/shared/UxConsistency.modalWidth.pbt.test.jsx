@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * @invariant Modal Width Token Adoption: For any modal container, max-width references a --modal-width-* design token.
  * Feature: ux-consistency, Property 6: Modal width token adoption

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * @invariant Filter Combination Consistency: For any expense and any combination of active filters, the expense is displayed if and only if it matches all active filter criteria using AND logic. Randomization covers diverse filter combinations and expense attribute distributions.
  */

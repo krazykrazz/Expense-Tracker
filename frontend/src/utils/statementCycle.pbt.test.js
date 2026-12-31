@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * @invariant Statement close date: for any date and close day 1-31, the statement a date falls in is the first
  * close date on or after it, where each month's close date is the close day clamped to the month length. A date

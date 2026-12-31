@@ -1460,11 +1460,11 @@ describe('loan money precision through SQLite and HTTP', () => {
         amount: 1.015, payment_date: '2024-02-01', notes: 'notes-only edit'
       });
       await readStarted;
-      await originalUpdate(payment.id, {
+      const amountUpdate = originalUpdate(payment.id, {
         amount: 1.02, payment_date: '2024-02-01', notes: 'concurrent amount edit'
       });
       resumeRead();
-      await notesUpdate;
+      await Promise.all([notesUpdate, amountUpdate]);
       expect(await originalFindById(payment.id)).toEqual(expect.objectContaining({ amount: 1.02 }));
     } finally {
       resumeRead();

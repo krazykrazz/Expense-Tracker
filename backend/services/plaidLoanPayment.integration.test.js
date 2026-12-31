@@ -6,10 +6,15 @@
 const { createIsolatedTestDb, cleanupIsolatedTestDb } = require('../test/dbIsolation');
 const { sqlHelpers, insertItem } = require('../test/plaidFixtures');
 
-jest.mock('../database/db', () => ({
-  ...jest.requireActual('../database/db'),
-  getDatabase: jest.fn()
-}));
+jest.mock('../database/db', () => {
+  const actual = jest.requireActual('../database/db');
+  const getDatabase = jest.fn();
+  return {
+    ...actual,
+    getDatabase,
+    withSharedDatabaseTransaction: (operation) => actual.withSharedDatabaseTransaction(operation, getDatabase)
+  };
+});
 jest.mock('./activityLogService');
 
 const { getDatabase } = require('../database/db');
@@ -208,6 +213,26 @@ describe('confirming a fixed expense linked to a loan', () => {
     expect(await paymentsOf(loan)).toEqual([]);
     expect(await statusOf(id)).toBe('new');
     expect(await linkOf(mortgage)).toBeUndefined();
+  });
+
+  test('if the mortgage balances cannot be rebuilt, no payment is recorded and the confirmation is undone', async () => {
+    const loan = await addLoan({ type: 'mortgage' });
+    const mortgage = await addFixed({ loanId: loan });
+    const id = await stage('t-bill');
+    await run("INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source) VALUES (?, 2026, 9, 90000, 5, 'manual')", [loan]);
+    await run("CREATE TRIGGER synthetic_rebuild_failure BEFORE INSERT ON loan_balances BEGIN SELECT RAISE(ABORT, 'synthetic rebuild failure'); END");
+
+    try {
+      await expect(plaidReviewService.matchToFixedExpense(id, mortgage, null, { loanPayment: 'log' }))
+        .rejects.toMatchObject({ statusCode: 500, message: expect.stringMatching(/could not be recalculated/) });
+    } finally {
+      await run('DROP TRIGGER synthetic_rebuild_failure');
+    }
+
+    expect(await paymentsOf(loan)).toEqual([]);
+    expect(await statusOf(id)).toBe('new');
+    expect(await linkOf(mortgage)).toBeUndefined();
+    expect(events('loan_payment_added')).toEqual([]);
   });
 });
 

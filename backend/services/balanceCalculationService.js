@@ -25,6 +25,7 @@ const {
   monthIndex, dateIndex, currentIndex, indexToYearMonth, snapshotBalance, fallbackRate,
   initialBalanceAtStart, loadMortgageHistory, indexMonthlyMortgageHistory
 } = require('./mortgageHistory');
+const { fail } = require('../utils/httpError');
 const logger = require('../config/logger');
 
 const hasFiniteAmount = isFiniteMoneyAmount;
@@ -272,18 +273,24 @@ class BalanceCalculationService {
    * User-entered ('manual') snapshots are kept and re-anchor the walk. Recorded rate
    * changes are kept. Auto snapshots past the end of the walk are removed.
    *
-   * Call after any change to a mortgage's payments, rate or balance snapshots.
-   * The loan, its history and the snapshots are read and written in one transaction, so an
-   * overlapping rebuild cannot overwrite newer snapshots with ones built from older payments.
+   * Call after any change to a mortgage's payments, rate or balance snapshots, inside the
+   * transaction that makes the change: a failed rebuild then undoes the change with it.
    * @param {Object|number} loanOrId - Loan record or ID (no-op for non-mortgages)
    * @param {string} fromDate - First affected date (YYYY-MM-DD); only its month matters
    * @returns {Promise<number|null>} Balance at the end of the walk, or null when skipped
+   * @throws {Error} With a message for the user when the rebuild fails; the cause is only logged
    */
   async recomputeMortgageSnapshots(loanOrId, fromDate, rateChangeOverrides = null) {
     const loanId = loanOrId?.id ?? loanOrId;
-    return withSharedDatabaseTransaction(
-      () => this._rebuildMortgageSnapshots(loanId, fromDate, rateChangeOverrides)
-    );
+    return withSharedDatabaseTransaction(async () => {
+      try {
+        return await this._rebuildMortgageSnapshots(loanId, fromDate, rateChangeOverrides);
+      } catch (error) {
+        // Replaced in here because an outer transaction reports the error this one rejects with
+        logger.error('Failed to rebuild mortgage balances:', { loanId, fromDate, error: error.message, stack: error.stack });
+        throw fail('The mortgage balances could not be recalculated, so this change was not saved', 500);
+      }
+    });
   }
 
   async _rebuildMortgageSnapshots(loanId, fromDate, rateChangeOverrides) {
@@ -298,11 +305,9 @@ class BalanceCalculationService {
       snapshots, snapshotByIndex, paymentsByIndex, invalidPaymentIndexes,
       invalidSnapshotIndexes, rateChangeIndexes, startIndex
     } = data;
-    const effectiveRateChanges = rateChangeOverrides === null
-      ? null
-      : new Map(rateChangeOverrides.map(({ year, month, rate }) => [
-        monthIndex(year, month), rate
-      ]));
+    const rateChanges = new Map(rateChangeOverrides
+      ? rateChangeOverrides.map(({ year, month, rate }) => [monthIndex(year, month), rate])
+      : [...rateChangeIndexes].map(index => [index, snapshotByIndex.get(index).rate]));
 
     const fromIndex = Math.max(dateIndex(fromDate), startIndex);
     let base = null;
@@ -342,11 +347,7 @@ class BalanceCalculationService {
         balance = null;
         continue;
       }
-      if (snap && (effectiveRateChanges
-        ? effectiveRateChanges.has(i)
-        : rateChangeIndexes.has(i))) {
-        rate = effectiveRateChanges ? effectiveRateChanges.get(i) : snap.rate;
-      }
+      if (snap && rateChanges.has(i)) rate = rateChanges.get(i);
       if (balance == null || !hasFiniteAmount(balance)) continue;
       const monthPayments = paymentsByIndex.get(i) || [];
       if (monthPayments.some(payment => !hasFiniteAmount(payment.amount))) {
@@ -357,12 +358,10 @@ class BalanceCalculationService {
       const paid = sumMoneyExact(monthPayments.map(payment => payment.amount));
       balance = maxZeroMoneyExact(subtractMoneyExact(sumMoneyExact([balance, interest]), paid));
 
-      const { year, month } = indexToYearMonth(i);
       if (i >= fromIndex || !snapshotByIndex.has(i)) {
         await loanBalanceRepository.upsertAuto({
           loan_id: loan.id,
-          year,
-          month,
+          ...indexToYearMonth(i),
           remaining_balance: balance,
           exact_remaining_balance: balance,
           rate

@@ -171,9 +171,14 @@ Past confirmed-true patterns on THIS repo:
   read payments, walked the months and wrote snapshots without one, so two overlapping payments could leave a
   snapshot that missed one of them (fixed in P1-T). Load the parent row inside the transaction too. Firing
   requests at a server rarely hits this; to prove it, hold one call between its read and its write.
+- A transaction around the derived rows alone is not enough: values read before it and passed in (a rate history, the
+  old payment date, the balance to write back) go stale the same way. Start the transaction before the first read the
+  write depends on, and log activity after the commit, or a rolled-back change is announced.
+- Joined transactions have no savepoints: code that can run inside one must not log and swallow a database error,
+  because the outer transaction still rolls back. Translate the error for the user inside the nested
+  `withSharedDatabaseTransaction` callback; the outer one rejects with the error the nested one rejected with.
 - A suite that mocks `database/db` with only `getDatabase` leaves `withSharedDatabaseTransaction` undefined.
-  When the caller logs and swallows the error (mortgage rebuilds do), the tests still pass without running
-  the code. Add the helper to the mock, bound to the test's database, or mock the rebuild openly when the
+  When the caller logs and swallows the error, the tests still pass without running the code. Add the helper to the mock, bound to the test's database, or mock the rebuild openly when the
   test's hand-made schema lacks the tables it needs.
 - A guard that marks bad history unavailable must match the reader's anchor rules: a bad rate on an
   auto snapshot affects its own month, on a manual snapshot the following month, and a later manual

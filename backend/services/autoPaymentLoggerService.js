@@ -8,11 +8,13 @@
  * Requirements: 4.1, 4.2, 4.3, 4.4, 4.6
  */
 
+const { withSharedDatabaseTransaction } = require('../database/db');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const fixedExpenseRepository = require('../repositories/fixedExpenseRepository');
 const loanRepository = require('../repositories/loanRepository');
 const activityLogService = require('./activityLogService');
 const loanPaymentService = require('./loanPaymentService');
+const balanceCalculationService = require('./balanceCalculationService');
 const logger = require('../config/logger');
 const plaidConfig = require('../config/plaid');
 const plaidRepository = require('../repositories/plaidRepository');
@@ -78,30 +80,30 @@ class AutoPaymentLoggerService {
       throw new Error('Payment date must be in YYYY-MM-DD format');
     }
     
-    // Verify the loan exists
-    const loan = await loanRepository.findById(fixedExpense.linked_loan_id);
-    if (!loan) {
-      throw new Error('Linked loan not found');
-    }
-    
     // Create the note indicating auto-logged source
     // _Requirements: 4.6_
     const fixedExpenseName = fixedExpense.name || fixedExpense.fixed_expense_name || 'Unknown';
     const note = `${AUTO_LOG_NOTE_PREFIX}: ${fixedExpenseName}`;
     
-    // Create the loan payment entry
+    // The payment is only kept if the mortgage balances can be rebuilt with it, as for a
+    // manually logged payment (loanPaymentService.createPayment)
     // _Requirements: 4.2, 4.3, 4.4_
-    const payment = await loanPaymentRepository.create({
-      loan_id: fixedExpense.linked_loan_id,
-      amount: fixedExpense.amount,
-      payment_date: paymentDate,
-      notes: note
+    const payment = await withSharedDatabaseTransaction(async () => {
+      const loan = await loanRepository.findById(fixedExpense.linked_loan_id);
+      if (!loan) {
+        throw new Error('Linked loan not found');
+      }
+      const created = await loanPaymentRepository.create({
+        loan_id: fixedExpense.linked_loan_id,
+        amount: fixedExpense.amount,
+        payment_date: paymentDate,
+        notes: note
+      });
+      if (loan.loan_type === 'mortgage') {
+        await balanceCalculationService.recomputeMortgageSnapshots(loan, paymentDate);
+      }
+      return created;
     });
-
-    // Keep the mortgage interest-aware engine anchored to fresh data, matching the
-    // behavior of manually-logged payments (loanPaymentService.createPayment).
-    // Best-effort: never blocks the payment. No-op for non-mortgage loans.
-    await loanPaymentService.recomputeMortgageBalances(loan, paymentDate);
 
     logger.info('Auto-logged loan payment from fixed expense:', {
       paymentId: payment.id,

@@ -25,6 +25,7 @@ const LOAN_NAME = 'Recompute Test Mortgage';
 const RATE = 12; // variable: 1% nominal per month
 const INITIAL = 100000;
 const PAYMENT = 2000;
+const REBUILD_FAILED = 'The mortgage balances could not be recalculated, so this change was not saved';
 
 const round = (v) => Math.round(v * 100) / 100;
 
@@ -113,6 +114,56 @@ describe('Mortgage snapshot rebuild - Integration', () => {
       logEvent.mockRestore();
       activityLogService.setSseService(null);
     }
+  }
+
+  /**
+   * Start `first`, hold it just before its write through `repository[method]`, start `second`, then let `first` finish.
+   * If the second change can overtake the first, it does.
+   */
+  async function overlap(repository, method, first, second) {
+    const write = repository[method].bind(repository);
+    let release;
+    const released = new Promise(resolve => { release = resolve; });
+    let reachedWrite;
+    const firstAtWrite = new Promise(resolve => { reachedWrite = resolve; });
+    const heldWrite = jest.spyOn(repository, method).mockImplementationOnce(async (...args) => {
+      reachedWrite();
+      await released;
+      return write(...args);
+    });
+
+    try {
+      const firstChange = first();
+      await firstAtWrite;
+      const secondChange = second();
+      await Promise.race([secondChange, new Promise(resolve => setTimeout(resolve, 250))]);
+      release();
+      await Promise.all([firstChange, secondChange]);
+    } finally {
+      release();
+      heldWrite.mockRestore();
+    }
+  }
+
+  /** Run `action` while every update of the snapshot at `offset` fails */
+  async function withFailingRebuild(offset, action) {
+    const { year, month } = ym(offset);
+    await runSql(db, `CREATE TRIGGER synthetic_rebuild_failure BEFORE UPDATE ON loan_balances
+      WHEN NEW.year = ${year} AND NEW.month = ${month}
+      BEGIN SELECT RAISE(ABORT, 'synthetic rebuild failure'); END`);
+    try {
+      return await action();
+    } finally {
+      await runSql(db, 'DROP TRIGGER synthetic_rebuild_failure');
+    }
+  }
+
+  async function storedState() {
+    return {
+      loan: await loanRepository.findById(loanId),
+      payments: await loanPaymentRepository.findByLoanOrdered(loanId),
+      snapshots: await loanBalanceRepository.getBalanceHistory(loanId)
+    };
   }
 
   beforeAll(async () => { db = await getDatabase(); });
@@ -607,51 +658,116 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
     await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [1000, dateAt(0, 1), loanId]);
 
-    // Hold the first rebuild after it has read the history and before it writes
-    const upsertAuto = loanBalanceRepository.upsertAuto.bind(loanBalanceRepository);
-    let release;
-    const released = new Promise(resolve => { release = resolve; });
-    let reachedWrite;
-    const firstRebuildAtWrite = new Promise(resolve => { reachedWrite = resolve; });
-    const heldUpsert = jest.spyOn(loanBalanceRepository, 'upsertAuto').mockImplementationOnce(async (snapshot) => {
-      reachedWrite();
-      await released;
-      return upsertAuto(snapshot);
-    });
-
-    try {
-      const first = loanPaymentService.createPayment(loanId, { amount: 100, payment_date: dateAt(0, 1) });
-      await firstRebuildAtWrite;
-      const second = loanPaymentService.createPayment(loanId, { amount: 50, payment_date: dateAt(0, 1) });
-      // The second payment must wait for the first rebuild; give it time to overtake if it can
-      await Promise.race([second, new Promise(resolve => setTimeout(resolve, 250))]);
-      release();
-      await Promise.all([first, second]);
-    } finally {
-      release();
-      heldUpsert.mockRestore();
-    }
+    await overlap(loanBalanceRepository, 'upsertAuto',
+      () => loanPaymentService.createPayment(loanId, { amount: 100, payment_date: dateAt(0, 1) }),
+      () => loanPaymentService.createPayment(loanId, { amount: 50, payment_date: dateAt(0, 1) }));
 
     expect((await snapshotAt(0)).remaining_balance).toBe(850);
   });
 
-  test('a rebuild that fails partway keeps the payment change and every earlier snapshot', async () => {
-    const payments = await addPayments([-5]);
-    const storedSnapshots = () => loanBalanceRepository.getBalanceHistory(loanId);
-    const before = await storedSnapshots();
-    const failing = ym(-2);
-    await runSql(db, `CREATE TRIGGER synthetic_rebuild_failure BEFORE UPDATE ON loan_balances
-      WHEN NEW.year = ${failing.year} AND NEW.month = ${failing.month}
-      BEGIN SELECT RAISE(ABORT, 'synthetic rebuild failure'); END`);
+  test.each([
+    ['saving', 'upsert', (entry) => loanBalanceService.createOrUpdateBalance(entry)],
+    ['editing', 'update', async (entry) => loanBalanceService.updateBalance((await snapshotAt(-3)).id, entry)]
+  ])('%s a balance does not put back the rate that an overlapping rate update replaced', async (_name, write, change) => {
+    await addPayments([-5]);
 
-    try {
-      await loanPaymentService.updatePayment(payments[-5].id, { amount: 5000, payment_date: dateAt(-5) });
-    } finally {
-      await runSql(db, 'DROP TRIGGER synthetic_rebuild_failure');
+    await overlap(loanBalanceRepository, write,
+      () => change({ loan_id: loanId, ...ym(-3), remaining_balance: 90000, rate: 10 }),
+      () => loanBalanceService.updateCurrentRate(loanId, 6));
+
+    const current = await snapshotAt(0);
+    expect(current.rate).toBe(6);
+    expect(current.remaining_balance).toBeCloseTo(expectedWalk({}, { '-3': 90000 }, { '-3': 10, 0: 6 })[0], 8);
+  });
+
+  test('a rate update does not replace a balance entered while it was running', async () => {
+    await addPayments([-5]);
+
+    await overlap(loanBalanceRepository, 'update',
+      () => loanBalanceService.updateCurrentRate(loanId, 6),
+      () => loanBalanceService.createOrUpdateBalance({ loan_id: loanId, ...ym(0), remaining_balance: 70000, rate: RATE }));
+
+    expect(await snapshotAt(0)).toEqual(expect.objectContaining({ remaining_balance: 70000, rate: RATE, source: 'manual' }));
+  });
+
+  test('deleting a payment while its date moves to an earlier month leaves no month reduced by it', async () => {
+    const payments = await addPayments([-2]);
+
+    await overlap(loanPaymentRepository, 'delete',
+      () => loanPaymentService.deletePayment(payments[-2].id),
+      () => loanPaymentService.updatePayment(payments[-2].id, { amount: PAYMENT, payment_date: dateAt(-5) }));
+
+    expect(await loanPaymentRepository.findByLoanOrdered(loanId)).toEqual([]);
+    const expected = expectedWalk({});
+    for (let offset = -5; offset <= 0; offset++) {
+      expect((await snapshotAt(offset)).remaining_balance).toBeCloseTo(expected[offset], 8);
     }
+  });
 
-    expect((await loanPaymentRepository.findById(payments[-5].id)).amount).toBe(5000);
-    expect(await storedSnapshots()).toEqual(before);
+  test('two overlapping edits of one payment leave the snapshots matching the stored payment', async () => {
+    const payments = await addPayments([-2]);
+
+    await overlap(loanPaymentRepository, 'update',
+      () => loanPaymentService.updatePayment(payments[-2].id, { amount: 3000, payment_date: dateAt(-2) }),
+      () => loanPaymentService.updatePayment(payments[-2].id, { amount: PAYMENT, payment_date: dateAt(-5) }));
+
+    expect(await loanPaymentRepository.findById(payments[-2].id))
+      .toEqual(expect.objectContaining({ amount: PAYMENT, payment_date: dateAt(-5) }));
+    const expected = expectedWalk({ '-5': PAYMENT });
+    for (let offset = -5; offset <= 0; offset++) {
+      expect((await snapshotAt(offset)).remaining_balance).toBeCloseTo(expected[offset], 8);
+    }
+  });
+
+  const balanceEntry = () => ({ loan_id: loanId, ...ym(-4), remaining_balance: 90000, rate: RATE });
+  test.each([
+    ['adding a payment', () => loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(-3) })],
+    ['adding a payment with a statement balance', () =>
+      loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(-3), balanceOverride: 0 })],
+    ['editing a payment', ({ payment }) => loanPaymentService.updatePayment(payment.id, { amount: 5000, payment_date: dateAt(-2) })],
+    ['deleting a payment', ({ payment }) => loanPaymentService.deletePayment(payment.id)],
+    ['auto-logging a payment', () => autoPaymentLoggerService.createPaymentFromFixedExpense(
+      { linked_loan_id: loanId, amount: PAYMENT, name: 'Synthetic mortgage payment' }, dateAt(-1)
+    )],
+    ['saving a balance', () => loanBalanceService.createOrUpdateBalance({ ...balanceEntry(), remaining_balance: 0 })],
+    ['editing a balance', ({ balance }) => loanBalanceService.updateBalance(balance.id, { ...balanceEntry(), remaining_balance: 80000 })],
+    ['deleting a balance', ({ balance }) => loanBalanceService.deleteBalance(balance.id, loanId)],
+    ['updating the rate', () => loanBalanceService.updateCurrentRate(loanId, 6)]
+  ])('%s is undone and not announced when the rebuild fails partway', async (_name, change) => {
+    const { '-3': payment } = await addPayments([-3]);
+    await loanBalanceService.createOrUpdateBalance(balanceEntry());
+    // A later payment makes every rebuild end next month, so the failure comes after other snapshots were written
+    await loanPaymentRepository.create({ loan_id: loanId, amount: PAYMENT, payment_date: dateAt(1) });
+    await balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(1));
+    const balance = await snapshotAt(-4);
+    const before = await storedState();
+
+    const { events, broadcasts } = await withFailingRebuild(1, () =>
+      effectsOf(() => expect(change({ payment, balance })).rejects.toThrow(REBUILD_FAILED)));
+
+    expect(await storedState()).toEqual(before);
+    expect([events, broadcasts]).toEqual([[], []]);
+  });
+
+  test('the endpoints explain a refused change and hide unexpected database errors', async () => {
+    await addPayments([-5]);
+    const payment = { amount: PAYMENT, payment_date: dateAt(-5) };
+    const entry = { loan_id: loanId, ...ym(-1), remaining_balance: 90000, rate: RATE };
+
+    const [refusedPayment, refusedBalance, brokenBalance] = await withFailingRebuild(0, async () => [
+      await request(app).post(`/api/loans/${loanId}/loan-payments`).send(payment),
+      await request(app).post('/api/loan-balances').send(entry),
+      await request(app).post('/api/loan-balances').send({ ...entry, ...ym(0) })
+    ]);
+    const { id } = await snapshotAt(-1);
+    const occupiedMonth = await request(app).put(`/api/loan-balances/${id}`).send({ ...entry, ...ym(-2) });
+
+    expect([refusedPayment, refusedBalance, brokenBalance, occupiedMonth].map(({ status, body }) => [status, body])).toEqual([
+      [500, { error: REBUILD_FAILED }],
+      [500, { error: REBUILD_FAILED }],
+      [500, { error: 'Internal server error' }],
+      [409, { error: 'A matching record already exists.' }]
+    ]);
   });
 
   test('a rebuild uses the stored loan when the caller\'s copy is out of date', async () => {

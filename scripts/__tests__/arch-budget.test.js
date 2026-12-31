@@ -28,7 +28,8 @@ const FIXTURE = {
     const q1 = 'SELECT SUM(amount) FROM expenses';
     const q2 = 'SELECT ROUND(SUM(amount), 2) FROM expenses';
     const q3 = 'SELECT ROUND(COALESCE(SUM(amount), 0), 2) FROM expenses';
-    const q4 = 'SELECT SUM(is_paid) FROM rows'; // arch:not-money`,
+    const q4 = 'SELECT SUM(is_paid) FROM rows'; // arch:not-money
+    const q5 = 'SELECT SUM(amount) FROM legacy_payments'; // arch:preserve-precision`,
   'backend/database/db.js': `run('BEGIN IMMEDIATE TRANSACTION');`, // the helper itself: allowed
   'backend/services/bigService.js': lines(801),
   'backend/scripts/tool.js': lines(900), // scripts: ignored
@@ -113,7 +114,7 @@ describe('report-arch-metrics', () => {
     expect(code).toContain('window.confirm()');
   });
 
-  it('treats SUM inside ROUND, ROUND(COALESCE or roundMoney as rounded, and skips arch:not-money lines', () => {
+  it('treats SUM inside ROUND, ROUND(COALESCE or roundMoney as rounded, and skips annotated sums', () => {
     expect(countUnroundedSums('SUM(a) + ROUND(SUM(b), 2) + ROUND( COALESCE( SUM(c), 0), 2)')).toBe(
       1
     );
@@ -121,6 +122,7 @@ describe('report-arch-metrics', () => {
       1
     );
     expect(countUnroundedSums('SUM(flag) -- arch:not-money')).toBe(0);
+    expect(countUnroundedSums('SUM(amount) -- arch:preserve-precision')).toBe(0);
   });
 });
 

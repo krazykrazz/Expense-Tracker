@@ -23,6 +23,18 @@ describe('ExpenseService - Net Worth Calculation Unit Tests', () => {
       });
     });
     await new Promise((resolve, reject) => {
+      db.run(
+        'DELETE FROM loan_balances WHERE loan_id IN (SELECT id FROM loans WHERE name LIKE "NetWorth_Test_%")',
+        (err) => err ? reject(err) : resolve()
+      );
+    });
+    await new Promise((resolve, reject) => {
+      db.run(
+        'DELETE FROM loan_payments WHERE loan_id IN (SELECT id FROM loans WHERE name LIKE "NetWorth_Test_%")',
+        (err) => err ? reject(err) : resolve()
+      );
+    });
+    await new Promise((resolve, reject) => {
       db.run('DELETE FROM investments WHERE name LIKE "NetWorth_Test_%"', (err) => {
         if (err) reject(err);
         else resolve();
@@ -519,5 +531,112 @@ describe('ExpenseService - Net Worth Calculation Unit Tests', () => {
     expect(summary.totalAssets).toBe(0);
     expect(summary.totalLiabilities).toBe(0);
     expect(summary.netWorth).toBe(0);
+  });
+
+  test('rounds aggregate annual liabilities and net worth after summing legacy fractional cents', async () => {
+    const testYear = 9996;
+
+    for (let index = 0; index < 2; index++) {
+      const loanId = await new Promise((resolve, reject) => {
+        db.run(
+          'INSERT INTO loans (name, loan_type, is_paid_off, initial_balance, start_date) VALUES (?, ?, ?, ?, ?)',
+          [`NetWorth_Test_Fractional_${index}`, 'loan', 0, 100, `${testYear}-01-01`],
+          function(err) {
+            if (err) reject(err);
+            else resolve(this.lastID);
+          }
+        );
+      });
+      await new Promise((resolve, reject) => {
+        db.run(
+          'INSERT INTO loan_balances (loan_id, year, month, remaining_balance, exact_remaining_balance, rate) VALUES (?, ?, ?, ?, ?, ?)',
+          [loanId, testYear, 12, 0.01, '0.004', 0],
+          (err) => err ? reject(err) : resolve()
+        );
+      });
+    }
+
+    const summary = await expenseService.getAnnualSummary(testYear);
+
+    expect(summary.totalLiabilities).toBe(0.01);
+    expect(summary.netWorth).toBe(-0.01);
+  });
+
+  test('reconstructs auto mortgage balances for annual liabilities', async () => {
+    const testYear = new Date().getFullYear() - 1;
+    const loanId = await new Promise((resolve, reject) => {
+      db.run(
+        'INSERT INTO loans (name, loan_type, is_paid_off, initial_balance, start_date, rate_type, fixed_interest_rate) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        ['NetWorth_Test_Auto_Mortgage', 'mortgage', 0, 100, `${testYear}-01-01`, 'variable', 0],
+        function(err) {
+          if (err) reject(err);
+          else resolve(this.lastID);
+        }
+      );
+    });
+    await new Promise((resolve, reject) => {
+      db.run(
+        'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+        [loanId, 0.2450000000000001, `${testYear}-12-01`],
+        (err) => err ? reject(err) : resolve()
+      );
+    });
+    await new Promise((resolve, reject) => {
+      db.run(
+        'INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source) VALUES (?, ?, ?, ?, ?, ?)',
+        [loanId, testYear, 12, 99.755, 0, 'auto'],
+        (err) => err ? reject(err) : resolve()
+      );
+    });
+
+    const monthly = await expenseService.getSummary(testYear, 12);
+    const annual = await expenseService.getAnnualSummary(testYear);
+
+    expect(monthly.loans.find(loan => loan.id === loanId).currentBalance).toBe(99.75);
+    expect(annual.totalLiabilities).toBe(monthly.loans.find(loan => loan.id === loanId).currentBalance);
+  });
+
+  test('calculates annual net worth from exact assets and liabilities before rounding', async () => {
+    const testYear = 9996;
+    const investmentId = await new Promise((resolve, reject) => {
+      db.run(
+        'INSERT INTO investments (name, type, initial_value) VALUES (?, ?, ?)',
+        ['NetWorth_Test_Exact_Asset', 'TFSA', 0],
+        function(err) {
+          if (err) reject(err);
+          else resolve(this.lastID);
+        }
+      );
+    });
+    await new Promise((resolve, reject) => {
+      db.run(
+        'INSERT INTO investment_values (investment_id, year, month, value) VALUES (?, ?, ?, ?)',
+        [investmentId, testYear, 12, 100],
+        (err) => err ? reject(err) : resolve()
+      );
+    });
+    const loanId = await new Promise((resolve, reject) => {
+      db.run(
+        'INSERT INTO loans (name, loan_type, is_paid_off, initial_balance, start_date) VALUES (?, ?, ?, ?, ?)',
+        ['NetWorth_Test_Half_Cent_Liability', 'loan', 0, 100, `${testYear}-01-01`],
+        function(err) {
+          if (err) reject(err);
+          else resolve(this.lastID);
+        }
+      );
+    });
+    await new Promise((resolve, reject) => {
+      db.run(
+        'INSERT INTO loan_balances (loan_id, year, month, remaining_balance, exact_remaining_balance, rate) VALUES (?, ?, ?, ?, ?, ?)',
+        [loanId, testYear, 12, 0.01, '0.005', 0],
+        (err) => err ? reject(err) : resolve()
+      );
+    });
+
+    const summary = await expenseService.getAnnualSummary(testYear);
+
+    expect(summary.totalAssets).toBe(100);
+    expect(summary.totalLiabilities).toBe(0.01);
+    expect(summary.netWorth).toBe(100);
   });
 });

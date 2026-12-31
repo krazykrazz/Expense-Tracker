@@ -506,7 +506,7 @@ function ProjectionsPanel({ insights, insightsLoading, onCalculateScenario }) {
 
   return (
     <div className={styles.projectionsPanel}>
-      {usesCalculatedPayment && (
+      {usesCalculatedPayment && insights?.currentStatus?.currentPayment != null && (
         <div className={styles.paymentMismatchNote}>
           <strong>Note:</strong> No fixed expense is linked to this mortgage, so projections use the
           calculated minimum payment of {formatCurrency(insights.currentStatus.currentPayment)}/mo.

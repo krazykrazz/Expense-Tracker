@@ -46,6 +46,7 @@ vi.mock('../../utils/logger', () => ({
 
 vi.mock('../../services/loanApi', () => ({
   getAllLoans: vi.fn(),
+  getCurrentLoanDebtTotal: vi.fn().mockResolvedValue({ totalOutstandingDebt: 0 }),
   createLoan: vi.fn(),
   updateLoan: vi.fn(),
   deleteLoan: vi.fn()

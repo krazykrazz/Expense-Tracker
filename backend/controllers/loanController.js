@@ -5,19 +5,22 @@ const loanBalanceService = require('../services/loanBalanceService');
 const balanceCalculationService = require('../services/balanceCalculationService');
 const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
+const { round2 } = require('../utils/money');
 const { sendServerError } = require('../middleware/errorHandler');
 
 /**
- * Current mortgage balance from the interest-aware engine, and the latest recorded rate
+ * Current mortgage balance and rate from values effective in the current month
  * @param {Object} loan - Mortgage loan record
- * @returns {Promise<{currentBalance: number, currentRate: number}>}
+ * @returns {Promise<{currentBalance: number, currentBalanceExact: number|string, currentRate: number}>}
  */
 async function getMortgageBalanceAndRate(loan) {
-  const calc = await balanceCalculationService.calculateBalance(loan.id);
-  const latestEntry = await loanRepository.getCurrentBalance(loan.id);
+  const calc = await balanceCalculationService.calculateBalance(
+    loan.id, { includeExactBalance: true }
+  );
   return {
     currentBalance: calc.currentBalance,
-    currentRate: latestEntry ? latestEntry.rate : (loan.fixed_interest_rate || 0)
+    currentBalanceExact: calc.currentBalanceExact ?? calc.currentBalance,
+    currentRate: calc.currentRate ?? loan.fixed_interest_rate ?? 0
   };
 }
 
@@ -32,6 +35,15 @@ async function getAllLoans(req, res) {
   } catch (error) {
     sendServerError(req, res, error);
   }
+}
+
+/**
+ * Get the current active-loan debt total, rounded after summing exact balances.
+ * GET /api/loans/current-debt-total
+ */
+async function getCurrentDebtTotal(req, res) {
+  const totalOutstandingDebt = await loanService.getCurrentDebtTotal();
+  res.status(200).json({ totalOutstandingDebt });
 }
 
 /**
@@ -186,7 +198,7 @@ async function getAmortizationSchedule(req, res) {
       return res.status(400).json({ error: 'Amortization schedule is only available for mortgages' });
     }
     
-    const { currentBalance, currentRate } = await getMortgageBalanceAndRate(loan);
+    const { currentBalance, currentBalanceExact, currentRate } = await getMortgageBalanceAndRate(loan);
     const remainingMonths = mortgageService.getRemainingAmortizationMonths(loan);
 
     // Schedule starts at the next due date of the linked fixed expense, when there is one
@@ -196,7 +208,7 @@ async function getAmortizationSchedule(req, res) {
       : null;
 
     const scheduleParams = {
-      balance: currentBalance,
+      balance: currentBalanceExact,
       rate: currentRate,
       amortizationYears: loan.amortization_period,
       remainingMonths,
@@ -205,7 +217,7 @@ async function getAmortizationSchedule(req, res) {
       firstPaymentDate
     };
     const schedule = mortgageService.generateAmortizationSchedule(scheduleParams);
-    const paymentAmount = mortgageService.calculatePaymentAmount(scheduleParams);
+    const paymentAmount = mortgageService.calculatePaymentAmountRounded(scheduleParams);
     
     res.status(200).json({
       loanId: id,
@@ -215,7 +227,7 @@ async function getAmortizationSchedule(req, res) {
       amortizationPeriod: loan.amortization_period,
       remainingAmortizationMonths: remainingMonths,
       paymentFrequency: loan.payment_frequency,
-      paymentAmount: Math.round(paymentAmount * 100) / 100,
+      paymentAmount: currentBalanceExact == null ? null : round2(paymentAmount),
       schedule
     });
   } catch (error) {
@@ -259,27 +271,41 @@ async function getEquityHistory(req, res) {
     
     // Get balance history
     const balanceHistory = await loanBalanceRepository.getBalanceHistory(id);
+    const lastBalance = balanceHistory[balanceHistory.length - 1];
+    const now = new Date();
+    const currentIndex = now.getFullYear() * 12 + now.getMonth();
+    const historyEndIndex = lastBalance ? lastBalance.year * 12 + lastBalance.month - 1 : currentIndex;
+    const throughIndex = Math.max(historyEndIndex, currentIndex);
+    const throughYear = Math.floor(throughIndex / 12);
+    const throughMonth = (throughIndex % 12) + 1;
+    const mortgageTimeline = await balanceCalculationService.getMortgageBalanceTimeline(
+      id, throughYear, throughMonth, { loan }
+    );
     
     // Calculate equity for each balance entry
     const equityHistory = balanceHistory.map(entry => {
+      const index = entry.year * 12 + entry.month - 1;
+      const balance = entry.source === 'auto' && mortgageTimeline.has(index)
+        ? mortgageTimeline.get(index)
+        : (entry.exact_remaining_balance ?? entry.remaining_balance);
       const equity = mortgageService.calculateEquity(
         loan.estimated_property_value,
-        entry.remaining_balance
+        balance
       );
       
       return {
         year: entry.year,
         month: entry.month,
-        balance: entry.remaining_balance,
+        balance: balance == null ? null : round2(balance),
         estimatedPropertyValue: loan.estimated_property_value,
-        equityAmount: equity ? equity.equityAmount : null,
+        equityAmount: equity ? round2(equity.equityAmount) : null,
         equityPercentage: equity ? equity.equityPercentage : null
       };
     });
     
     // Calculate current equity
-    const { currentBalance } = await getMortgageBalanceAndRate(loan);
-    const currentEquity = mortgageService.calculateEquity(loan.estimated_property_value, currentBalance);
+    const { currentBalance, currentBalanceExact } = await getMortgageBalanceAndRate(loan);
+    const currentEquity = mortgageService.calculateEquity(loan.estimated_property_value, currentBalanceExact);
     
     res.status(200).json({
       loanId: id,
@@ -337,8 +363,8 @@ async function updatePropertyValue(req, res) {
     }
     
     // Calculate new equity
-    const { currentBalance } = await getMortgageBalanceAndRate(loan);
-    const equity = mortgageService.calculateEquity(estimatedPropertyValue, currentBalance);
+    const { currentBalance, currentBalanceExact } = await getMortgageBalanceAndRate(loan);
+    const equity = mortgageService.calculateEquity(estimatedPropertyValue, currentBalanceExact);
     
     res.status(200).json({
       ...updatedLoan,
@@ -402,10 +428,17 @@ async function calculateScenario(req, res) {
     
     // Get current insights to get balance, rate, and current payment
     const insights = await mortgageInsightsService.getMortgageInsights(id);
+    const balanceData = await balanceCalculationService.calculateBalance(
+      id, { includeExactBalance: true }
+    );
+    const scenarioBalance = balanceData.currentBalanceExact ?? balanceData.currentBalance;
+    if (scenarioBalance == null || !Number.isFinite(Number(scenarioBalance))) {
+      return res.status(409).json({ error: 'Mortgage balance is unavailable; cannot calculate a payment scenario' });
+    }
     
     // Calculate scenario with extra payment
     const scenario = mortgageInsightsService.calculateExtraPaymentScenario({
-      balance: insights.currentStatus.balance,
+      balance: scenarioBalance,
       rate: insights.currentStatus.rate,
       currentPayment: insights.currentStatus.currentPayment,
       extraPayment: extra_payment,
@@ -470,12 +503,16 @@ async function updateCurrentRate(req, res) {
       currentStatus: insights.currentStatus
     });
   } catch (error) {
+    if (error.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     sendServerError(req, res, error);
   }
 }
 
 module.exports = {
   getAllLoans,
+  getCurrentDebtTotal,
   createLoan,
   updateLoan,
   deleteLoan,

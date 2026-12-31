@@ -40,8 +40,8 @@ const PAYMENT_SOURCE_LABELS = {
 
 function MortgageKpiStrip({ loanData, currentRate, calculatedBalanceData, insights, insightsLoading, paymentDueDay }) {
   // 1. Current Balance
-  const rawBalance = calculatedBalanceData?.currentBalance ?? loanData?.initial_balance ?? null;
-  const currentBalanceDisplay = rawBalance != null ? fmt(rawBalance) : '—';
+  const rawBalance = calculatedBalanceData?.currentBalance ?? null;
+  const currentBalanceDisplay = rawBalance != null && Number.isFinite(Number(rawBalance)) ? fmt(rawBalance) : '—';
 
   // 2. Interest Rate
   const rate = currentRate ?? loanData?.currentRate;
@@ -80,9 +80,10 @@ function MortgageKpiStrip({ loanData, currentRate, calculatedBalanceData, insigh
 
   // 6. Equity %
   const propertyValue = loanData?.estimated_property_value;
-  const balanceForEquity = calculatedBalanceData?.currentBalance ?? loanData?.initial_balance;
+  const balanceForEquity = calculatedBalanceData?.currentBalance ?? null;
   let equityDisplay = '—';
-  if (propertyValue && propertyValue > 0 && balanceForEquity != null) {
+  if (propertyValue && Number.isFinite(Number(propertyValue)) && propertyValue > 0 &&
+      balanceForEquity != null && Number.isFinite(Number(balanceForEquity))) {
     const equityPct = ((propertyValue - balanceForEquity) / propertyValue) * 100;
     equityDisplay = equityPct.toFixed(1) + '%';
   }

@@ -63,6 +63,7 @@ function createTestDatabase() {
           year INTEGER NOT NULL,
           month INTEGER NOT NULL,
           remaining_balance REAL NOT NULL CHECK(remaining_balance >= 0),
+          exact_remaining_balance TEXT,
           rate REAL NOT NULL CHECK(rate >= 0),
           created_at TEXT DEFAULT CURRENT_TIMESTAMP,
           updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -338,12 +339,15 @@ describe('BalanceCalculationService Interest Accrual PBT', () => {
               snapMap[`${s.year}-${s.month}`] = s;
             }
 
-            // Walk from anchor+1 to 2029-12 (frozen time is 2030-01)
+            // An initial balance is the opening amount for its start month, while a snapshot
+            // already represents its month-end balance and is followed from the next month.
             let balance = anchorBalance;
             let wy = anchorYear;
             let wm = anchorMonth;
-            wm++;
-            if (wm > 12) { wm = 1; wy++; }
+            if (insertedSnapshots.length > 0) {
+              wm++;
+              if (wm > 12) { wm = 1; wy++; }
+            }
 
             while (wy < 2030 || (wy === 2030 && wm <= 1)) {
               const key = `${wy}-${wm}`;

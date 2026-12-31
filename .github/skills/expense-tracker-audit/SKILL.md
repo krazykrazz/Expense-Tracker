@@ -75,9 +75,107 @@ Past confirmed-true patterns on THIS repo:
   (loan, expense) changes — stale form data from a previous entity persists.
 - Auto-log path bypasses the service layer: `autoPaymentLoggerService`.
   `createPaymentFromFixedExpense` writes directly via `loanPaymentRepository.create()`
-  instead of `loanPaymentService.createPayment()`, so it SKIPS the shared
-  amount/date validation. Note: it DOES call `autoSnapshotMortgageBalance()` after
-  the create (line ~80), so snapshot anchoring is NOT skipped — only validation is.
+  instead of `loanPaymentService.createPayment()`. It validates amount precision and
+  date shape, but does not inherit the full manual-payment validation; test the route
+  as well as the service because controller error mapping can still turn validation
+  failures into 500s. It rebuilds mortgage snapshots after the create.
+- Legacy loan payments may contain fractional cents. Preserve their full precision
+  through subtraction and across every monthly mortgage snapshot rebuild; round only
+  returned balances. SQLite `ROUND` and JavaScript `Math.round` can disagree at
+  half-cent boundaries, so compare list, summary, calculated-balance and history
+  with a fixture such as a $1.015 payment, not only $10.125.
+- Mortgage payments from months before `start_date` reduce an unanchored initial balance.
+  `_getMortgageBalanceHistory` must apply them before reporting running balances, matching
+  `_initialBalanceAtStart`; test history against list, summary and calculated balance.
+- Legacy non-finite payments or snapshot balances can make exact balance arithmetic fail.
+  Isolate the invalid value to its loan, return an explicit marker when JSON must encode
+  the amount as `null`, and keep the payment or snapshot identifiable/removable without
+  rewriting it. A valid manual snapshot at the loan's start month can replace a corrupt
+  opening balance; a later valid trusted anchor can supersede an earlier corrupt snapshot.
+  Only mark a mortgage incomplete when the invalid value remains after its latest valid
+  anchor; annual net worth should exclude and flag unresolved invalid values.
+- Rounded amortization payments can leave a residual beyond the nominal term. Limit the
+  schedule to the quoted planned period count and settle the remaining balance plus interest
+  in its final installment; test a low-balance, zero-rate long-term schedule. A positive
+  balance whose regular installment rounds to $0.00 must still produce its final payoff.
+- An exact decimal aggregate can still lose a half-cent if converted to `Number`
+  before subtraction or final rounding. Keep exact decimal values through the final
+  clamp/round boundary, and only use a cents fast path when the original decimal
+  digits prove the fractional part is zero beyond cents; `Number(value) * 100`
+  can hide a tiny legacy fraction.
+- SQLite's 17-digit REAL rendering can differ from Node's shortest `Number.toString()`
+  for the same stored payment. Grouped balance totals must round-trip each SQLite value
+  through `Number` and canonicalize it in JS before exact summing; summing formatted
+  text directly can move a result across a half-cent boundary.
+- An edit form resubmits the stored amount when changing only a legacy payment's
+  date or notes. Permit an unchanged existing sub-cent amount on update, but reject
+  any changed amount with more than two decimal places.
+- Generated mortgage snapshots may retain fractional precision for later calculations.
+  Round balances and balance changes on every API read, but preserve the exact stored
+  snapshot when an edit submits only its rounded display value. Balance-to-payment
+  migration should create cent-valued payments and skip differences that round to zero;
+  keep the original snapshots unchanged.
+- Mortgage interest must multiply the exact decimal balance by the period rate before
+  rounding interest. Converting a legacy fractional-cent balance to `Number` first can
+  move it across a half-cent interest boundary (for example, $100.4999999999999999 at 1%).
+- Amortization must carry exact interest through subsequent periods; converting it to
+  `Number` and applying a fixed decimal `toFixed()` can move it across a half-cent boundary.
+- A current-rate update must capture existing mortgage rate transitions before changing
+  the loan rate. Otherwise an unchanged future auto snapshot can be mistaken for a scheduled
+  rate change and silently restore the old rate during snapshot rebuilding.
+- Reconstructed mortgage history can be unavailable even when its stored auto snapshot is
+  finite. Derive validity from the reconstructed balance, keep null through API formatting,
+  and guard before rounding because `round2(null)` becomes zero.
+- When editing an auto mortgage snapshot, rebuild before deciding payoff status; a
+  rate-only edit can make a previously zero balance positive. Return the reconstructed
+  target-month balance rounded for display, not the SQLite `REAL` reread, which can
+  land on the other side of a half-cent boundary.
+- Monthly-summary mortgage batch reads must be scoped to eligible mortgage IDs and the
+  selected month while retaining earlier snapshots needed for anchors and rate fallback.
+- A current variable mortgage rate of zero does not prove that earlier months had no
+  interest. Reconstruct the selected month when rate history contains an earlier positive
+  rate, even if the latest snapshot records zero.
+- Clear or key payment rows, calculated totals and per-payment history when switching
+  loans; a rejected derived request must not leave the previous loan's totals visible.
+- Current mortgage rates must ignore snapshots dated after the current month in both
+  payment suggestions and detail KPIs.
+- A monthly summary must reconstruct mortgage balances through the selected month even
+  when the latest auto snapshot is older; otherwise interest disappears at month rollover
+  or a rounded SQLite snapshot changes the displayed cent. A manual snapshot in the
+  selected month remains authoritative.
+- Auto mortgage snapshots are stored as SQLite `REAL` and may round an exact computed
+  value when written. Do not treat generated snapshots as exact balance anchors: rebuild
+  from the initial balance or a manual snapshot while retaining auto-snapshot rate changes.
+  Total-debt history must use the same reconstructed monthly balances as loan detail.
+- Invalid legacy balances must remain editable in loan history, and payment charts must
+  refuse flagged/null/non-finite amounts rather than rendering them as zero.
+- Payment charts must sort by date and ascending payment ID, matching server running-balance
+  order; date-only sorting can leave the chart's final "Remaining" value at an earlier payment.
+- Snapshot rebuilds that begin at a later affected month must still insert missing generated
+  rows in earlier gaps while leaving existing earlier auto snapshots untouched; otherwise
+  older balance and equity histories start too late.
+- A mortgage's first recorded rate takes effect in its snapshot month. Do not use a later
+  first rate as the fallback for earlier months, or a new rate accrues retroactively.
+- Edit an existing auto balance through `PUT /api/loan-balances/:id`, not the POST upsert:
+  the update path compares against the reconstructed display balance and preserves its
+  hidden precision. Test the actual edit form request, not just the service method.
+- For nominal mortgage interest, calculate balance × annual percentage / 1200 exactly
+  before cent rounding. The floating-point `annualRate / 12` approximation can turn a
+  half-cent into a lower cent.
+- A property-test oracle for decimal money must use integer-cent generators or independent
+  decimal arithmetic; binary subtraction can disagree with the canonical decimal inputs.
+- Mortgage history can infer a half-cent interest amount from a manual month-end balance.
+  Avoid `Math.min`/`Math.max` or conversion to `Number` before allocating that interest to
+  payments; use exact decimal minimum/clamp operations through the final display rounding.
+- `recomputeMortgageSnapshots` reads a loan's payments, walks the months, then writes snapshots without a
+  transaction, so two overlapping payments can leave a snapshot that misses one of them until the next
+  payment (→ P1-T). Firing requests at a server rarely hits this; to prove it, hold one call between
+  its read and its write.
+- A guard that marks bad history unavailable must match the reader's anchor rules: a bad rate on an
+  auto snapshot affects its own month, on a manual snapshot the following month, and a later manual
+  balance clears both. Test list, detail, summary and debt history with the same bad row.
+- `Math.abs(x)` in a money display drops the sign and leaves colour as the only cue
+  (`AnnualSummary.jsx` net worth). `formatCurrency` already handles negatives.
 - Inconsistent fire-and-forget `activityLogService.logEvent(...)`: some calls are
   `await`ed, siblings are not and lack `.catch()` (e.g. `balance_override_applied`
   in `loanPaymentService.updatePayment` line ~318). Un-awaited + uncaught =
@@ -310,8 +408,10 @@ Past confirmed-false patterns (subagent hallucinations on THIS repo):
   222. The subagent only read lines 1-150 and missed it. Always read the full file.
 - "`parseFloat` without NaN guard in controller is a bug" — DOWNGRADE to smell.
   `loanPaymentService.createPayment` validates `balanceOverride` at line 151 with
-  `typeof !== 'number' || isNaN(...)`. NaN from `parseFloat("abc")` IS caught by
-  the service. The controller guard is redundant but not a bypass.
+  `Number.isFinite`. NaN from `parseFloat("abc")` and Infinity from
+  `parseFloat("1e309")` are rejected by the service; `isNaN` alone misses Infinity.
+  SQLite can persist Infinity in a REAL column, so test numeric overflow through the
+  route and verify no record was written.
 - "`createPayment` vs `updatePayment` guard drift on `balanceOverride`" — FALSE
   for current code. Both now use identical `!= null && !== ''` guards (lines 38
   and 150 in the controller). Was true historically but since fixed.

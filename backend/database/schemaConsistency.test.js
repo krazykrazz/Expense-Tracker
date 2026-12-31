@@ -96,6 +96,14 @@ describe('Schema Consistency', () => {
     });
   });
 
+  describe('loan_balances table', () => {
+    test('should preserve exact confirmed mortgage balances', async () => {
+      const sql = await getTableSQL('loan_balances');
+      expect(sql).toContain('remaining_balance REAL NOT NULL');
+      expect(sql).toContain('exact_remaining_balance TEXT');
+    });
+  });
+
   describe('payment_methods table', () => {
     test('should exist with expected structure', async () => {
       const sql = await getTableSQL('payment_methods');

@@ -11,6 +11,9 @@ const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const loanRepository = require('../repositories/loanRepository');
 const activityLogService = require('./activityLogService');
+const { getDatabase, withTransaction } = require('../database/db');
+const { fail } = require('../utils/httpError');
+const { round2, subtractMoneyExact } = require('../utils/money');
 
 class MigrationService {
   /**
@@ -34,6 +37,13 @@ class MigrationService {
     return loan;
   }
 
+  async _getBalanceEntriesForMigration(loan) {
+    const balanceEntries = await loanBalanceRepository.getBalanceHistory(loan.id);
+    return loan.loan_type === 'mortgage'
+      ? balanceEntries.filter(entry => entry.source !== 'auto')
+      : balanceEntries;
+  }
+
   /**
    * Calculate payment amounts from consecutive balance differences
    * @param {Array} balanceEntries - Balance entries sorted chronologically (oldest first)
@@ -52,7 +62,9 @@ class MigrationService {
       const previousEntry = balanceEntries[i - 1];
       const currentEntry = balanceEntries[i];
       
-      const balanceDifference = previousEntry.remaining_balance - currentEntry.remaining_balance;
+      const previousBalance = previousEntry.exact_remaining_balance ?? previousEntry.remaining_balance;
+      const currentBalance = currentEntry.exact_remaining_balance ?? currentEntry.remaining_balance;
+      const balanceDifference = round2(subtractMoneyExact(previousBalance, currentBalance));
       
       if (balanceDifference > 0) {
         // Balance decreased - this represents a payment (Requirement 4.1)
@@ -64,16 +76,16 @@ class MigrationService {
           previousBalanceEntryId: previousEntry.id,
           paymentAmount: balanceDifference,
           paymentDate: paymentDate,
-          previousBalance: previousEntry.remaining_balance,
-          currentBalance: currentEntry.remaining_balance
+          previousBalance,
+          currentBalance
         });
       } else if (balanceDifference < 0) {
         // Balance increased - skip this entry (Requirement 4.4)
         skipped.push({
           balanceEntryId: currentEntry.id,
           reason: 'Balance increased (additional borrowing)',
-          previousBalance: previousEntry.remaining_balance,
-          currentBalance: currentEntry.remaining_balance,
+          previousBalance,
+          currentBalance,
           increase: Math.abs(balanceDifference)
         });
       }
@@ -91,9 +103,25 @@ class MigrationService {
   async previewMigration(loanId) {
     // Verify loan exists and is eligible
     const loan = await this.verifyLoanEligibility(loanId);
+
+    if ((await loanPaymentRepository.findByLoan(loanId)).length > 0) {
+      return {
+        loanId,
+        loanName: loan.name,
+        canMigrate: false,
+        message: 'Migration is unavailable because payment entries already exist',
+        converted: [],
+        skipped: [],
+        summary: {
+          totalConverted: 0,
+          totalSkipped: 0,
+          totalPaymentAmount: 0
+        }
+      };
+    }
     
     // Get balance entries in chronological order (oldest first)
-    const balanceEntries = await loanBalanceRepository.getBalanceHistory(loanId);
+    const balanceEntries = await this._getBalanceEntriesForMigration(loan);
     
     if (balanceEntries.length === 0) {
       return {
@@ -130,7 +158,7 @@ class MigrationService {
     // Calculate what would be migrated
     const { payments, skipped } = this.calculatePaymentsFromBalances(balanceEntries);
     
-    const totalPaymentAmount = payments.reduce((sum, p) => sum + p.paymentAmount, 0);
+    const totalPaymentAmount = round2(payments.reduce((sum, p) => sum + p.paymentAmount, 0));
     
     // Build a more helpful message when no payments can be created
     let message;
@@ -151,15 +179,15 @@ class MigrationService {
         balanceEntryId: p.balanceEntryId,
         paymentAmount: p.paymentAmount,
         paymentDate: p.paymentDate,
-        previousBalance: p.previousBalance,
-        currentBalance: p.currentBalance
+        previousBalance: round2(p.previousBalance),
+        currentBalance: round2(p.currentBalance)
       })),
       skipped: skipped.map(s => ({
         balanceEntryId: s.balanceEntryId,
         reason: s.reason,
-        previousBalance: s.previousBalance,
-        currentBalance: s.currentBalance,
-        increase: s.increase
+        previousBalance: round2(s.previousBalance),
+        currentBalance: round2(s.currentBalance),
+        increase: round2(s.increase)
       })),
       summary: {
         totalConverted: payments.length,
@@ -176,92 +204,88 @@ class MigrationService {
    * @returns {Promise<Object>} { converted, skipped, errors, summary }
    */
   async migrateBalanceEntries(loanId, tabId = null) {
-    // Verify loan exists and is eligible
-    const loan = await this.verifyLoanEligibility(loanId);
-    
-    // Get balance entries in chronological order (oldest first)
-    const balanceEntries = await loanBalanceRepository.getBalanceHistory(loanId);
-    
-    if (balanceEntries.length < 2) {
-      return {
-        loanId,
-        loanName: loan.name,
-        converted: [],
-        skipped: [],
-        errors: [],
-        summary: {
-          totalConverted: 0,
-          totalSkipped: 0,
-          totalPaymentAmount: 0,
-          totalErrors: 0
-        },
-        message: balanceEntries.length === 0 
-          ? 'No balance entries to migrate'
-          : 'Need at least 2 balance entries to calculate payments'
-      };
-    }
-    
-    // Calculate payments from balance differences
-    const { payments, skipped } = this.calculatePaymentsFromBalances(balanceEntries);
-    
-    const converted = [];
-    const errors = [];
-    
-    // Create payment entries (Requirement 4.1, 4.2)
-    // Note: Original balance entries are preserved (Requirement 4.3)
-    for (const payment of payments) {
-      try {
+    const db = await getDatabase();
+    const result = await withTransaction(db, async () => {
+      const loan = await this.verifyLoanEligibility(loanId);
+      if ((await loanPaymentRepository.findByLoan(loanId)).length > 0) {
+        throw fail('Migration is unavailable because payment entries already exist', 409);
+      }
+
+      const balanceEntries = await this._getBalanceEntriesForMigration(loan);
+      if (balanceEntries.length < 2) {
+        return {
+          loanId,
+          loanName: loan.name,
+          converted: [],
+          skipped: [],
+          errors: [],
+          summary: {
+            totalConverted: 0,
+            totalSkipped: 0,
+            totalPaymentAmount: 0,
+            totalErrors: 0
+          },
+          message: balanceEntries.length === 0
+            ? 'No balance entries to migrate'
+            : 'Need at least 2 balance entries to calculate payments'
+        };
+      }
+
+      const { payments, skipped } = this.calculatePaymentsFromBalances(balanceEntries);
+      const converted = [];
+      for (const payment of payments) {
         const createdPayment = await loanPaymentRepository.create({
           loan_id: loanId,
           amount: payment.paymentAmount,
           payment_date: payment.paymentDate,
-          notes: `Migrated from balance entry (${payment.previousBalance} → ${payment.currentBalance})`
+          notes: `Migrated from balance entry (${round2(payment.previousBalance)} → ${round2(payment.currentBalance)})`
         });
-        
         converted.push({
           balanceEntryId: payment.balanceEntryId,
           paymentId: createdPayment.id,
           paymentAmount: payment.paymentAmount,
           paymentDate: payment.paymentDate
         });
-      } catch (error) {
-        errors.push({
-          balanceEntryId: payment.balanceEntryId,
-          error: error.message
-        });
       }
-    }
-    
-    const totalPaymentAmount = converted.reduce((sum, c) => sum + c.paymentAmount, 0);
 
-    if (converted.length > 0) {
+      const totalPaymentAmount = round2(converted.reduce((sum, entry) => sum + entry.paymentAmount, 0));
+      return {
+        loanId,
+        loanName: loan.name,
+        converted,
+        skipped: skipped.map(entry => ({
+          balanceEntryId: entry.balanceEntryId,
+          reason: entry.reason
+        })),
+        errors: [],
+        summary: {
+          totalConverted: converted.length,
+          totalSkipped: skipped.length,
+          totalPaymentAmount,
+          totalErrors: 0
+        },
+        message: `Migration complete: ${converted.length} payment(s) created, ${skipped.length} skipped`
+      };
+    });
+
+    if (result.converted.length > 0) {
       await activityLogService.logEvent(
         'loan_balances_migrated',
         'loan_payment',
         loanId,
-        `Migrated ${converted.length} balance entr${converted.length === 1 ? 'y' : 'ies'} to payments for ${loan.name} ($${totalPaymentAmount.toFixed(2)})`,
-        { loanName: loan.name, converted: converted.length, skipped: skipped.length, errors: errors.length, totalPaymentAmount, tabId }
+        `Migrated ${result.converted.length} balance entr${result.converted.length === 1 ? 'y' : 'ies'} to payments for ${result.loanName} ($${result.summary.totalPaymentAmount.toFixed(2)})`,
+        {
+          loanName: result.loanName,
+          converted: result.converted.length,
+          skipped: result.summary.totalSkipped,
+          errors: result.summary.totalErrors,
+          totalPaymentAmount: result.summary.totalPaymentAmount,
+          tabId
+        }
       );
     }
     
-    // Return migration result (Requirement 4.5)
-    return {
-      loanId,
-      loanName: loan.name,
-      converted,
-      skipped: skipped.map(s => ({
-        balanceEntryId: s.balanceEntryId,
-        reason: s.reason
-      })),
-      errors,
-      summary: {
-        totalConverted: converted.length,
-        totalSkipped: skipped.length,
-        totalPaymentAmount,
-        totalErrors: errors.length
-      },
-      message: `Migration complete: ${converted.length} payment(s) created, ${skipped.length} skipped`
-    };
+    return result;
   }
 }
 

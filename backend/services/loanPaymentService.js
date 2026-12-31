@@ -14,6 +14,8 @@ const plaidLinkRepository = require('../repositories/plaidLinkRepository');
 const activityLogService = require('./activityLogService');
 const loanBalanceService = require('./loanBalanceService');
 const balanceCalculationService = require('./balanceCalculationService');
+const { hasCanonicalCents } = require('../utils/money');
+const { fail } = require('../utils/httpError');
 const logger = require('../config/logger');
 
 class LoanPaymentService {
@@ -22,19 +24,27 @@ class LoanPaymentService {
    * @param {Object} paymentData - Payment data to validate
    * @throws {Error} If validation fails
    */
-  validatePayment(paymentData) {
+  validatePaymentAmount(amount, allowLegacySubCent = false) {
     // Validate amount - must be a positive number (Requirement 1.5)
-    if (paymentData.amount === undefined || paymentData.amount === null) {
-      throw new Error('Payment amount is required');
+    if (amount === undefined || amount === null) {
+      throw fail('Payment amount is required', 400);
     }
     
-    if (typeof paymentData.amount !== 'number' || isNaN(paymentData.amount)) {
-      throw new Error('Payment amount must be a valid number');
+    if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+      throw fail('Payment amount must be a valid number', 400);
     }
     
-    if (paymentData.amount <= 0) {
-      throw new Error('Payment amount must be a positive number');
+    if (amount <= 0) {
+      throw fail('Payment amount must be a positive number', 400);
     }
+
+    if (!allowLegacySubCent && !hasCanonicalCents(amount)) {
+      throw fail('Payment amount must have at most two decimal places', 400);
+    }
+  }
+
+  validatePayment(paymentData, { allowLegacySubCent = false } = {}) {
+    this.validatePaymentAmount(paymentData.amount, allowLegacySubCent);
     
     // Validate payment_date - must be in YYYY-MM-DD format and not in the future (Requirement 1.6)
     if (!paymentData.payment_date) {
@@ -60,6 +70,21 @@ class LoanPaymentService {
     if (paymentDate > todayUTC) {
       throw new Error('Payment date cannot be in the future');
     }
+  }
+
+  validateBalanceOverride(loan, balanceOverride) {
+    if (balanceOverride === undefined || balanceOverride === null) return;
+    if ((typeof balanceOverride !== 'number' && typeof balanceOverride !== 'string') ||
+        String(balanceOverride).trim() === '' ||
+        !Number.isFinite(Number(balanceOverride)) ||
+        Number(balanceOverride) < 0) {
+      throw fail('Balance override must be a non-negative number', 400);
+    }
+    // Other loan types ignore the override, so its precision doesn't matter there
+    if (loan.loan_type === 'mortgage' && !hasCanonicalCents(balanceOverride)) {
+      throw fail('Balance override must have at most two decimal places', 400);
+    }
+    return Number(balanceOverride);
   }
 
   /**
@@ -118,7 +143,9 @@ class LoanPaymentService {
     let calculatedValue = null;
     if (await this.recomputeMortgageBalances(loan, paymentDate) !== null) {
       const computed = await loanBalanceRepository.findByLoanAndMonth(loan.id, year, month);
-      calculatedValue = computed ? computed.remaining_balance : null;
+      calculatedValue = computed
+        ? Number(computed.exact_remaining_balance ?? computed.remaining_balance)
+        : null;
     }
 
     const snapshots = await loanBalanceRepository.getBalanceHistory(loan.id);
@@ -137,7 +164,7 @@ class LoanPaymentService {
       month,
       remaining_balance: balanceOverride,
       rate
-    });
+    }, { preserveUnchangedBalance: false });
 
     await activityLogService.logEvent(
       'balance_override_applied',
@@ -167,12 +194,7 @@ class LoanPaymentService {
     // Validate payment data
     this.validatePayment(paymentData);
 
-    // Validate balance override if provided
-    if (paymentData.balanceOverride !== undefined && paymentData.balanceOverride !== null) {
-      if (typeof paymentData.balanceOverride !== 'number' || isNaN(paymentData.balanceOverride) || paymentData.balanceOverride < 0) {
-        throw new Error('Balance override must be a non-negative number');
-      }
-    }
+    const balanceOverride = this.validateBalanceOverride(loan, paymentData.balanceOverride);
     
     // Create the payment
     const payment = await loanPaymentRepository.create({
@@ -182,8 +204,8 @@ class LoanPaymentService {
       notes: paymentData.notes || null
     });
 
-    if (loan.loan_type === 'mortgage' && paymentData.balanceOverride != null) {
-      await this.applyBalanceOverride(loan, paymentData.payment_date, paymentData.balanceOverride);
+    if (loan.loan_type === 'mortgage' && balanceOverride != null) {
+      await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
     } else {
       await this.recomputeMortgageBalances(loan, paymentData.payment_date);
     }
@@ -237,29 +259,26 @@ class LoanPaymentService {
     const loan = await this.verifyLoanEligibility(existingPayment.loan_id);
     
     // Validate the updated payment data
-    this.validatePayment(paymentData);
+    this.validatePayment(paymentData, {
+      allowLegacySubCent: paymentData.amount === existingPayment.amount
+    });
 
-    // Validate balance override if provided
-    if (paymentData.balanceOverride !== undefined && paymentData.balanceOverride !== null) {
-      if (typeof paymentData.balanceOverride !== 'number' || isNaN(paymentData.balanceOverride) || paymentData.balanceOverride < 0) {
-        throw new Error('Balance override must be a non-negative number');
-      }
-    }
+    const balanceOverride = this.validateBalanceOverride(loan, paymentData.balanceOverride);
     
     // Update the payment
     const updatedPayment = await loanPaymentRepository.update(paymentId, {
       amount: paymentData.amount,
       payment_date: paymentData.payment_date,
       notes: paymentData.notes || null
-    });
+    }, { preserveAmount: paymentData.amount === existingPayment.amount });
 
     // Rebuild from the earlier of the old and new dates: both months' balances change
     const earliestDate = existingPayment.payment_date < paymentData.payment_date
       ? existingPayment.payment_date
       : paymentData.payment_date;
     await this.recomputeMortgageBalances(loan, earliestDate);
-    if (loan.loan_type === 'mortgage' && paymentData.balanceOverride != null) {
-      await this.applyBalanceOverride(loan, paymentData.payment_date, paymentData.balanceOverride);
+    if (loan.loan_type === 'mortgage' && balanceOverride != null) {
+      await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
     }
     
     // Build change description

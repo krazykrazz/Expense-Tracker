@@ -10,6 +10,12 @@ jest.mock('../repositories/fixedExpenseRepository');
 jest.mock('./loanService');
 jest.mock('./investmentService');
 
+beforeEach(() => {
+  loanService.getYearEndLoansWithAccruedMortgageBalances.mockImplementation(
+    async loans => loans
+  );
+});
+
 describe('ExpenseService - getSummary with previous month data', () => {
   beforeEach(() => {
     // Clear all mocks before each test

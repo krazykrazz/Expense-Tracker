@@ -1,3 +1,30 @@
+const { multiplyMoneyExact, round2 } = require('./money');
+
+// Below this many cents the error of a few floating-point operations stays under HALF_CENT_MARGIN.
+const MAX_FAST_CENTS = 1e8;
+const HALF_CENT_MARGIN = 1e-6;
+
+/**
+ * Round an approximate cent amount when its error can't change the result.
+ * Replaying a mortgage does this for every month, and exact arithmetic is much slower.
+ * @returns {number|null} Dollars, or null when the amount is too close to a half cent (or too large) to tell
+ */
+function roundUnambiguousCents(approximateCents) {
+  const distanceFromHalf = Math.abs(approximateCents - Math.floor(approximateCents) - 0.5);
+  return approximateCents < MAX_FAST_CENTS && distanceFromHalf > HALF_CENT_MARGIN
+    ? Math.round(approximateCents) / 100
+    : null;
+}
+
+function nominalMonthlyInterest(balance, annualRate) {
+  const product = multiplyMoneyExact(balance, annualRate);
+  const [whole, fraction = ''] = String(product).split('.');
+  const denominator = 1200n * (10n ** BigInt(fraction.length));
+  const numerator = BigInt(`${whole}${fraction}`) * 100n;
+  const cents = (numerator + denominator / 2n) / denominator;
+  return Number(cents) / 100;
+}
+
 /**
  * Convert a quoted annual rate to the effective rate per payment period.
  *
@@ -25,13 +52,19 @@ function periodicRate(annualRate, periodsPerYear = 12, rateType = null) {
  * @param {number} balance - Current balance (must be >= 0)
  * @param {number} annualRate - Annual interest rate as percentage (e.g., 5.25 for 5.25%)
  * @param {string} [rateType] - Mortgage rate type; 'fixed' uses semi-annual compounding
- * @returns {number} Monthly interest amount (rounded to 2 decimal places)
+ * @returns {number} Monthly interest amount (rounded to 2 decimal places), or NaN when the rate isn't a number
  */
 function calculateMonthlyInterest(balance, annualRate, rateType = null) {
   if (!balance || balance <= 0 || !annualRate || annualRate <= 0) {
     return 0;
   }
-  return Math.round(balance * periodicRate(annualRate, 12, rateType) * 100) / 100;
+  if (!Number.isFinite(Number(annualRate))) return NaN;
+  const monthlyRate = periodicRate(annualRate, 12, rateType);
+  const roundedInterest = roundUnambiguousCents(Number(balance) * monthlyRate * 100);
+  if (roundedInterest !== null) return roundedInterest;
+  return rateType === 'fixed'
+    ? round2(multiplyMoneyExact(balance, monthlyRate))
+    : nominalMonthlyInterest(balance, annualRate);
 }
 
 module.exports = { calculateMonthlyInterest, periodicRate };

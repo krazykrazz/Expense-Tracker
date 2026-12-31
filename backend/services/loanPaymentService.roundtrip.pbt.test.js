@@ -168,8 +168,9 @@ const loanArb = fc.record({
 });
 
 // Arbitrary for valid payment data
+const canonicalPaymentAmount = fc.integer({ min: 1000, max: 500000 }).map(cents => cents / 100);
 const paymentDataArb = fc.record({
-  amount: safeAmount({ min: 10, max: 5000 }),
+  amount: canonicalPaymentAmount,
   payment_date: safePaymentDateString(),
   notes: fc.option(safeString({ maxLength: 200 }), { nil: null })
 });

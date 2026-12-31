@@ -421,6 +421,53 @@ describe('LoanService', () => {
     });
   });
 
+  describe('getCurrentDebtTotal', () => {
+    test('includes active loans with future start dates and rounds the exact aggregate once', async () => {
+      const startDate = new Date();
+      startDate.setDate(1);
+      startDate.setMonth(startDate.getMonth() + 1);
+      const created = await loanService.createLoan({
+        name: 'Synthetic future-start loan',
+        initial_balance: 100.125,
+        start_date: `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-01`
+      });
+      createdLoanIds.push(created.id);
+
+      expect(await loanService.getCurrentDebtTotal()).toBe(100.13);
+    });
+
+    test('sums exact mortgage balances before rounding the total', async () => {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = now.getMonth() + 1;
+      const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
+      for (const suffix of ['first', 'second']) {
+        const created = await loanRepository.create({
+          name: `Synthetic ${suffix} mortgage`,
+          initial_balance: 100.004,
+          start_date: startDate,
+          loan_type: 'mortgage',
+          amortization_period: 25,
+          term_length: 5,
+          fixed_interest_rate: 0,
+          rate_type: 'variable',
+          payment_frequency: 'monthly'
+        });
+        createdLoanIds.push(created.id);
+        await loanBalanceRepository.create({
+          loan_id: created.id,
+          year,
+          month,
+          remaining_balance: 100.004,
+          rate: 0,
+          source: 'manual'
+        });
+      }
+
+      expect(await loanService.getCurrentDebtTotal()).toBe(200.01);
+    });
+  });
+
   describe('getLoansForMonth', () => {
     test('should filter out paid off loans', async () => {
       const activeLoan = await loanService.createLoan({
@@ -475,12 +522,19 @@ describe('LoanService', () => {
       expect(total).toBe(30000);
     });
 
+    test('rounds combined balances once after summing them', () => {
+      expect(loanService.calculateTotalOutstandingDebt([
+        { currentBalance: 0.1 },
+        { currentBalance: 0.2 }
+      ])).toBe(0.3);
+    });
+
     test('should handle empty array', () => {
       const total = loanService.calculateTotalOutstandingDebt([]);
       expect(total).toBe(0);
     });
 
-    test('should handle loans with missing currentBalance', () => {
+    test('returns an unavailable total when a loan balance is missing', () => {
       const loans = [
         { id: 1, name: 'Loan 1', currentBalance: 10000 },
         { id: 2, name: 'Loan 2' }, // No currentBalance
@@ -489,7 +543,7 @@ describe('LoanService', () => {
 
       const total = loanService.calculateTotalOutstandingDebt(loans);
 
-      expect(total).toBe(15000);
+      expect(total).toBeNull();
     });
 
     test('should handle loans with zero balance', () => {

@@ -16,6 +16,7 @@ vi.mock('../../services/loanApi', () => ({
 vi.mock('../../services/loanBalanceApi', () => ({
   getBalanceHistory: vi.fn(),
   createOrUpdateBalance: vi.fn(),
+  updateBalance: vi.fn(),
   deleteBalance: vi.fn()
 }));
 
@@ -80,6 +81,7 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
     vi.clearAllMocks();
     loanBalanceApi.getBalanceHistory.mockResolvedValue(mockBalanceHistory);
     loanBalanceApi.createOrUpdateBalance.mockResolvedValue({ id: 2 });
+    loanBalanceApi.updateBalance.mockResolvedValue({ id: 1 });
     loanPaymentApi.getPayments.mockResolvedValue([]);
     loanPaymentApi.getCalculatedBalance.mockResolvedValue({ currentBalance: 15000 });
     fixedExpenseApi.getFixedExpensesByLoan.mockResolvedValue([]);
@@ -101,7 +103,7 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
 
   describe('Conditional Rendering of Rate Input', () => {
     it('hides rate input when loan has fixed_interest_rate', async () => {
-      const { container } = render(
+      render(
         <LoanDetailView
           loan={fixedRateLoan}
           isOpen={true}
@@ -147,6 +149,99 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
       // Balance input should also be visible
       expect(screen.getByText('Remaining Balance *')).toBeInTheDocument();
     });
+  });
+
+  it('keeps raw payments available when a derived balance request fails', async () => {
+    loanPaymentApi.getPayments.mockResolvedValue([{
+      id: 88,
+      payment_date: '2024-02-01',
+      amount: null,
+      hasNonFinitePaymentAmount: true,
+      notes: 'Synthetic legacy payment'
+    }]);
+    loanPaymentApi.getCalculatedBalance.mockRejectedValue(new Error('Invalid legacy payment amount'));
+
+    render(
+      <LoanDetailView
+        loan={{ ...fixedRateLoan, loan_type: 'loan' }}
+        isOpen={true}
+        onClose={mockOnClose}
+        onUpdate={mockOnUpdate}
+      />
+    );
+
+    expect(await screen.findByText('Synthetic legacy payment')).toBeInTheDocument();
+    expect(screen.getByText('Invalid amount')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Delete payment from/ })).toBeEnabled();
+    expect(await screen.findByText('Invalid legacy payment amount')).toBeInTheDocument();
+  });
+
+  it('keeps payment totals and marks balances unavailable when calculation fails', async () => {
+    loanPaymentApi.getPayments.mockResolvedValue([{
+      id: 89,
+      payment_date: '2024-02-01',
+      amount: 250,
+      notes: 'Synthetic valid payment'
+    }]);
+    loanPaymentApi.getCalculatedBalance.mockRejectedValue(new Error('Balance calculation unavailable'));
+
+    const { container } = render(
+      <LoanDetailView
+        loan={{ ...fixedRateLoan, loan_type: 'loan' }}
+        isOpen={true}
+        onClose={mockOnClose}
+        onUpdate={mockOnUpdate}
+      />
+    );
+
+    expect(await screen.findByText('Synthetic valid payment')).toBeInTheDocument();
+    expect(await screen.findByText('Balance calculation unavailable')).toBeInTheDocument();
+    expect(container.querySelector('.loan-payment-summary')).toHaveTextContent('$250.00');
+    expect(container.querySelector('.loan-payment-summary')).toHaveTextContent('—');
+    expect(container.querySelector('.loan-payment-history-summary')).toHaveTextContent('$250.00');
+    expect(container.querySelector('.loan-payment-history-summary')).toHaveTextContent('—');
+    expect(container.querySelector('.loan-balance-chart')).not.toBeInTheDocument();
+    expect(container.querySelector('.loan-progress-section')).toHaveTextContent('Paydown Progress: 1.3%');
+  });
+
+  it('clears the previous loan totals before a switched loan fails derived requests', async () => {
+    loanPaymentApi.getPayments
+      .mockResolvedValueOnce([{
+        id: 90,
+        payment_date: '2024-02-01',
+        amount: 250,
+        notes: 'Synthetic previous loan payment'
+      }])
+      .mockResolvedValueOnce([{
+        id: 91,
+        payment_date: '2024-03-01',
+        amount: null,
+        hasNonFinitePaymentAmount: true,
+        notes: 'Synthetic invalid current loan payment'
+      }]);
+    loanPaymentApi.getCalculatedBalance
+      .mockResolvedValueOnce({ currentBalance: 19750, totalPayments: 250, paymentCount: 1 })
+      .mockRejectedValueOnce(new Error('Invalid legacy payment amount'));
+    const firstLoan = { ...fixedRateLoan, loan_type: 'loan' };
+    const secondLoan = { ...variableRateLoan, loan_type: 'loan' };
+    const { container, rerender } = render(
+      <LoanDetailView loan={firstLoan} isOpen={true} onClose={mockOnClose} onUpdate={mockOnUpdate} />
+    );
+
+    expect(await screen.findByText('Synthetic previous loan payment')).toBeInTheDocument();
+    expect(container.querySelector('.loan-payment-history-summary')).toHaveTextContent('$250.00');
+
+    rerender(
+      <LoanDetailView loan={secondLoan} isOpen={true} onClose={mockOnClose} onUpdate={mockOnUpdate} />
+    );
+
+    expect(await screen.findByText('Synthetic invalid current loan payment')).toBeInTheDocument();
+    await waitFor(() => {
+      const summary = container.querySelector('.loan-payment-history-summary');
+      expect(summary).toHaveTextContent('—');
+      expect(summary).not.toHaveTextContent('$250.00');
+    });
+    expect(screen.queryByText('Synthetic previous loan payment')).not.toBeInTheDocument();
   });
 
   describe('Fixed Rate Indicator Display', () => {
@@ -200,6 +295,36 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
   });
 
   describe('Balance Entry Submission', () => {
+    it('updates an existing balance entry through its ID', async () => {
+      const { container } = render(
+        <LoanDetailView
+          loan={fixedRateLoan}
+          isOpen={true}
+          onClose={mockOnClose}
+          onUpdate={mockOnUpdate}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Balance History')).toBeInTheDocument();
+      });
+
+      fireEvent.click(container.querySelector('.balance-edit-button'));
+      const [balanceInput, rateInput] = container.querySelectorAll('tbody input');
+      fireEvent.change(balanceInput, { target: { value: '15000' } });
+      fireEvent.change(rateInput, { target: { value: '5.5' } });
+      fireEvent.click(container.querySelector('.balance-save-button'));
+
+      await waitFor(() => {
+        expect(loanBalanceApi.updateBalance).toHaveBeenCalledWith(1, expect.objectContaining({
+          loan_id: 1,
+          remaining_balance: 15000,
+          rate: 5.5
+        }));
+      });
+      expect(loanBalanceApi.createOrUpdateBalance).not.toHaveBeenCalled();
+    });
+
     it('submits balance entry without rate for fixed rate loan', async () => {
       const { container } = render(
         <LoanDetailView
@@ -237,6 +362,46 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
       // Verify rate was NOT included in the call
       const callArgs = loanBalanceApi.createOrUpdateBalance.mock.calls[0][0];
       expect(callArgs).not.toHaveProperty('rate');
+    });
+
+    it('uses the configured fixed rate when overwriting an existing month entry', async () => {
+      const now = new Date();
+      const existingEntry = {
+        ...mockBalanceHistory[0],
+        year: now.getFullYear(),
+        month: now.getMonth() + 1,
+        rate: 5.5
+      };
+      loanBalanceApi.getBalanceHistory.mockResolvedValue([existingEntry]);
+      const loanWithUpdatedRate = { ...fixedRateLoan, fixed_interest_rate: 6.25 };
+      const { container } = render(
+        <LoanDetailView
+          loan={loanWithUpdatedRate}
+          isOpen={true}
+          onClose={mockOnClose}
+          onUpdate={mockOnUpdate}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Balance History')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByText('+ Add Balance Entry'));
+      fireEvent.change(findInputByLabel(container, 'Remaining Balance'), { target: { value: '14500' } });
+      fireEvent.click(container.querySelector('.balance-form-submit-button'));
+
+      await waitFor(() => {
+        expect(loanBalanceApi.updateBalance).toHaveBeenCalledWith(
+          existingEntry.id,
+          expect.objectContaining({
+            loan_id: fixedRateLoan.id,
+            remaining_balance: 14500,
+            rate: 6.25
+          })
+        );
+      });
+      expect(loanBalanceApi.createOrUpdateBalance).not.toHaveBeenCalled();
     });
 
     it('submits balance entry with rate for variable rate loan', async () => {
@@ -404,6 +569,32 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
       
       // Fixed rate indicator should NOT be visible
       expect(screen.queryByText(/Fixed Rate:/)).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows corrupt legacy balances as invalid and allows editing the row', async () => {
+    loanBalanceApi.getBalanceHistory.mockResolvedValue([{
+      ...mockBalanceHistory[0],
+      remaining_balance: null,
+      balanceChange: null,
+      hasNonFiniteBalance: true
+    }]);
+
+    render(
+      <LoanDetailView
+        loan={fixedRateLoan}
+        isOpen={true}
+        onClose={mockOnClose}
+        onUpdate={mockOnUpdate}
+      />
+    );
+
+    expect(await screen.findByText('Invalid amount')).toBeInTheDocument();
+    expect(screen.getByTitle('Delete')).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Edit'));
+    await waitFor(() => {
+      const inputs = screen.getByText('January 2024').closest('tr').querySelectorAll('input');
+      expect(inputs[0].value).toBe('');
     });
   });
 });

@@ -83,7 +83,7 @@ const EXPECTED_TABLES = {
   income_sources: ['id', 'year', 'month', 'name', 'amount', 'category', 'created_at', 'updated_at'],
   fixed_expenses: ['id', 'year', 'month', 'name', 'amount', 'category', 'payment_type', 'payment_method_id', 'payment_due_day', 'linked_loan_id', 'created_at', 'updated_at'],
   loans: ['id', 'name', 'initial_balance', 'start_date', 'notes', 'loan_type', 'is_paid_off', 'estimated_months_left', 'amortization_period', 'term_length', 'renewal_date', 'rate_type', 'payment_frequency', 'estimated_property_value', 'fixed_interest_rate', 'created_at', 'updated_at'],
-  loan_balances: ['id', 'loan_id', 'year', 'month', 'remaining_balance', 'rate', 'source', 'created_at', 'updated_at'],
+  loan_balances: ['id', 'loan_id', 'year', 'month', 'remaining_balance', 'exact_remaining_balance', 'rate', 'source', 'created_at', 'updated_at'],
   loan_payments: ['id', 'loan_id', 'amount', 'payment_date', 'notes', 'created_at', 'updated_at'],
   budgets: ['id', 'year', 'month', 'category', 'limit', 'created_at', 'updated_at'],
   budget_allocations: ['id', 'year', 'month', 'name', 'amount', 'investment_id', 'created_at', 'updated_at'],

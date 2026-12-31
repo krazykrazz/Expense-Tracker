@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { API_ENDPOINTS } from '../../config';
-import { getAllLoans, createLoan, updateLoan, deleteLoan } from '../../services/loanApi';
+import {
+  getAllLoans, getCurrentLoanDebtTotal, createLoan, updateLoan, deleteLoan
+} from '../../services/loanApi';
 import { getFixedExpensesByLoan } from '../../services/fixedExpenseApi';
 import { getAllInvestments, createInvestment, updateInvestment, deleteInvestment } from '../../services/investmentApi';
-import { getPaymentMethods, getPaymentMethod, deletePaymentMethod, setPaymentMethodActive } from '../../services/paymentMethodApi';
+import { getPaymentMethods, getPaymentMethod, setPaymentMethodActive } from '../../services/paymentMethodApi';
 import { getCurrentCycleStatus } from '../../services/creditCardApi';
 import { authAwareFetch } from '../../utils/fetchProvider';
 import { useSyncEvent } from '../../hooks/useSyncEvent';
@@ -21,12 +23,12 @@ import InvestmentRow from '../loans/InvestmentRow';
 import InvestmentGroups from './InvestmentGroups';
 import FinancialOverviewSummary from './FinancialOverviewSummary';
 import { netWorthInvestmentTotal } from '../../utils/investmentGroups';
-import { composition, cardUtilization, mortgageEquity, formatShare } from '../../utils/financialOverview';
+import { composition, cardUtilization, formatShare } from '../../utils/financialOverview';
 import { statementDueNote } from '../../utils/statementDueNote';
 import StatementNote from './StatementNote';
 import { CompositionBar, MeterBar, utilizationTone } from './FinancialBars';
 import { validateName, validateAmount } from '../../utils/validation';
-import { formatCurrency, formatDate, formatCAD, formatMonthYear } from '../../utils/formatters';
+import { formatCurrency, formatMonthYear } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
 import LoanDetailView from '../loans/LoanDetailView';
 import TotalDebtView from '../loans/TotalDebtView';
@@ -49,8 +51,8 @@ const sumActivePropertyValue = (loans) => (loans || [])
 
 const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0, totalBankBalances = 0, loans = [] }) => {
   const totalAssets = totalInvestments + totalPropertyValue + totalBankBalances;
-  const netWorth = totalAssets - totalDebt;
-  const isPositive = netWorth >= 0;
+  const netWorth = totalDebt == null ? null : totalAssets - totalDebt;
+  const isPositive = netWorth != null && netWorth >= 0;
   const assetsTitle = [
     `Investments ${formatCurrency(totalInvestments)}`,
     totalPropertyValue > 0 ? `property value ${formatCurrency(totalPropertyValue)}` : null,
@@ -61,7 +63,7 @@ const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0, 
     { key: 'investments', label: 'Investments', value: totalInvestments },
     { key: 'savings', label: 'Savings', value: totalBankBalances }
   ]);
-  const debtParts = composition(
+  const debtParts = totalDebt == null ? { segments: [] } : composition(
     (loans || []).filter(l => !l.is_paid_off).map(l => ({ key: String(l.id), label: l.name, value: l.currentBalance })),
     4
   );
@@ -75,16 +77,18 @@ const NetWorthSummary = ({ totalInvestments, totalDebt, totalPropertyValue = 0, 
       </div>
       <div className="financial-net-worth-item">
         <span className="financial-net-worth-label">Liabilities</span>
-        <span className="financial-net-worth-value negative">{formatCurrency(totalDebt)}</span>
+        <span className="financial-net-worth-value negative">
+          {totalDebt == null ? '—' : formatCurrency(totalDebt)}
+        </span>
         {debtParts.segments.length > 1 && <CompositionBar segments={debtParts.segments} label="Liabilities" palette="liabilities" />}
       </div>
       <div className="financial-net-worth-item net-worth">
         <span className="financial-net-worth-label">Net Worth</span>
         <span
           data-testid="net-worth-value"
-          className={`financial-net-worth-value ${isPositive ? 'positive' : 'negative'}`}
+          className={`financial-net-worth-value ${netWorth == null ? '' : isPositive ? 'positive' : 'negative'}`}
         >
-          {formatCurrency(netWorth)}
+          {netWorth == null ? '—' : formatCurrency(netWorth)}
         </span>
       </div>
     </div>
@@ -439,15 +443,18 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
     setLoading(true);
     setError(null);
     try {
-      const data = await getAllLoans();
+      const [data, debtTotal] = await Promise.all([
+        getAllLoans(),
+        getCurrentLoanDebtTotal().catch(err => {
+          logger.error('Error fetching exact loan debt total:', err);
+          return null;
+        })
+      ]);
       const loanList = data || [];
       setLoans(loanList);
       // Badge counts fill in when they arrive; the list and totals don't wait on one request per loan
       fetchFixedExpenseCounts(loanList);
-      const totalDebt = loanList
-        .filter(l => !l.is_paid_off)
-        .reduce((sum, l) => sum + (l.currentBalance || 0), 0);
-      if (onTotalDebtChange) onTotalDebtChange(totalDebt);
+      if (onTotalDebtChange) onTotalDebtChange(debtTotal?.totalOutstandingDebt ?? null);
       if (onTotalPropertyValueChange) onTotalPropertyValueChange(sumActivePropertyValue(loanList));
       if (onLoansChange) onLoansChange(loanList);
     } catch (err) {
@@ -1146,16 +1153,15 @@ const FinancialOverviewModal = ({
   // The header totals and the Overview tab share these lists
   const fetchTotals = useCallback(async () => {
     try {
-      const [loansData, investmentsData] = await Promise.all([
+      const [loansData, debtTotal, investmentsData] = await Promise.all([
         getAllLoans(),
+        getCurrentLoanDebtTotal(),
         getAllInvestments(),
       ]);
       setOverviewLoans(loansData || []);
       setOverviewInvestments(investmentsData || []);
       setOverviewError(false);
-      const debt = (loansData || [])
-        .filter(l => !l.is_paid_off)
-        .reduce((sum, l) => sum + (l.currentBalance || 0), 0);
+      const debt = debtTotal.totalOutstandingDebt;
       const assets = netWorthInvestmentTotal(investmentsData);
       if (!_testNetWorth) {
         setTotalDebt(debt);
@@ -1306,6 +1312,7 @@ const FinancialOverviewModal = ({
               <FinancialOverviewSummary
                 paymentMethods={creditCardMethods}
                 loans={overviewLoans}
+                loansTotal={totalDebt}
                 investments={overviewInvestments}
                 trackedAccounts={trackedAccounts}
                 highlightLoanIds={highlightLoanIds}

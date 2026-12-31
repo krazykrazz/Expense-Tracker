@@ -35,7 +35,7 @@ const TotalDebtView = ({ isOpen, onClose }) => {
 
 
   const calculateChange = (current, previous) => {
-    if (!previous) return null;
+    if (current == null || previous == null || previous === 0) return null;
     const change = current - previous;
     const percentChange = (change / previous) * 100;
     return { amount: change, percent: percentChange };
@@ -78,25 +78,29 @@ const TotalDebtView = ({ isOpen, onClose }) => {
                 <div className="total-debt-stat">
                   <span className="total-debt-stat-label">Current Total Debt</span>
                   <span className="total-debt-stat-value">
-                    {formatCurrency(debtHistory[debtHistory.length - 1].total_debt)}
+                    {debtHistory[debtHistory.length - 1].total_debt == null
+                      ? '—'
+                      : formatCurrency(debtHistory[debtHistory.length - 1].total_debt)}
                   </span>
                 </div>
                 <div className="total-debt-stat">
                   <span className="total-debt-stat-label">Starting Total Debt</span>
                   <span className="total-debt-stat-value">
-                    {formatCurrency(debtHistory[0].total_debt)}
+                    {debtHistory[0].total_debt == null ? '—' : formatCurrency(debtHistory[0].total_debt)}
                   </span>
                 </div>
                 <div className="total-debt-stat">
                   <span className="total-debt-stat-label">Total Reduction</span>
                   <span className="total-debt-stat-value total-debt-reduction">
-                    {formatCurrency(debtHistory[0].total_debt - debtHistory[debtHistory.length - 1].total_debt)}
+                    {debtHistory[0].total_debt == null || debtHistory[debtHistory.length - 1].total_debt == null
+                      ? '—'
+                      : formatCurrency(debtHistory[0].total_debt - debtHistory[debtHistory.length - 1].total_debt)}
                   </span>
                 </div>
                 <div className="total-debt-stat">
                   <span className="total-debt-stat-label">Active Loans</span>
                   <span className="total-debt-stat-value">
-                    {debtHistory[debtHistory.length - 1].loan_count}
+                    {debtHistory[debtHistory.length - 1].loan_count ?? '—'}
                   </span>
                 </div>
               </div>
@@ -121,18 +125,22 @@ const TotalDebtView = ({ isOpen, onClose }) => {
                       return (
                         <tr key={`${entry.year}-${entry.month}`}>
                           <td>{formatMonth(entry.year, entry.month)}</td>
-                          <td className="total-debt-amount">{formatCurrency(entry.total_debt)}</td>
+                          <td className="total-debt-amount">
+                            {entry.total_debt == null ? '—' : formatCurrency(entry.total_debt)}
+                          </td>
                           <td className={`total-debt-change ${change ? (change.amount < 0 ? 'negative' : 'positive') : ''}`}>
                             {change ? (
                               <>
                                 {change.amount < 0 ? '▼' : '▲'} {formatCurrency(Math.abs(change.amount))}
-                                <span className="total-debt-change-percent">
-                                  ({change.percent.toFixed(1)}%)
-                                </span>
+                                {change.percent != null && (
+                                  <span className="total-debt-change-percent">
+                                    ({change.percent.toFixed(1)}%)
+                                  </span>
+                                )}
                               </>
                             ) : '—'}
                           </td>
-                          <td>{entry.loan_count}</td>
+                          <td>{entry.loan_count ?? '—'}</td>
                         </tr>
                       );
                     })}

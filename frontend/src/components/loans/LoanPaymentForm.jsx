@@ -274,7 +274,10 @@ const LoanPaymentForm = ({
     : currentBalance;
 
   // Calculate new balance after payment using interest-aware balance
-  const newBalance = effectiveBalance - (parseFloat(amount) || 0);
+  const hasEffectiveBalance = effectiveBalance != null && Number.isFinite(Number(effectiveBalance));
+  const newBalance = hasEffectiveBalance
+    ? Number(effectiveBalance) - (parseFloat(amount) || 0)
+    : null;
 
   // Interest breakdown for mortgages
   const interestAccrued = (isMortgage && calculatedBalanceData?.interestAware)
@@ -284,8 +287,11 @@ const LoanPaymentForm = ({
   // Delta between override and projected balance (when override is provided)
   const overrideNum = parseFloat(balanceOverride);
   const hasOverrideValue = showOverride && balanceOverride !== '' && !isNaN(overrideNum) && overrideNum >= 0;
-  const projectedAfterPayment = Math.max(0, newBalance);
-  const overrideDelta = hasOverrideValue ? overrideNum - projectedAfterPayment : 0;
+  const projectedAfterPayment = newBalance == null ? null : Math.max(0, newBalance);
+  const overrideDelta = hasOverrideValue && projectedAfterPayment != null
+    ? overrideNum - projectedAfterPayment
+    : 0;
+  const formatOptionalCurrency = value => value == null ? '—' : formatCurrency(value);
 
   // Get suggestion source label
   const getSuggestionLabel = () => {
@@ -314,7 +320,7 @@ const LoanPaymentForm = ({
       <div className="loan-payment-balance-info">
         <div className="balance-row">
           <span className="balance-label">Current Balance:</span>
-          <span className="balance-value">{formatCurrency(effectiveBalance)}</span>
+          <span className="balance-value">{formatOptionalCurrency(effectiveBalance)}</span>
         </div>
         {isMortgage && interestAccrued > 0 && (
           <div className="balance-row interest-row">
@@ -328,7 +334,7 @@ const LoanPaymentForm = ({
           <div className="balance-row new-balance">
             <span className="balance-label">Projected After Payment:</span>
             <span className={`balance-value ${newBalance < 0 ? 'negative' : ''}`}>
-              {formatCurrency(projectedAfterPayment)}
+              {formatOptionalCurrency(projectedAfterPayment)}
             </span>
           </div>
         )}

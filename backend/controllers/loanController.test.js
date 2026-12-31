@@ -58,6 +58,49 @@ describe('loanController', () => {
     });
   });
 
+  describe('calculateScenario', () => {
+    it('uses the exact mortgage balance internally', async () => {
+      req.params.id = '1';
+      req.body = { extra_payment: 100 };
+      mortgageInsightsService.getMortgageInsights.mockResolvedValue({
+        currentStatus: { rate: 5, currentPayment: 1000, rateType: 'fixed' }
+      });
+      balanceCalculationService.calculateBalance.mockResolvedValue({
+        currentBalance: 200,
+        currentBalanceExact: '199.995'
+      });
+      mortgageInsightsService.calculateExtraPaymentScenario.mockReturnValue({ monthsSaved: 1 });
+
+      await loanController.calculateScenario(req, res);
+
+      expect(mortgageInsightsService.calculateExtraPaymentScenario).toHaveBeenCalledWith({
+        balance: '199.995',
+        rate: 5,
+        currentPayment: 1000,
+        extraPayment: 100,
+        rateType: 'fixed'
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('does not create a scenario from an unavailable balance', async () => {
+      req.params.id = '1';
+      req.body = { extra_payment: 100 };
+      mortgageInsightsService.getMortgageInsights.mockResolvedValue({
+        currentStatus: { rate: 5, currentPayment: 1000, rateType: 'fixed' }
+      });
+      balanceCalculationService.calculateBalance.mockResolvedValue({
+        currentBalance: null,
+        currentBalanceExact: null
+      });
+
+      await loanController.calculateScenario(req, res);
+
+      expect(mortgageInsightsService.calculateExtraPaymentScenario).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(409);
+    });
+  });
+
   describe('createLoan', () => {
     it('should create a regular loan with 201 status', async () => {
       req.body = {
@@ -287,6 +330,20 @@ describe('loanController', () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({ error: 'Internal server error' });
     });
+
+    it('should preserve a service conflict status and message', async () => {
+      req.params.id = '1';
+      req.body = { rate: 3.5 };
+      loanRepository.findById.mockResolvedValue({ id: 1, loan_type: 'mortgage' });
+      loanBalanceService.updateCurrentRate.mockRejectedValue(
+        Object.assign(new Error('Mortgage balance is unavailable'), { statusCode: 409 })
+      );
+
+      await loanController.updateCurrentRate(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Mortgage balance is unavailable' });
+    });
   });
 
   describe('markPaidOff', () => {
@@ -485,8 +542,11 @@ describe('loanController', () => {
       loanRepository.findById.mockResolvedValue(mockMortgage);
       loanService.updateMortgage.mockResolvedValue({ ...mockMortgage, estimated_property_value: 500000 });
       // Calculated (interest-aware) balance differs from the latest stored snapshot
-      balanceCalculationService.calculateBalance.mockResolvedValue({ currentBalance: 301234.56 });
-      loanRepository.getCurrentBalance.mockResolvedValue({ remaining_balance: 290000, rate: 5 });
+      balanceCalculationService.calculateBalance.mockResolvedValue({
+        currentBalance: 301234.56,
+        currentBalanceExact: '301234.56',
+        currentRate: 5
+      });
       mortgageService.calculateEquity.mockReturnValue({ equityAmount: 198765.44, equityPercentage: 39.75 });
     });
 
@@ -500,8 +560,10 @@ describe('loanController', () => {
       await loanController.updatePropertyValue(req, res);
 
       expect(loanService.updateMortgage).toHaveBeenCalledWith(1, { name: 'Home', estimated_property_value: 500000 });
-      expect(balanceCalculationService.calculateBalance).toHaveBeenCalledWith(1);
-      expect(mortgageService.calculateEquity).toHaveBeenCalledWith(500000, 301234.56);
+      expect(balanceCalculationService.calculateBalance).toHaveBeenCalledWith(
+        1, { includeExactBalance: true }
+      );
+      expect(mortgageService.calculateEquity).toHaveBeenCalledWith(500000, '301234.56');
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ currentBalance: 301234.56 }));
     });
@@ -514,6 +576,44 @@ describe('loanController', () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(loanService.updateMortgage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getAmortizationSchedule', () => {
+    it('uses the exact balance result without reconstructing an additional timeline', async () => {
+      req.params.id = '1';
+      loanRepository.findById.mockResolvedValue({
+        id: 1,
+        loan_type: 'mortgage',
+        amortization_period: 25,
+        payment_frequency: 'monthly',
+        rate_type: 'variable'
+      });
+      balanceCalculationService.calculateBalance.mockResolvedValue({
+        currentBalance: 301234.56,
+        currentBalanceExact: '301234.564',
+        currentRate: 5
+      });
+      mortgageService.getRemainingAmortizationMonths.mockReturnValue(120);
+      mortgageInsightsService.getCurrentLinkedPayment.mockResolvedValue(null);
+      mortgageService.generateAmortizationSchedule.mockReturnValue([]);
+      mortgageService.calculatePaymentAmountRounded.mockReturnValue(1000);
+
+      await loanController.getAmortizationSchedule(req, res);
+
+      expect(balanceCalculationService.getMortgageBalanceTimeline).not.toHaveBeenCalled();
+      expect(mortgageService.generateAmortizationSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({ balance: '301234.564', rate: 5 })
+      );
+      expect(mortgageService.calculatePaymentAmountRounded).toHaveBeenCalledWith(
+        expect.objectContaining({ balance: '301234.564', rate: 5 })
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+        currentBalance: 301234.56,
+        currentRate: 5,
+        paymentAmount: 1000
+      }));
     });
   });
 });

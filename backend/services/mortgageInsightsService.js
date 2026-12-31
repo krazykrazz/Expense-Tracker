@@ -11,6 +11,7 @@ const fixedExpenseRepository = require('../repositories/fixedExpenseRepository')
 const mortgageService = require('./mortgageService');
 const balanceCalculationService = require('./balanceCalculationService');
 const { calculateMonthlyInterest, periodicRate } = require('../utils/interestCalculation');
+const { round2 } = require('../utils/money');
 const logger = require('../config/logger');
 
 class MortgageInsightsService {
@@ -31,8 +32,19 @@ class MortgageInsightsService {
    * @returns {Object} { daily, weekly, monthly, annual, balance, rate }
    */
   calculateInterestBreakdown(balance, annualRate) {
+    if (balance == null || !isFinite(balance)) {
+      return {
+        daily: null,
+        weekly: null,
+        monthly: null,
+        annual: null,
+        balance: null,
+        rate: annualRate || 0
+      };
+    }
+
     // Handle edge cases: zero or invalid balance
-    if (!balance || balance <= 0 || !isFinite(balance)) {
+    if (balance <= 0) {
       return {
         daily: 0,
         weekly: 0,
@@ -50,7 +62,7 @@ class MortgageInsightsService {
         weekly: 0,
         monthly: 0,
         annual: 0,
-        balance: balance,
+        balance: round2(balance),
         rate: 0
       };
     }
@@ -72,7 +84,7 @@ class MortgageInsightsService {
       weekly: Math.round(weekly * 100) / 100,
       monthly,
       annual: Math.round(annual * 100) / 100,
-      balance: balance,
+      balance: round2(balance),
       rate: annualRate
     };
   }
@@ -88,10 +100,11 @@ class MortgageInsightsService {
    * @returns {Object} { payoffDate, totalMonths, totalInterest, totalPaid, isUnderpayment }
    */
   projectPayoff(params) {
-    const { balance, rate, paymentAmount, rateType = null } = params;
+    const { rate, paymentAmount, rateType = null } = params;
+    const balance = Number(params.balance);
 
     // Handle edge cases: invalid inputs
-    if (!balance || balance <= 0 || !isFinite(balance)) {
+    if (!Number.isFinite(balance) || balance <= 0) {
       return {
         payoffDate: new Date().toISOString().split('T')[0],
         totalMonths: 0,
@@ -363,18 +376,25 @@ class MortgageInsightsService {
       throw new Error('Insights are only available for mortgages');
     }
 
-    // Current balance from the interest-aware engine; rate from the latest snapshot
+    // Current balance from the interest-aware engine; use only rates effective by this month
     const balanceHistory = await loanBalanceRepository.findByLoan(mortgageId);
     const currentBalanceEntry = balanceHistory.length > 0 ? balanceHistory[0] : null;
-    const calc = await balanceCalculationService.calculateBalance(mortgageId);
+    const calc = await balanceCalculationService.calculateBalance(
+      mortgageId,
+      { includeExactBalance: true }
+    );
     const balance = calc.currentBalance;
-    const rate = currentBalanceEntry ? currentBalanceEntry.rate : (mortgage.fixed_interest_rate || 0);
+    const balanceExact = calc.currentBalanceExact ?? balance;
+    const now = new Date();
+    const rate = balanceCalculationService.resolveRateAtDate(
+      balanceHistory.slice().reverse(), now.getFullYear(), now.getMonth() + 1
+    ) ?? mortgage.fixed_interest_rate ?? 0;
     const rateType = mortgage.rate_type || 'fixed';
 
     // Minimum payment amortizes the balance over the months left in the amortization period
     const remainingMonths = mortgageService.getRemainingAmortizationMonths(mortgage);
-    const minimumPayment = mortgageService.calculatePaymentAmount({
-      balance,
+    const minimumPayment = balanceExact == null ? null : mortgageService.calculatePaymentAmountRounded({
+      balance: balanceExact,
       rate,
       amortizationYears: mortgage.amortization_period || 25,
       remainingMonths,
@@ -395,13 +415,13 @@ class MortgageInsightsService {
     }
 
     // Calculate interest breakdown
-    const interestBreakdown = this.calculateInterestBreakdown(balance, rate);
+    const interestBreakdown = this.calculateInterestBreakdown(balanceExact, rate);
 
     // Calculate projections (only if we have balance data)
     let projections = null;
-    if (balance > 0 && rate > 0) {
+    if (balanceExact > 0 && rate > 0) {
       projections = this.comparePaymentScenarios({
-        balance,
+        balance: balanceExact,
         rate,
         currentPayment,
         minimumPayment,
@@ -428,7 +448,7 @@ class MortgageInsightsService {
         rate,
         rateType,
         currentPayment,
-        minimumPayment: Math.round(minimumPayment * 100) / 100,
+        minimumPayment,
         remainingAmortizationMonths: remainingMonths,
         paymentSource,
         interestBreakdown

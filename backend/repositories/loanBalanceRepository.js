@@ -32,8 +32,10 @@ class LoanBalanceRepository {
     
     return new Promise((resolve, reject) => {
       const sql = `
-        INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO loan_balances (
+          loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `;
       
       const params = [
@@ -41,6 +43,7 @@ class LoanBalanceRepository {
         balanceEntry.year,
         balanceEntry.month,
         balanceEntry.remaining_balance,
+        balanceEntry.exact_remaining_balance ?? null,
         balanceEntry.rate,
         balanceEntry.source || 'manual'
       ];
@@ -123,7 +126,8 @@ class LoanBalanceRepository {
     return new Promise((resolve, reject) => {
       const sql = `
         UPDATE loan_balances 
-        SET year = ?, month = ?, remaining_balance = ?, rate = ?, source = ?, updated_at = CURRENT_TIMESTAMP
+        SET year = ?, month = ?, remaining_balance = ?, exact_remaining_balance = ?,
+            rate = ?, source = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
       `;
       
@@ -131,6 +135,7 @@ class LoanBalanceRepository {
         balanceEntry.year,
         balanceEntry.month,
         balanceEntry.remaining_balance,
+        balanceEntry.exact_remaining_balance ?? null,
         balanceEntry.rate,
         balanceEntry.source || 'manual',
         id
@@ -188,11 +193,14 @@ class LoanBalanceRepository {
     
     return new Promise((resolve, reject) => {
       const sql = `
-        INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO loan_balances (
+          loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(loan_id, year, month) 
         DO UPDATE SET 
           remaining_balance = excluded.remaining_balance,
+          exact_remaining_balance = excluded.exact_remaining_balance,
           rate = excluded.rate,
           source = excluded.source,
           updated_at = CURRENT_TIMESTAMP
@@ -203,6 +211,7 @@ class LoanBalanceRepository {
         balanceEntry.year,
         balanceEntry.month,
         balanceEntry.remaining_balance,
+        balanceEntry.exact_remaining_balance ?? null,
         balanceEntry.rate,
         balanceEntry.source || 'manual'
       ];
@@ -249,25 +258,84 @@ class LoanBalanceRepository {
 
   /**
    * Get every balance snapshot for every existing loan, with the loan's paid-off flag
-   * @returns {Promise<Array>} Array of {loan_id, is_paid_off, year, month, remaining_balance} sorted by loan then month
+   * @returns {Promise<Array>} Snapshots with loan status/type and source, sorted by loan then month
    */
-  async getAllSnapshotsWithLoanStatus() {
+  async getAllSnapshotsWithLoanStatus({ loanIds, throughYear, throughMonth } = {}) {
+    if (Array.isArray(loanIds) && loanIds.length === 0) return [];
     const db = await getDatabase();
     
     return new Promise((resolve, reject) => {
+      const filters = [];
+      const params = [];
+      if (Array.isArray(loanIds)) {
+        filters.push(`lb.loan_id IN (${loanIds.map(() => '?').join(', ')})`);
+        params.push(...loanIds);
+      }
+      if (Number.isInteger(throughYear) && Number.isInteger(throughMonth)) {
+        filters.push('(lb.year < ? OR (lb.year = ? AND lb.month <= ?))');
+        params.push(throughYear, throughYear, throughMonth);
+      }
       const sql = `
         SELECT 
           lb.loan_id,
           l.is_paid_off,
+          l.loan_type,
+          l.initial_balance,
+          l.start_date,
+          l.rate_type,
+          l.fixed_interest_rate,
           lb.year,
           lb.month,
-          lb.remaining_balance
+          lb.remaining_balance,
+          lb.exact_remaining_balance,
+          lb.rate,
+          lb.source
         FROM loan_balances lb
         INNER JOIN loans l ON lb.loan_id = l.id
+        ${filters.length ? `WHERE ${filters.join(' AND ')}` : ''}
         ORDER BY lb.loan_id ASC, lb.year ASC, lb.month ASC
       `;
       
-      db.all(sql, [], (err, rows) => {
+      db.all(sql, params, (err, rows) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve(rows || []);
+      });
+    });
+  }
+
+  /**
+   * Get only the snapshots that can affect a mortgage replay. An automatic snapshot that is valid,
+   * has no exact balance and repeats the previous rate is recalculated, so it is left out.
+   * @param {Object} options - { loanIds, throughYear, throughMonth }
+   * @returns {Promise<Array>} Snapshots sorted by loan then month
+   */
+  async getMortgageReplaySnapshots({ loanIds, throughYear, throughMonth }) {
+    if (loanIds.length === 0) return [];
+    const db = await getDatabase();
+
+    return new Promise((resolve, reject) => {
+      const sql = `
+        SELECT loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source
+        FROM (
+          SELECT
+            loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source,
+            LAG(rate) OVER (PARTITION BY loan_id ORDER BY year, month) AS previous_rate
+          FROM loan_balances
+          WHERE loan_id IN (${loanIds.map(() => '?').join(', ')})
+            AND (year < ? OR (year = ? AND month <= ?))
+        )
+        WHERE source != 'auto'
+          OR exact_remaining_balance IS NOT NULL
+          OR rate IS NOT previous_rate
+          OR typeof(remaining_balance) NOT IN ('integer', 'real')
+          OR ABS(remaining_balance) > 1.7976931348623157e308
+        ORDER BY loan_id, year, month
+      `;
+
+      db.all(sql, [...loanIds, throughYear, throughYear, throughMonth], (err, rows) => {
         if (err) {
           reject(err);
           return;
@@ -279,7 +347,7 @@ class LoanBalanceRepository {
 
   /**
    * Write a generated ('auto') snapshot. Never overwrites a user-entered ('manual') snapshot.
-   * @param {Object} entry - { loan_id, year, month, remaining_balance, rate }
+   * @param {Object} entry - { loan_id, year, month, remaining_balance, exact_remaining_balance, rate }
    * @returns {Promise<void>}
    */
   async upsertAuto(entry) {
@@ -287,19 +355,30 @@ class LoanBalanceRepository {
 
     return new Promise((resolve, reject) => {
       const sql = `
-        INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source)
-        VALUES (?, ?, ?, ?, ?, 'auto')
+        INSERT INTO loan_balances (
+          loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source
+        )
+        VALUES (?, ?, ?, ?, ?, ?, 'auto')
         ON CONFLICT(loan_id, year, month)
         DO UPDATE SET
           remaining_balance = excluded.remaining_balance,
+          exact_remaining_balance = excluded.exact_remaining_balance,
           rate = excluded.rate,
           updated_at = CURRENT_TIMESTAMP
         WHERE loan_balances.source = 'auto'
           AND (loan_balances.remaining_balance != excluded.remaining_balance
+            OR loan_balances.exact_remaining_balance IS NOT excluded.exact_remaining_balance
             OR loan_balances.rate != excluded.rate)
       `;
 
-      db.run(sql, [entry.loan_id, entry.year, entry.month, entry.remaining_balance, entry.rate], (err) => {
+      db.run(sql, [
+        entry.loan_id,
+        entry.year,
+        entry.month,
+        entry.remaining_balance,
+        entry.exact_remaining_balance ?? null,
+        entry.rate
+      ], (err) => {
         if (err) {
           reject(err);
           return;

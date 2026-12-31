@@ -4,7 +4,7 @@
  */
 
 import { API_ENDPOINTS } from '../config.js';
-import { apiGet, apiPost, apiDelete, logApiError } from '../utils/apiClient.js';
+import { apiGet, apiPost, apiPut, apiDelete, logApiError } from '../utils/apiClient.js';
 
 /**
  * Get balance history for a specific loan
@@ -51,6 +51,21 @@ export const createOrUpdateBalance = async (balanceData) => {
 };
 
 /**
+ * Update an existing balance entry
+ * @param {number} id - Balance entry ID
+ * @param {Object} balanceData - { loan_id, year, month, remaining_balance, rate }
+ * @returns {Promise<Object>} Updated balance entry
+ */
+export const updateBalance = async (id, balanceData) => {
+  try {
+    return await apiPut(`${API_ENDPOINTS.LOAN_BALANCES}/${id}`, balanceData, 'update balance');
+  } catch (error) {
+    logApiError('updating balance', error);
+    throw error;
+  }
+};
+
+/**
  * Delete a balance entry
  * @param {number} id - Balance entry ID
  * @returns {Promise<Object>} Success response
@@ -66,7 +81,7 @@ export const deleteBalance = async (id) => {
 
 /**
  * Get total debt over time across all active loans
- * @returns {Promise<Array>} Array of {year, month, total_debt, loan_count} objects
+ * @returns {Promise<Array>} Monthly totals; total_debt and loan_count can be null when a balance is unavailable
  */
 export const getTotalDebtOverTime = async () => {
   try {

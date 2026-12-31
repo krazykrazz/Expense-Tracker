@@ -8,10 +8,9 @@
  * a balance snapshot is created and subsequent calculateBalance() calls
  * use that snapshot as the anchor for interest accrual going forward.
  *
- * @invariant Balance Override Round Trip: For any mortgage and any non-negative
- * override value V, when a payment is created with balanceOverride: V, a balance
- * snapshot is created with remaining_balance = V, and all subsequent calls to
- * calculateBalance() use V as the anchor for interest accrual.
+ * @invariant Balance Override Round Trip: For any mortgage and non-negative
+ * override V with at most two decimal places, creating a payment with
+ * balanceOverride: V stores V as the snapshot and later calculations use it as anchor.
  */
 
 const fc = require('fast-check');
@@ -63,6 +62,7 @@ function createTestDatabase() {
           year INTEGER NOT NULL,
           month INTEGER NOT NULL,
           remaining_balance REAL NOT NULL CHECK(remaining_balance >= 0),
+          exact_remaining_balance TEXT,
           rate REAL NOT NULL CHECK(rate >= 0),
           source TEXT NOT NULL DEFAULT 'manual' CHECK(source IN ('manual', 'auto')),
           created_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -143,12 +143,11 @@ const mortgageArb = fc.record({
 });
 
 const paymentArb = fc.record({
-  amount: fc.double({ min: 500, max: 10000, noNaN: true, noDefaultInfinity: true })
+  amount: fc.integer({ min: 50000, max: 1000000 }).map(cents => cents / 100)
     .filter(n => isFinite(n) && n >= 500),
 });
 
-const overrideArb = fc.double({ min: 0, max: 2000000, noNaN: true, noDefaultInfinity: true })
-  .filter(n => isFinite(n) && n >= 0);
+const overrideArb = fc.integer({ min: 0, max: 200000000 }).map(cents => cents / 100);
 
 // ─── Property 4: Balance Override Round Trip ───
 
@@ -167,11 +166,9 @@ describe('LoanPaymentService Balance Override PBT', () => {
   /**
    * Property 4: Balance Override Round Trip
    *
-   * For any mortgage and any non-negative override value V, when a payment
-   * is created with balanceOverride: V, a balance snapshot shall be created
-   * with remaining_balance = V for the payment's year/month, and all subsequent
-   * calls to calculateBalance() shall use V as the anchor for interest accrual
-   * going forward.
+   * For any mortgage and non-negative override V with at most two decimal
+   * places, creating a payment with balanceOverride: V stores a snapshot with
+   * remaining_balance = V and later calculations use V as their interest anchor.
    *
    * Tag: Feature: mortgage-balance-interest-tracking, Property 4
    * **Validates: Requirements 2.2, 2.6**

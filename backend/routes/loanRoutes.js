@@ -1,9 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const loanController = require('../controllers/loanController');
+const { asyncHandler } = require('../middleware/errorHandler');
 
 // GET /api/loans - Get all loans with current balances
 router.get('/', loanController.getAllLoans);
+
+// GET /api/loans/current-debt-total - Exact active-loan total rounded to cents
+router.get('/current-debt-total', asyncHandler(loanController.getCurrentDebtTotal));
 
 // POST /api/loans - Create a new loan
 router.post('/', loanController.createLoan);

@@ -1,12 +1,15 @@
 const expenseRepository = require('../repositories/expenseRepository');
 const fixedExpenseRepository = require('../repositories/fixedExpenseRepository');
 const loanService = require('./loanService');
+const { round2, sumMoneyExact, subtractMoneyExact } = require('../utils/money');
 const investmentService = require('./investmentService');
 const allocationService = require('./allocationService');
 const budgetService = require('./budgetService');
 const { getDatabase } = require('../database/db');
 const { validateYearMonth } = require('../utils/validators');
 const { previousMonth } = require('../utils/monthlyRows');
+
+const isFiniteMoneyAmount = value => value != null && Number.isFinite(Number(value));
 
 /**
  * The first date of a year and of the next one, for `date >= ? AND date < ?`. Unlike `strftime('%Y', date) = ?`
@@ -81,6 +84,10 @@ class ExpenseAggregationService {
     
     // Calculate total outstanding debt from active loans
     const totalOutstandingDebt = loanService.calculateTotalOutstandingDebt(loans);
+    const displayedLoans = loans.map(loan => ({
+      ...loan,
+      currentBalance: loan.currentBalance == null ? null : round2(loan.currentBalance)
+    }));
     
     // Calculate total investment value from all investments
     const totalInvestmentValue = investmentService.calculateTotalInvestmentValue(investments);
@@ -119,7 +126,7 @@ class ExpenseAggregationService {
       plannedAllocations,
       plannedBudgets,
       plannedUnassigned,
-      loans,
+      loans: displayedLoans,
       totalOutstandingDebt,
       investments,
       totalInvestmentValue
@@ -188,11 +195,26 @@ class ExpenseAggregationService {
 
     // Calculate net worth components
     // An RESP is money set aside for the children, so it is not part of net worth
-    const totalAssets = yearEndInvestments
+    const includedInvestments = yearEndInvestments
       .filter(inv => !investmentService.EXCLUDED_FROM_NET_WORTH.includes(inv.investment_type))
-      .reduce((sum, inv) => sum + inv.value, 0);
-    const totalLiabilities = yearEndLoans.reduce((sum, loan) => sum + loan.remaining_balance, 0);
-    const netWorth = totalAssets - totalLiabilities;
+    const validInvestments = includedInvestments.filter(inv => isFiniteMoneyAmount(inv.value));
+    const reconstructedYearEndLoans = await loanService.getYearEndLoansWithAccruedMortgageBalances(
+      yearEndLoans, year
+    );
+    const validYearEndLoans = reconstructedYearEndLoans.filter(loan =>
+      !loan.hasNonFiniteBalance &&
+      isFiniteMoneyAmount(loan.exact_remaining_balance ?? loan.remaining_balance)
+    );
+    const exactTotalAssets = sumMoneyExact(validInvestments.map(inv => inv.value));
+    const exactTotalLiabilities = sumMoneyExact(validYearEndLoans.map(
+      loan => loan.exact_remaining_balance ?? loan.remaining_balance
+    ));
+    const hasNonFiniteNetWorthValue =
+      validInvestments.length !== includedInvestments.length ||
+      validYearEndLoans.length !== reconstructedYearEndLoans.length;
+    const totalAssets = round2(exactTotalAssets);
+    const totalLiabilities = round2(exactTotalLiabilities);
+    const netWorth = round2(subtractMoneyExact(exactTotalAssets, exactTotalLiabilities));
 
     // Build summary from fetched data
     const summary = this._buildAnnualSummary(
@@ -212,6 +234,7 @@ class ExpenseAggregationService {
       netWorth,
       totalAssets,
       totalLiabilities,
+      ...(hasNonFiniteNetWorthValue ? { hasNonFiniteNetWorthValue: true } : {}),
       transactionCount
     };
   }
@@ -284,7 +307,8 @@ class ExpenseAggregationService {
     return new Promise((resolve, reject) => {
       // Try to get December balances first
       const decemberQuery = `
-        SELECT lb.*, l.name as loan_name
+        SELECT lb.*, l.name as loan_name, l.loan_type, l.initial_balance, l.start_date,
+               l.rate_type, l.fixed_interest_rate
         FROM loan_balances lb
         JOIN loans l ON lb.loan_id = l.id
         WHERE lb.year = ? AND lb.month = 12
@@ -305,7 +329,8 @@ class ExpenseAggregationService {
         
         // Otherwise, get the most recent balance for each loan in that year
         const fallbackQuery = `
-          SELECT lb.*, l.name as loan_name
+          SELECT lb.*, l.name as loan_name, l.loan_type, l.initial_balance, l.start_date,
+                 l.rate_type, l.fixed_interest_rate
           FROM loan_balances lb
           JOIN loans l ON lb.loan_id = l.id
           WHERE lb.year = ?

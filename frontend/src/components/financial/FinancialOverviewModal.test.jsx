@@ -29,6 +29,7 @@ vi.mock('../../utils/logger', () => ({
 // Mock APIs
 vi.mock('../../services/loanApi', () => ({
   getAllLoans: vi.fn(),
+  getCurrentLoanDebtTotal: vi.fn(),
   createLoan: vi.fn(),
   updateLoan: vi.fn(),
   deleteLoan: vi.fn()
@@ -161,6 +162,7 @@ beforeEach(() => {
   localStorage.clear();
 
   loanApi.getAllLoans.mockResolvedValue(mockLoans);
+  loanApi.getCurrentLoanDebtTotal.mockResolvedValue({ totalOutstandingDebt: 10000 });
   fixedExpenseApi.getFixedExpensesByLoan.mockResolvedValue([]);
   investmentApi.getAllInvestments.mockResolvedValue(mockInvestments);
   paymentMethodApi.getPaymentMethods.mockResolvedValue(mockPaymentMethods);
@@ -182,6 +184,27 @@ afterEach(() => {
 });
 
 describe('FinancialOverviewModal', () => {
+  it('keeps the server debt total when the Loans tab reloads individually rounded balances', async () => {
+    loanApi.getAllLoans.mockResolvedValue([
+      { ...mockLoans[0], id: 1, currentBalance: 0.01 },
+      { ...mockLoans[0], id: 2, name: 'Synthetic second loan', currentBalance: 0.01 }
+    ]);
+    loanApi.getCurrentLoanDebtTotal.mockResolvedValue({ totalOutstandingDebt: 0.01 });
+    investmentApi.getAllInvestments.mockResolvedValue([]);
+
+    render(<FinancialOverviewModal {...defaultProps} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('overview-loans')
+        .querySelector('.fo-summary-block-total').textContent).toBe('$0.01');
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /Loans/ }));
+    await screen.findByTestId('loans-section');
+    await waitFor(() => expect(loanApi.getCurrentLoanDebtTotal).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Liabilities').nextElementSibling).toHaveTextContent('$0.01');
+  });
+
   describe('Rendering', () => {
     it('should not render when isOpen is false', () => {
       render(<FinancialOverviewModal {...defaultProps} isOpen={false} />);
@@ -223,6 +246,20 @@ describe('FinancialOverviewModal', () => {
         expect(screen.getByText('Car Loan')).toBeInTheDocument();
         expect(screen.getByText('My TFSA')).toBeInTheDocument();
       });
+    });
+
+    it('shows unavailable loan balances instead of zero in rows and liabilities', async () => {
+      loanApi.getAllLoans.mockResolvedValue([
+        { ...mockLoans[0], currentBalance: null, loan_type: 'mortgage', estimated_property_value: 200 }
+      ]);
+      loanApi.getCurrentLoanDebtTotal.mockResolvedValue({ totalOutstandingDebt: null });
+
+      render(<FinancialOverviewModal {...defaultProps} />);
+
+      const loansSection = await screen.findByTestId('overview-loans');
+      expect(loansSection).toHaveTextContent('—');
+      expect(loansSection).not.toHaveTextContent('$0.00');
+      expect(screen.getByText('Liabilities').nextElementSibling).toHaveTextContent('—');
     });
   });
 
@@ -279,6 +316,20 @@ describe('FinancialOverviewModal', () => {
         const netWorthEl = screen.getByTestId('net-worth-value');
         expect(netWorthEl.classList.contains('negative')).toBe(true);
       });
+    });
+
+    it('does not present net worth when any active loan balance is unavailable', async () => {
+      render(
+        <FinancialOverviewModal
+          {...defaultProps}
+          _testNetWorth={{ totalInvestments: 25000, totalDebt: null }}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('net-worth-value')).toHaveTextContent('—');
+      });
+      expect(document.querySelector('.financial-net-worth-value.negative')).toHaveTextContent('—');
     });
   });
 
@@ -1087,6 +1138,7 @@ describe('FinancialOverviewModal', () => {
         mortgage,
         { ...mortgage, id: 8, name: 'Old House', is_paid_off: true, currentBalance: 0, estimated_property_value: 999999 }
       ]);
+      loanApi.getCurrentLoanDebtTotal.mockResolvedValue({ totalOutstandingDebt: 300000 });
       render(<FinancialOverviewModal {...defaultProps} />);
 
       // Assets: 25000 investments + 500000 property; liabilities: 300000

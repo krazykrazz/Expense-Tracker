@@ -135,4 +135,19 @@ describe('MortgageKpiStrip', () => {
     const equityDt = screen.getByText('Equity');
     expect(equityDt.nextElementSibling.textContent).toBe('—');
   });
+
+  it('does not substitute the opening balance when the calculated balance is unavailable', () => {
+    render(
+      <MortgageKpiStrip
+        loanData={fullLoanData}
+        calculatedBalanceData={{ currentBalance: null }}
+        insights={fullInsights}
+        insightsLoading={false}
+        paymentDueDay={null}
+      />
+    );
+
+    expect(screen.getByText('Current Balance').nextElementSibling.textContent).toBe('—');
+    expect(screen.getByText('Equity').nextElementSibling.textContent).toBe('—');
+  });
 });

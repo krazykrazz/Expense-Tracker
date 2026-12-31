@@ -58,7 +58,7 @@ Complete list of mounted endpoints. Paths are relative to the server root. Detai
 | GET | `/api/expenses/count` | Lightweight expense count |
 | GET | `/api/expenses/places` | Distinct place names |
 | GET | `/api/expenses/suggest-category` | Suggested category for a place |
-| GET | `/api/expenses/summary` | Monthly summary data |
+| GET | `/api/expenses/summary` | Monthly summary data; loan balances are as of the end of the requested month (later payments are not subtracted); mortgage loans include `currentEquity` calculated from the exact balance; `totalOutstandingDebt` is `null` when an active loan balance is unavailable |
 | GET | `/api/expenses/annual-summary` | Annual summary data |
 | GET | `/api/expenses/tax-deductible` | Tax-deductible expenses summary |
 | GET | `/api/expenses/tax-deductible/summary` | Lightweight tax-deductible summary (year-over-year) |
@@ -140,7 +140,8 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/loans` | All loans with current balances |
+| GET | `/api/loans` | All loans with current balances; mortgages include `currentEquity` calculated from the exact balance; an unavailable legacy balance is `null` |
+| GET | `/api/loans/current-debt-total` | Current active-loan debt, summed at full precision and rounded once; `totalOutstandingDebt` is `null` if any active balance is unavailable |
 | POST | `/api/loans` | Create a loan |
 | PUT | `/api/loans/:id` | Update a loan |
 | DELETE | `/api/loans/:id` | Delete a loan |
@@ -151,7 +152,7 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | GET | `/api/loans/:id/equity-history` | Equity history (mortgage) |
 | GET | `/api/loans/:id/insights` | Mortgage insights |
 | POST | `/api/loans/:id/insights/scenario` | What-if scenario |
-| GET | `/api/loans/:loanId/loan-payments` | Loan payments, newest first, each with `bankConfirmation` (`{ landedDate, amount, plannedAmount, name, fixedExpenseName }`, or `null`): the bank payment that confirmed the loan's fixed expense and is this payment (Import Inbox, spec 3.5) |
+| GET | `/api/loans/:loanId/loan-payments` | Loan payments, newest first, each with `bankConfirmation` (`{ landedDate, amount, plannedAmount, name, fixedExpenseName }`, or `null`): the bank payment that confirmed the loan's fixed expense and is this payment (Import Inbox, spec 3.5). A legacy non-finite amount is returned as `amount: null` with `hasNonFinitePaymentAmount: true` so the row remains removable. |
 | GET | `/api/loans/:loanId/loan-payments/:paymentId` | One loan payment |
 | POST | `/api/loans/:loanId/loan-payments` | Create a loan payment |
 | POST | `/api/loans/:loanId/loan-payments/auto-log` | Auto-log a payment from a linked fixed expense |
@@ -162,9 +163,9 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | GET | `/api/loans/:loanId/payment-suggestion` | Suggested payment amount |
 | GET | `/api/loans/:loanId/migrate-balances/preview` | Preview balance-entry → payment migration |
 | POST | `/api/loans/:loanId/migrate-balances` | Migrate balance entries to payments |
-| GET | `/api/loan-balances/:loanId` | Balance entry history |
+| GET | `/api/loan-balances/:loanId` | Balance entry history; a non-finite legacy balance is returned as `remaining_balance: null` with `hasNonFiniteBalance: true` so the row remains identifiable and removable |
 | GET | `/api/loan-balances/:loanId/:year/:month` | Balance entry for a month |
-| GET | `/api/loan-balances/total/history` | Total debt over time |
+| GET | `/api/loan-balances/total/history` | Total debt over time; `total_debt` and `loan_count` are null for months with unavailable legacy balances |
 | POST | `/api/loan-balances` | Create or update a balance entry |
 | PUT | `/api/loan-balances/:id` | Update a balance entry |
 | DELETE | `/api/loan-balances/:id` | Delete a balance entry |
@@ -1886,10 +1887,10 @@ Record a new loan payment.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| amount | number | Yes | Payment amount (must be positive) |
+| amount | number | Yes | Positive payment amount with at most two decimal places. Existing stored sub-cent payments are not rewritten. |
 | payment_date | string | Yes | Payment date (YYYY-MM-DD, not future) |
 | notes | string | No | Optional notes |
-| balanceOverride | number | No | Actual remaining balance from mortgage statement (mortgages only, must be non-negative). Stored as a user-entered (`manual`) balance for the payment's month that anchors later months. Silently ignored for non-mortgage loans. |
+| balanceOverride | number | No | Actual remaining balance from mortgage statement (mortgages only, must be non-negative with at most two decimal places). Stored as a user-entered (`manual`) balance for the payment's month that anchors later months. Silently ignored for non-mortgage loans. |
 
 **Side Effects (Mortgages):**
 - The generated (`auto`) monthly balance snapshots are rebuilt from the payment's month through the current month. Non-fatal — if the rebuild fails, the payment still succeeds.
@@ -1913,6 +1914,8 @@ HTTP/1.1 201 Created
 HTTP/1.1 400 Bad Request
 { "error": "Payment amount must be a positive number" }
 ```
+
+Amounts with more than two decimal places are also rejected.
 
 ```json
 HTTP/1.1 400 Bad Request
@@ -1954,6 +1957,9 @@ HTTP/1.1 200 OK
 }
 ```
 
+If a legacy stored amount is non-finite, that payment is returned with `amount: null` and
+`hasNonFinitePaymentAmount: true`; its ID and other fields remain available for deletion.
+
 ---
 
 ### 3. Update Payment
@@ -1974,7 +1980,7 @@ Update an existing payment entry.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| amount | number | Yes | Payment amount (must be positive) |
+| amount | number | Yes | Positive payment amount with at most two decimal places. An unchanged legacy sub-cent amount may remain unchanged; editing it to a different amount with more than two decimal places is rejected. |
 | payment_date | string | Yes | Payment date (YYYY-MM-DD, not future) |
 | notes | string | No | Optional notes |
 | balanceOverride | number | No | Same behavior as Create Payment (mortgages only) |
@@ -2523,6 +2529,7 @@ Range views compare planned savings with what was actually saved (income − fix
 
 - `GET /api/analytics/period-summary`: `totals.plannedSavings` and `totals.plannedSavingsRate` (see below).
 - `GET /api/expenses/annual-summary`: `totalPlannedSavings` and `monthlyTotals[].plannedSavings`.
+- When a legacy investment or loan balance is non-finite, the annual summary excludes that value from net worth and includes `hasNonFiniteNetWorthValue: true`.
 - `GET /api/budgets/history`: `plannedSavings` = `{ history: [{ year, month, planned, saved, met }], totalPlanned, totalSaved, successRate }`. `met` is `null` for months without a plan; the totals and `successRate` only cover planned months (`successRate` is `null` when none).
 
 ---

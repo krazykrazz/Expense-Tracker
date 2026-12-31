@@ -17,7 +17,12 @@ describe('PaymentBalanceChart', () => {
   const defaultProps = {
     payments: mockPayments,
     initialBalance: 10000,
-    loanName: 'Test Loan'
+    loanName: 'Test Loan',
+    serverHistory: [
+      { id: 1, runningBalance: 9500 },
+      { id: 2, runningBalance: 9000 },
+      { id: 3, runningBalance: 8500 }
+    ]
   };
 
   describe('Requirement 7.1: Balance reduction chart', () => {
@@ -148,11 +153,50 @@ describe('PaymentBalanceChart', () => {
     });
   });
 
+  it('does not chart payments with invalid legacy amounts', () => {
+    const { container } = render(<PaymentBalanceChart
+      {...defaultProps}
+      payments={[{
+        id: 1,
+        amount: null,
+        payment_date: '2024-01-15',
+        hasNonFinitePaymentAmount: true
+      }]}
+    />);
+
+    expect(screen.getByText(/Payment history includes an invalid amount/)).toBeInTheDocument();
+    expect(container.querySelector('svg')).not.toBeInTheDocument();
+  });
+
+  it('does not infer balances when authoritative history is missing or unavailable', () => {
+    const { container } = render(<PaymentBalanceChart {...defaultProps} serverHistory={null} />);
+
+    expect(screen.getByText('Balance history is unavailable, so the chart cannot be shown.'))
+      .toBeInTheDocument();
+    expect(container.querySelector('svg')).not.toBeInTheDocument();
+
+    const withUnknownBalance = render(
+      <PaymentBalanceChart
+        {...defaultProps}
+        serverHistory={[
+          { id: 1, runningBalance: 9500 },
+          { id: 2, runningBalance: null },
+          { id: 3, runningBalance: 8500 }
+        ]}
+      />
+    );
+    expect(withUnknownBalance.container.querySelector('svg')).not.toBeInTheDocument();
+  });
+
   describe('Edge cases', () => {
     it('handles single payment correctly', () => {
       const singlePayment = [{ id: 1, amount: 1000, payment_date: '2024-01-15', notes: null }];
       
-      render(<PaymentBalanceChart payments={singlePayment} initialBalance={10000} />);
+      render(<PaymentBalanceChart
+        payments={singlePayment}
+        initialBalance={10000}
+        serverHistory={[{ id: 1, runningBalance: 9000 }]}
+      />);
       
       expect(screen.getByText('Balance Over Time')).toBeInTheDocument();
       expect(screen.getByText('10.0%')).toBeInTheDocument(); // 1000/10000 = 10%
@@ -163,8 +207,28 @@ describe('PaymentBalanceChart', () => {
         { id: 1, amount: 6000, payment_date: '2024-01-15', notes: null },
         { id: 2, amount: 6000, payment_date: '2024-02-15', notes: null }
       ];
-      
+
       const { container } = render(<PaymentBalanceChart payments={largePayments} initialBalance={10000} />);
+
+      expect(container.querySelector('svg')).not.toBeInTheDocument();
+    });
+
+    it('uses authoritative balances when payments exceed the initial balance', () => {
+      const largePayments = [
+        { id: 1, amount: 6000, payment_date: '2024-01-15', notes: null },
+        { id: 2, amount: 6000, payment_date: '2024-02-15', notes: null }
+      ];
+
+      const { container } = render(
+        <PaymentBalanceChart
+          payments={largePayments}
+          initialBalance={10000}
+          serverHistory={[
+            { id: 1, runningBalance: 4000 },
+            { id: 2, runningBalance: 0 }
+          ]}
+        />
+      );
       
       // Paid off is capped at 100% once the balance reaches zero
       expect(screen.getByText('100.0%')).toBeInTheDocument();
@@ -174,7 +238,7 @@ describe('PaymentBalanceChart', () => {
     });
 
     it('handles zero initial balance', () => {
-      render(<PaymentBalanceChart payments={mockPayments} initialBalance={0} />);
+      render(<PaymentBalanceChart {...defaultProps} initialBalance={0} />);
       
       // Should still render without errors
       expect(screen.getByText('Balance Over Time')).toBeInTheDocument();
@@ -188,11 +252,39 @@ describe('PaymentBalanceChart', () => {
       ];
       
       const { container } = render(
-        <PaymentBalanceChart payments={unorderedPayments} initialBalance={10000} />
+        <PaymentBalanceChart
+          payments={unorderedPayments}
+          initialBalance={10000}
+          serverHistory={[
+            { id: 1, runningBalance: 9900 },
+            { id: 2, runningBalance: 9700 },
+            { id: 3, runningBalance: 9400 }
+          ]}
+        />
       );
       
       // Chart should render without errors
       expect(container.querySelector('svg')).toBeInTheDocument();
+    });
+
+    it('orders same-day payments by ID to match server balance history', () => {
+      const sameDayPayments = [
+        { id: 2, amount: 100, payment_date: '2024-01-15', notes: null },
+        { id: 1, amount: 100, payment_date: '2024-01-15', notes: null }
+      ];
+      const { container } = render(
+        <PaymentBalanceChart
+          payments={sameDayPayments}
+          initialBalance={1000}
+          serverHistory={[
+            { id: 1, runningBalance: 900 },
+            { id: 2, runningBalance: 800 }
+          ]}
+        />
+      );
+
+      expect(container.querySelector('.chart-summary-stat:nth-child(2) .chart-summary-value'))
+        .toHaveTextContent('$800.00');
     });
   });
 

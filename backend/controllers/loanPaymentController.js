@@ -15,6 +15,13 @@ const migrationService = require('../services/migrationService');
 const autoPaymentLoggerService = require('../services/autoPaymentLoggerService');
 const { sendServerError } = require('../middleware/errorHandler');
 
+function parseBalanceOverride(value) {
+  if (value == null || value === '') return undefined;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim() !== '') return value;
+  return Number.NaN;
+}
+
 /**
  * Create a new payment entry for a loan
  * POST /api/loans/:loanId/loan-payments
@@ -36,7 +43,7 @@ async function createPayment(req, res) {
       amount,
       payment_date,
       notes,
-      balanceOverride: balanceOverride != null && balanceOverride !== '' ? parseFloat(balanceOverride) : undefined
+      balanceOverride: parseBalanceOverride(balanceOverride)
     });
     
     res.status(201).json(payment);
@@ -69,7 +76,11 @@ async function getPayments(req, res) {
     }
     
     const payments = await loanPaymentService.getPayments(loanId);
-    res.status(200).json(payments);
+    res.status(200).json(payments.map(payment => (
+      payment.amount != null && Number.isFinite(Number(payment.amount))
+        ? payment
+        : { ...payment, amount: null, hasNonFinitePaymentAmount: true }
+    )));
   } catch (error) {
     if (error.message === 'Loan not found') {
       return res.status(404).json({ error: error.message });
@@ -148,7 +159,7 @@ async function updatePayment(req, res) {
       amount,
       payment_date,
       notes,
-      balanceOverride: balanceOverride != null && balanceOverride !== '' ? parseFloat(balanceOverride) : undefined
+      balanceOverride: parseBalanceOverride(balanceOverride)
     });
     
     if (!updatedPayment) {
@@ -310,6 +321,9 @@ async function previewMigration(req, res) {
     if (error.message === 'Migration is only available for loans and mortgages') {
       return res.status(400).json({ error: error.message });
     }
+    if (error.statusCode && error.expose) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     sendServerError(req, res, error);
   }
 }
@@ -337,6 +351,9 @@ async function migrateBalances(req, res) {
     if (error.message === 'Migration is only available for loans and mortgages') {
       return res.status(400).json({ error: error.message });
     }
+    if (error.statusCode && error.expose) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     sendServerError(req, res, error);
   }
 }
@@ -349,7 +366,7 @@ async function migrateBalances(req, res) {
  * Creates a loan payment entry using the linked fixed expense's amount and due date.
  * _Requirements: 4.4_
  */
-async function autoLogPayment(req, res) {
+async function autoLogPayment(req, res, next) {
   try {
     const loanId = parseInt(req.params.loanId);
     
@@ -386,15 +403,9 @@ async function autoLogPayment(req, res) {
     const payment = await autoPaymentLoggerService.autoLogFromSuggestion(
       fixedExpenseId,
       yearNum,
-      monthNum
+      monthNum,
+      loanId
     );
-    
-    // Verify the payment was created for the correct loan
-    if (payment.loan_id !== loanId) {
-      return res.status(400).json({ 
-        error: 'Fixed expense is not linked to this loan' 
-      });
-    }
     
     res.status(201).json(payment);
   } catch (error) {
@@ -404,6 +415,9 @@ async function autoLogPayment(req, res) {
     if (error.message === 'Cannot auto-log payment for a paid-off loan' ||
         error.message === 'A payment already exists for this loan this month') {
       return res.status(400).json({ error: error.message });
+    }
+    if (error.statusCode && error.expose) {
+      return next(error);
     }
     sendServerError(req, res, error);
   }

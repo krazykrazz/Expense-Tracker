@@ -16,6 +16,7 @@ const loanPaymentService = require('./loanPaymentService');
 const logger = require('../config/logger');
 const plaidConfig = require('../config/plaid');
 const plaidRepository = require('../repositories/plaidRepository');
+const { fail } = require('../utils/httpError');
 
 /**
  * Note prefix for auto-logged payments
@@ -48,7 +49,7 @@ class AutoPaymentLoggerService {
    * @returns {Promise<Object>} Created loan payment entry
    * _Requirements: 4.2, 4.3, 4.4, 4.6_
    */
-  async createPaymentFromFixedExpense(fixedExpense, paymentDate) {
+  async createPaymentFromFixedExpense(fixedExpense, paymentDate, expectedLoanId = null) {
     // Validate fixed expense has required fields
     if (!fixedExpense) {
       throw new Error('Fixed expense is required');
@@ -57,10 +58,15 @@ class AutoPaymentLoggerService {
     if (!fixedExpense.linked_loan_id) {
       throw new Error('Fixed expense must be linked to a loan');
     }
+    if (expectedLoanId != null &&
+        Number(fixedExpense.linked_loan_id) !== Number(expectedLoanId)) {
+      throw fail('Fixed expense is not linked to this loan', 400);
+    }
     
     if (fixedExpense.amount === undefined || fixedExpense.amount === null) {
       throw new Error('Fixed expense must have an amount');
     }
+    loanPaymentService.validatePaymentAmount(fixedExpense.amount);
     
     if (!paymentDate) {
       throw new Error('Payment date is required');
@@ -241,7 +247,7 @@ class AutoPaymentLoggerService {
    * @param {number} month - Month (1-12)
    * @returns {Promise<Object>} Created loan payment entry
    */
-  async autoLogFromSuggestion(fixedExpenseId, year, month) {
+  async autoLogFromSuggestion(fixedExpenseId, year, month, expectedLoanId = null) {
     // Get the linked fixed expenses for the month
     const linkedExpenses = await fixedExpenseRepository.getLinkedFixedExpensesForMonth(year, month);
     
@@ -250,6 +256,9 @@ class AutoPaymentLoggerService {
     
     if (!expense) {
       throw new Error('Fixed expense not found or not linked to a loan');
+    }
+    if (expectedLoanId != null && Number(expense.loan_id) !== Number(expectedLoanId)) {
+      throw fail('Fixed expense is not linked to this loan', 400);
     }
     
     if (expense.is_paid_off === 1) {
@@ -280,7 +289,7 @@ class AutoPaymentLoggerService {
       amount: expense.amount,
       name: expense.fixed_expense_name,
       fixed_expense_id: fixedExpenseId
-    }, paymentDate);
+    }, paymentDate, expectedLoanId);
 
     return payment;
   }

@@ -104,6 +104,20 @@ describe('what the Inbox offers on a fixed expense linked to a loan', () => {
 });
 
 describe('confirming a fixed expense linked to a loan', () => {
+  test('a sub-cent bank amount is rejected before the fixed expense or loan payment changes', async () => {
+    const loan = await addLoan();
+    const fixed = await addFixed({ loanId: loan });
+    const id = await stage('t-sub-cent', { amount: 10.125 });
+
+    await expect(plaidReviewService.matchToFixedExpense(id, fixed, null, { loanPayment: 'log' }))
+      .rejects.toMatchObject({ statusCode: 400, message: 'Payment amount must have at most two decimal places' });
+
+    expect(await statusOf(id)).toBe('new');
+    expect((await get('SELECT amount FROM fixed_expenses WHERE id = ?', [fixed])).amount).toBe(1500);
+    expect(await paymentsOf(loan)).toEqual([]);
+    expect(await linkOf(fixed)).toBeUndefined();
+  });
+
   test('recording the payment: at the bank date and amount, shown as from the bank in the payment history', async () => {
     const loan = await addLoan({ name: 'HELOC', type: 'line_of_credit' });
     const interest = await addFixed({ name: 'HELOC interest', amount: 17.47, dueDay: 25, loanId: loan });

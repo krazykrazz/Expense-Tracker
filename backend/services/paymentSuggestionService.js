@@ -19,7 +19,7 @@ const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const balanceCalculationService = require('./balanceCalculationService');
 const mortgageService = require('./mortgageService');
 const mortgageInsightsService = require('./mortgageInsightsService');
-const { periodicRate } = require('../utils/interestCalculation');
+const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 const logger = require('../config/logger');
 
 class PaymentSuggestionService {
@@ -77,13 +77,23 @@ class PaymentSuggestionService {
 
     // Priority 2: calculate from interest-aware balance + rate + amortization
     try {
-      const calcResult = await balanceCalculationService.calculateBalance(mortgageId);
+      const calcResult = await balanceCalculationService.calculateBalance(
+        mortgageId,
+        { includeExactBalance: true }
+      );
+      const balance = calcResult.currentBalanceExact ?? calcResult.currentBalance;
 
-      if (calcResult.interestAware && calcResult.currentBalance > 0) {
-        const balance = calcResult.currentBalance;
+      if (calcResult.interestAware && balance > 0) {
 
         const snapshots = await loanBalanceRepository.getBalanceHistory(mortgageId);
-        let annualRate = snapshots.length > 0 ? snapshots[snapshots.length - 1].rate : null;
+        const now = new Date();
+        const currentMonthIndex = now.getFullYear() * 12 + now.getMonth();
+        const currentSnapshot = snapshots.reduce((latest, snapshot) => {
+          const index = snapshot.year * 12 + snapshot.month - 1;
+          if (index > currentMonthIndex || (latest && index <= latest.index)) return latest;
+          return { index, rate: snapshot.rate };
+        }, null);
+        let annualRate = currentSnapshot?.rate ?? loan.currentRate ?? null;
         if (annualRate == null && loan.fixed_interest_rate) {
           annualRate = loan.fixed_interest_rate;
         }
@@ -92,14 +102,14 @@ class PaymentSuggestionService {
           const remainingMonths = mortgageService.getRemainingAmortizationMonths(loan);
 
           if (remainingMonths) {
-            const payment = mortgageService.calculatePaymentAmount({
+            const payment = mortgageService.calculatePaymentAmountRounded({
               balance,
               rate: annualRate,
               remainingMonths,
               paymentFrequency: 'monthly',
               rateType: loan.rate_type
             });
-            const rounded = Math.round(payment * 100) / 100;
+            const rounded = payment;
 
             if (isFinite(rounded) && rounded > 0) {
               return {
@@ -112,7 +122,7 @@ class PaymentSuggestionService {
           }
 
           // If no amortization period, suggest interest-only as a minimum
-          const interestOnly = Math.round(balance * periodicRate(annualRate, 12, loan.rate_type) * 100) / 100;
+          const interestOnly = calculateMonthlyInterest(balance, annualRate, loan.rate_type);
 
           if (interestOnly > 0) {
             return {

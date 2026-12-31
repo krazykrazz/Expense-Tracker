@@ -145,6 +145,22 @@ describe('MortgageTabbedContent', () => {
     ).toBeInTheDocument();
   });
 
+  it('does not show a calculated payment note when the payment is unavailable', () => {
+    const props = {
+      ...baseProps,
+      insights: {
+        dataStatus: { hasBalanceData: true, paymentSource: 'calculated' },
+        currentStatus: { currentPayment: null },
+        projections: null
+      }
+    };
+
+    render(<MortgageTabbedContent {...props} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Projections' }));
+
+    expect(screen.queryByText(/calculated minimum payment of/)).not.toBeInTheDocument();
+  });
+
   it('Payments tab shows migration prompt when balance history exists and no payments recorded', () => {
     const props = {
       ...baseProps,

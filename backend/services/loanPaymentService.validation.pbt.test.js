@@ -646,7 +646,7 @@ describe('LoanPaymentService - Validation Property Tests', () => {
       await fc.assert(
         fc.asyncProperty(
           loanArb,
-          safeAmount({ min: 0.01, max: 10000 }),
+          fc.integer({ min: 1, max: 1000000 }).map(cents => cents / 100),
           async (loan, positiveAmount) => {
             mockDb = await createTestDatabase();
             

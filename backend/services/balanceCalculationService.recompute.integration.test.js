@@ -11,6 +11,7 @@ const balanceCalculationService = require('./balanceCalculationService');
 const loanPaymentService = require('./loanPaymentService');
 const loanBalanceService = require('./loanBalanceService');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
+const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 const { runSql } = require('../test/activityLogTestHelpers');
 
@@ -49,7 +50,7 @@ function expectedWalk(paymentsByOffset, anchors = {}, rateByOffset = {}) {
     if (anchors[offset] != null) {
       balance = anchors[offset];
     } else {
-      balance = round(Math.max(0, balance + calculateMonthlyInterest(balance, rate, 'variable') - (paymentsByOffset[offset] || 0)));
+      balance = Math.max(0, balance + calculateMonthlyInterest(balance, rate, 'variable') - (paymentsByOffset[offset] || 0));
     }
     result[offset] = balance;
   }
@@ -101,7 +102,7 @@ describe('Mortgage snapshot rebuild - Integration', () => {
   test('editing an old payment rebuilds later auto snapshots without writing today\'s balance into the edited month', async () => {
     const payments = await addPayments([-5, -4, -3, -2, -1]);
     const before = expectedWalk({ '-5': PAYMENT, '-4': PAYMENT, '-3': PAYMENT, '-2': PAYMENT, '-1': PAYMENT });
-    expect((await snapshotAt(-4)).remaining_balance).toBe(before[-4]);
+    expect((await snapshotAt(-4)).remaining_balance).toBeCloseTo(before[-4], 8);
 
     await loanPaymentService.updatePayment(payments[-4].id, { amount: 5000, payment_date: dateAt(-4) });
 
@@ -109,26 +110,93 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     for (let offset = -5; offset <= 0; offset++) {
       const snap = await snapshotAt(offset);
       expect(snap.source).toBe('auto');
-      expect(snap.remaining_balance).toBe(after[offset]);
+      expect(snap.remaining_balance).toBeCloseTo(after[offset], 8);
     }
     // The edited month holds its own closing balance, not the current balance
     const current = await balanceCalculationService.calculateBalance(loanId);
-    expect(current.currentBalance).toBe(after[0]);
+    expect(current.currentBalance).toBe(round(after[0]));
     expect((await snapshotAt(-4)).remaining_balance).not.toBe(current.currentBalance);
     // Month before the edit is untouched
     expect((await snapshotAt(-5)).remaining_balance).toBe(before[-5]);
   });
 
+  test('rebuilds from a manual first-month anchor when the legacy opening balance is invalid', async () => {
+    const current = ym(0);
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [
+      'invalid legacy value', dateAt(0, 1), loanId
+    ]);
+    await loanBalanceRepository.create({
+      loan_id: loanId,
+      year: current.year,
+      month: current.month,
+      remaining_balance: 500,
+      rate: RATE,
+      source: 'manual'
+    });
+
+    await expect(
+      balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(0, 1))
+    ).resolves.toBe(500);
+  });
+
+  test('does not generate mortgage snapshots from an invalid pre-start legacy payment', async () => {
+    const current = ym(0);
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [
+      100, dateAt(0, 1), loanId
+    ]);
+    await loanBalanceRepository.upsertAuto({
+      loan_id: loanId,
+      year: current.year,
+      month: current.month,
+      remaining_balance: 98,
+      exact_remaining_balance: '98.125',
+      rate: RATE
+    });
+    await runSql(db, `
+      INSERT INTO loan_payments (loan_id, amount, payment_date, notes)
+      VALUES (?, ?, ?, ?)
+    `, [loanId, 'unknown', dateAt(-1), 'Synthetic malformed legacy payment']);
+
+    await expect(
+      balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(0, 1))
+    ).resolves.toBeNull();
+    expect(await snapshotAt(0)).toEqual(expect.objectContaining({
+      remaining_balance: 98,
+      exact_remaining_balance: '98.125'
+    }));
+  });
+
+  test('does not overwrite a corrupt auto snapshot during a mortgage rebuild', async () => {
+    const current = ym(0);
+    await loanBalanceRepository.upsertAuto({
+      loan_id: loanId,
+      year: current.year,
+      month: current.month,
+      remaining_balance: Infinity,
+      exact_remaining_balance: 'Infinity',
+      rate: RATE
+    });
+
+    await balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(0, 1));
+
+    expect(await snapshotAt(0)).toEqual(expect.objectContaining({
+      remaining_balance: Infinity,
+      exact_remaining_balance: 'Infinity'
+    }));
+  });
+
   test('deleting a payment raises the current balance', async () => {
     const payments = await addPayments([-5, -4, -3, -2, -1]);
     const withAll = await balanceCalculationService.calculateBalance(loanId);
-    expect(withAll.currentBalance).toBe(expectedWalk({ '-5': PAYMENT, '-4': PAYMENT, '-3': PAYMENT, '-2': PAYMENT, '-1': PAYMENT })[0]);
+    expect(withAll.currentBalance).toBe(round(expectedWalk({ '-5': PAYMENT, '-4': PAYMENT, '-3': PAYMENT, '-2': PAYMENT, '-1': PAYMENT })[0]));
 
     await loanPaymentService.deletePayment(payments[-2].id);
 
     const expected = expectedWalk({ '-5': PAYMENT, '-4': PAYMENT, '-3': PAYMENT, '-1': PAYMENT });
     const afterDelete = await balanceCalculationService.calculateBalance(loanId);
-    expect(afterDelete.currentBalance).toBe(expected[0]);
+    expect(afterDelete.currentBalance).toBe(round(expected[0]));
     // The removed payment plus the interest it would have saved
     expect(afterDelete.currentBalance).toBeGreaterThan(withAll.currentBalance + PAYMENT);
   });
@@ -141,10 +209,10 @@ describe('Mortgage snapshot rebuild - Integration', () => {
 
     const expected = expectedWalk({ '-4': PAYMENT, '-2': PAYMENT, '-1': PAYMENT });
     for (let offset = -4; offset <= 0; offset++) {
-      expect((await snapshotAt(offset)).remaining_balance).toBe(expected[offset]);
+      expect((await snapshotAt(offset)).remaining_balance).toBeCloseTo(expected[offset], 8);
     }
     const afterBackfill = await balanceCalculationService.calculateBalance(loanId);
-    expect(afterBackfill.currentBalance).toBe(expected[0]);
+    expect(afterBackfill.currentBalance).toBe(round(expected[0]));
     expect(afterBackfill.currentBalance).toBeLessThan(beforeBackfill.currentBalance);
   });
 
@@ -159,7 +227,7 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     let expected = expectedWalk(paid, { '-3': 90000 });
     expect(await snapshotAt(-3)).toEqual(expect.objectContaining({ remaining_balance: 90000, source: 'manual' }));
     expect((await snapshotAt(-2)).remaining_balance).toBe(expected[-2]);
-    expect((await balanceCalculationService.calculateBalance(loanId)).currentBalance).toBe(expected[0]);
+    expect((await balanceCalculationService.calculateBalance(loanId)).currentBalance).toBe(round(expected[0]));
 
     // Editing an earlier payment rebuilds up to the manual snapshot, which stays put
     await loanPaymentService.updatePayment(payments[-5].id, { amount: 4000, payment_date: dateAt(-5) });
@@ -169,7 +237,216 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     expect((await snapshotAt(-4)).remaining_balance).toBe(expected[-4]);
     expect(await snapshotAt(-3)).toEqual(expect.objectContaining({ remaining_balance: 90000, source: 'manual' }));
     expect((await snapshotAt(-1)).remaining_balance).toBe(expected[-1]);
-    expect((await balanceCalculationService.calculateBalance(loanId)).currentBalance).toBe(expected[0]);
+    expect((await balanceCalculationService.calculateBalance(loanId)).currentBalance).toBe(round(expected[0]));
+  });
+
+  test('opening-month auto snapshots and current balances include the same payments', async () => {
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [
+      1000, dateAt(0, 1), loanId
+    ]);
+    await loanPaymentService.createPayment(loanId, { amount: 100, payment_date: dateAt(0, 1) });
+
+    expect((await balanceCalculationService.calculateBalance(loanId)).currentBalance).toBe(900);
+    expect((await balanceCalculationService.getBalanceHistory(loanId))[0].runningBalance).toBe(900);
+    const now = new Date();
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+      loanId, now.getFullYear(), now.getMonth() + 1
+    );
+    expect(Number(timeline.get(now.getFullYear() * 12 + now.getMonth()))).toBe(900);
+
+    await loanBalanceService.updateCurrentRate(loanId, 0);
+
+    expect(await snapshotAt(0)).toEqual(expect.objectContaining({ remaining_balance: 900, source: 'auto' }));
+    expect((await balanceCalculationService.calculateBalance(loanId)).currentBalance).toBe(900);
+    expect((await balanceCalculationService.getBalanceHistory(loanId))[0].runningBalance).toBe(900);
+  });
+
+  test('does not rewrite generated snapshots before the affected month', async () => {
+    await loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(-4) });
+    const unaffectedMonth = ym(-3);
+    await loanBalanceRepository.upsertAuto({
+      loan_id: loanId,
+      year: unaffectedMonth.year,
+      month: unaffectedMonth.month,
+      remaining_balance: 89999.99,
+      rate: RATE
+    });
+    const before = await snapshotAt(-3);
+
+    await loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(-1) });
+
+    expect(await snapshotAt(-3)).toEqual(before);
+  });
+
+  test('backfills missing generated snapshots before the affected month', async () => {
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [
+      INITIAL, dateAt(-6, 1), loanId
+    ]);
+    const start = ym(-6);
+    await loanBalanceRepository.create({
+      loan_id: loanId,
+      year: start.year,
+      month: start.month,
+      remaining_balance: INITIAL,
+      rate: RATE,
+      source: 'manual'
+    });
+
+    await loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(-1) });
+
+    const expected = expectedWalk({ '-1': PAYMENT });
+    for (let offset = -5; offset <= 0; offset++) {
+      const snapshot = await snapshotAt(offset);
+      expect(snapshot.source).toBe('auto');
+      expect(snapshot.remaining_balance).toBeCloseTo(expected[offset], 8);
+    }
+  });
+
+  test('does not apply the first recorded rate before its effective month', async () => {
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [
+      100, dateAt(-1, 1), loanId
+    ]);
+
+    await loanBalanceService.updateCurrentRate(loanId, 12);
+
+    expect(await snapshotAt(-1)).toEqual(expect.objectContaining({
+      source: 'auto',
+      remaining_balance: 100
+    }));
+    expect(await snapshotAt(0)).toEqual(expect.objectContaining({
+      source: 'auto',
+      rate: 12,
+      remaining_balance: 101
+    }));
+  });
+
+  test('rate updates do not restore a future auto snapshot rate after the update month', async () => {
+    await loanPaymentRepository.create({
+      loan_id: loanId,
+      amount: PAYMENT,
+      payment_date: dateAt(1)
+    });
+    await balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(1));
+
+    await loanBalanceService.updateCurrentRate(loanId, 6);
+
+    const currentSnapshot = await snapshotAt(0);
+    const futureSnapshot = await snapshotAt(1);
+    const expectedFutureBalance = Math.max(
+      0,
+      currentSnapshot.remaining_balance +
+        calculateMonthlyInterest(currentSnapshot.remaining_balance, 6, 'variable') - PAYMENT
+    );
+    expect(currentSnapshot.rate).toBe(6);
+    expect(futureSnapshot.rate).toBe(6);
+    expect(futureSnapshot.remaining_balance).toBeCloseTo(expectedFutureBalance, 8);
+  });
+
+  test('keeps exact fractional cents when a monthly payment total rounds to whole cents as a Number', async () => {
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [
+      101.5, dateAt(-1, 1), loanId
+    ]);
+
+    const start = ym(-1);
+    const current = ym(0);
+    await loanBalanceRepository.create({
+      loan_id: loanId, year: start.year, month: start.month,
+      remaining_balance: 101.5, rate: 0, source: 'auto'
+    });
+    await loanBalanceRepository.create({
+      loan_id: loanId, year: current.year, month: current.month,
+      remaining_balance: 0, rate: 12, source: 'auto'
+    });
+    await loanPaymentRepository.create({
+      loan_id: loanId, amount: 0.1, payment_date: dateAt(-1)
+    });
+    await loanPaymentRepository.create({
+      loan_id: loanId, amount: 0.9000000000000001, payment_date: dateAt(-1)
+    });
+
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+      loanId, current.year, current.month
+    );
+
+    expect(timeline.get(current.year * 12 + current.month - 1)).toBe('101.4999999999999999');
+  });
+
+  test('moving an auto snapshot while changing its rate preserves the submitted balance', async () => {
+    await balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(-5, 1));
+    const movedMonth = ym(1);
+    const snapshot = await snapshotAt(-3);
+    const exactBalance = snapshot.exact_remaining_balance ?? String(snapshot.remaining_balance);
+
+    await loanBalanceService.updateBalance(snapshot.id, {
+      loan_id: loanId,
+      year: movedMonth.year,
+      month: movedMonth.month,
+      remaining_balance: round(Number(exactBalance)),
+      rate: RATE + 1
+    });
+
+    const movedSnapshot = await loanBalanceRepository.findById(snapshot.id);
+    expect(movedSnapshot).toEqual(expect.objectContaining({
+      year: movedMonth.year,
+      month: movedMonth.month,
+      remaining_balance: round(Number(exactBalance)),
+      exact_remaining_balance: exactBalance,
+      source: 'manual'
+    }));
+  });
+
+  test('preserves the first rate effective month when editing an earlier auto snapshot', async () => {
+    await runSql(db, 'UPDATE loan_balances SET rate = 5 WHERE loan_id = ? AND year = ? AND month = ?', [
+      loanId, ym(-6).year, ym(-6).month
+    ]);
+    for (let offset = -5; offset <= 0; offset++) {
+      const { year, month } = ym(offset);
+      await loanBalanceRepository.upsertAuto({
+        loan_id: loanId,
+        year,
+        month,
+        remaining_balance: INITIAL,
+        rate: offset >= -2 ? 6 : 5
+      });
+    }
+
+    const editedMonth = ym(-4);
+    const editedSnapshot = await snapshotAt(-4);
+    const before = await balanceCalculationService.getMortgageBalanceTimeline(
+      loanId, editedMonth.year, editedMonth.month
+    );
+    const editedBalance = round(Number(before.get(editedMonth.year * 12 + editedMonth.month - 1)));
+
+    await loanBalanceService.updateBalance(editedSnapshot.id, {
+      loan_id: loanId,
+      year: editedMonth.year,
+      month: editedMonth.month,
+      remaining_balance: editedBalance,
+      rate: 7
+    });
+
+    const through = ym(-3);
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+      loanId, through.year, through.month
+    );
+    let expected = INITIAL;
+    for (let offset = -5; offset <= -3; offset++) {
+      const rate = offset === -5 ? 5 : 7;
+      expected += calculateMonthlyInterest(expected, rate, 'variable');
+    }
+    expect(Number(timeline.get(through.year * 12 + through.month - 1))).toBe(round(expected));
+
+    const actualTransitionMonth = ym(-2);
+    const afterTransition = await balanceCalculationService.getMortgageBalanceTimeline(
+      loanId, actualTransitionMonth.year, actualTransitionMonth.month
+    );
+    expected += calculateMonthlyInterest(expected, 6, 'variable');
+    expect(Number(afterTransition.get(actualTransitionMonth.year * 12 + actualTransitionMonth.month - 1)))
+      .toBe(round(expected));
   });
 
   test('rate update without a current-month row creates it at the calculated balance; a later payment that month is subtracted', async () => {

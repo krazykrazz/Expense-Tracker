@@ -145,6 +145,10 @@ describe('bar helpers', () => {
     expect(cardUtilization(-20, 1000)).toBe(0);
     expect(cardUtilization(500, null)).toBeNull();
     expect(mortgageEquity(312345.25, 1050000)).toEqual({ amount: 737654.75, fraction: expect.closeTo(0.703, 3) });
+    expect(mortgageEquity(89.88, 150, {
+      equityAmount: 60.13,
+      equityPercentage: 40.083333333333336
+    })).toEqual({ amount: 60.13, fraction: expect.closeTo(0.4008, 4) });
     expect(mortgageEquity(600000, 500000).fraction).toBe(0);
     expect(mortgageEquity(300000, null)).toBeNull();
   });
@@ -179,6 +183,29 @@ describe('FinancialOverviewSummary', () => {
     expect(within(within(inv).getByRole('button', { name: /Kelly iA/ })).getByText('RRSP')).toBeInTheDocument();
     expect(within(within(inv).getByRole('button', { name: /Morgan TFSA/ })).queryByText('TFSA')).not.toBeInTheDocument();
     expect(within(within(inv).getByRole('button', { name: /Kelly Managed RRSP/ })).queryByText('RRSP')).not.toBeInTheDocument();
+  });
+
+  it('uses exact mortgage equity when its displayed balance is rounded', () => {
+    const mortgage = {
+      ...loans[1],
+      currentBalance: 89.88,
+      estimated_property_value: 150,
+      currentEquity: { equityAmount: 60.13, equityPercentage: 40.083333333333336 }
+    };
+    render(
+      <FinancialOverviewSummary
+        paymentMethods={[]}
+        loans={[mortgage]}
+        investments={[]}
+        {...handlers()}
+      />
+    );
+
+    const loanBlock = screen.getByTestId('overview-loans');
+    expect(within(loanBlock).getByText('Equity $60.13')).toBeInTheDocument();
+    expect(within(loanBlock).getByRole('img', {
+      name: 'Equity 40% of the property value'
+    })).toBeInTheDocument();
   });
 
   it('keeps kids\' savings to one collapsed line until it is opened', () => {

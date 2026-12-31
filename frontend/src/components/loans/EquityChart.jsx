@@ -15,32 +15,19 @@ import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('EquityChart');
 
-/**
- * Calculate equity from property value and balance
- * @param {number} propertyValue - Estimated property value
- * @param {number} balance - Remaining mortgage balance
- * @returns {Object} { equityAmount, equityPercentage }
- */
-const calculateEquity = (propertyValue, balance) => {
-  if (!propertyValue || propertyValue <= 0) {
-    return { equityAmount: 0, equityPercentage: 0 };
-  }
-  const equityAmount = propertyValue - (balance || 0);
-  const equityPercentage = (equityAmount / propertyValue) * 100;
-  return { equityAmount, equityPercentage };
-};
-
 const EquityChart = ({ loanId, estimatedPropertyValue, currentBalance }) => {
   const [equityHistory, setEquityHistory] = useState([]);
+  const [currentEquity, setCurrentEquity] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // Calculate current equity
-  const currentEquity = calculateEquity(estimatedPropertyValue, currentBalance);
-
   useEffect(() => {
     const fetchEquityHistory = async () => {
-      if (!loanId || !estimatedPropertyValue) return;
+      if (!loanId || !estimatedPropertyValue) {
+        setEquityHistory([]);
+        setCurrentEquity(null);
+        return;
+      }
       
       setLoading(true);
       setError(null);
@@ -48,16 +35,18 @@ const EquityChart = ({ loanId, estimatedPropertyValue, currentBalance }) => {
       try {
         const data = await getEquityHistory(loanId);
         setEquityHistory(data?.history || []);
+        setCurrentEquity(data?.currentEquity ?? null);
       } catch (err) {
         logger.error('Error fetching equity history:', err);
         setError('Failed to load equity history');
       } finally {
         setLoading(false);
       }
+
     };
 
     fetchEquityHistory();
-  }, [loanId, estimatedPropertyValue]);
+  }, [loanId, estimatedPropertyValue, currentBalance]);
 
   // Don't render if no property value
   if (!estimatedPropertyValue) {
@@ -71,6 +60,42 @@ const EquityChart = ({ loanId, estimatedPropertyValue, currentBalance }) => {
     );
   }
 
+  if (loading) {
+    return (
+      <div className="equity-chart-section">
+        <h4>Equity Tracking</h4>
+        <div className="equity-chart-loading">Loading equity history...</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="equity-chart-section">
+        <h4>Equity Tracking</h4>
+        <div className="equity-chart-error">{error}</div>
+      </div>
+    );
+  }
+
+  const currentEquityAmount = Number(currentEquity?.equityAmount);
+  const currentEquityPercentage = Number(currentEquity?.equityPercentage);
+  if (
+    currentEquity?.equityAmount == null ||
+    currentEquity?.equityPercentage == null ||
+    !Number.isFinite(currentEquityAmount) ||
+    !Number.isFinite(currentEquityPercentage)
+  ) {
+    return (
+      <div className="equity-chart-section">
+        <h4>Equity Tracking</h4>
+        <div className="equity-no-data">
+          <p>Current balance is unavailable, so equity cannot be calculated.</p>
+        </div>
+      </div>
+    );
+  }
+
   // Chart dimensions
   const chartWidth = 600;
   const chartHeight = 250;
@@ -79,12 +104,20 @@ const EquityChart = ({ loanId, estimatedPropertyValue, currentBalance }) => {
   const graphHeight = chartHeight - padding.top - padding.bottom;
 
   // Prepare chart data
-  const chartData = equityHistory.length > 0 
-    ? equityHistory.map(entry => ({
-        ...entry,
-        equity: calculateEquity(entry.propertyValue || estimatedPropertyValue, entry.balance)
-      }))
-    : [];
+  const hasUnavailableHistory = equityHistory.some(entry =>
+    entry.equityAmount == null ||
+    entry.equityPercentage == null ||
+    !Number.isFinite(Number(entry.equityAmount)) ||
+    !Number.isFinite(Number(entry.equityPercentage))
+  );
+  const chartData = equityHistory.map(entry => ({
+    ...entry,
+    equity: {
+      equityAmount: Number(entry.equityAmount),
+      equityPercentage: Number(entry.equityPercentage)
+    }
+  }));
+  const equityPercentageForBar = Math.max(0, Math.min(100, currentEquityPercentage));
 
   // Calculate scales: fit the axis to the data so month-to-month equity growth is visible
   const equityValues = chartData.length > 0
@@ -128,13 +161,13 @@ const EquityChart = ({ loanId, estimatedPropertyValue, currentBalance }) => {
           <div className="equity-stat">
             <span className="equity-stat-label">Current Equity</span>
             <span className="equity-stat-value positive">
-              {formatCurrency(currentEquity.equityAmount)}
+            {formatCurrency(currentEquityAmount)}
             </span>
           </div>
           <div className="equity-stat">
             <span className="equity-stat-label">Equity %</span>
             <span className="equity-stat-value">
-              {currentEquity.equityPercentage.toFixed(1)}%
+              {currentEquityPercentage.toFixed(1)}%
             </span>
           </div>
           <div className="equity-stat">
@@ -149,26 +182,26 @@ const EquityChart = ({ loanId, estimatedPropertyValue, currentBalance }) => {
       {/* Equity Progress Bar */}
       <div className="equity-progress-section">
         <div className="equity-progress-labels">
-          <span>Mortgage: {formatCurrency(currentBalance)}</span>
-          <span>Equity: {formatCurrency(currentEquity.equityAmount)}</span>
+          <span>Mortgage: {currentBalance == null ? '—' : formatCurrency(currentBalance)}</span>
+          <span>Equity: {formatCurrency(currentEquityAmount)}</span>
         </div>
         <div className="equity-progress-bar">
           <div 
             className="equity-progress-mortgage"
-            style={{ width: `${100 - currentEquity.equityPercentage}%` }}
+            style={{ width: `${100 - equityPercentageForBar}%` }}
           />
           <div 
             className="equity-progress-equity"
-            style={{ width: `${currentEquity.equityPercentage}%` }}
+            style={{ width: `${equityPercentageForBar}%` }}
           />
         </div>
       </div>
 
       {/* Equity History Chart */}
-      {loading ? (
-        <div className="equity-chart-loading">Loading equity history...</div>
-      ) : error ? (
-        <div className="equity-chart-error">{error}</div>
+      {hasUnavailableHistory ? (
+        <div className="equity-chart-no-data">
+          <p>Some equity history is unavailable, so the chart cannot be shown.</p>
+        </div>
       ) : chartData.length > 1 ? (
         <div className="equity-chart-container">
           <div className="equity-chart-title">Equity Buildup Over Time</div>

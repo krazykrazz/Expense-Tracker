@@ -10,6 +10,7 @@ Lines of credit continue to use balance-based tracking due to their variable usa
 
 ### Payment Tracking
 - Record individual loan payments with date and optional notes
+- New payments must be entered to the cent; older fractional-cent payments remain unchanged in storage and can be edited without changing their amount
 - View payment history in reverse chronological order
 - Edit or delete payment entries
 - Running balance calculation showing balance after each payment
@@ -17,6 +18,8 @@ Lines of credit continue to use balance-based tracking due to their variable usa
 
 ### Balance Calculation
 - Dynamic balance calculation: `current_balance = initial_balance - sum(payments)` (non-mortgage loans)
+- Balance calculations retain exact legacy fractional-cent values internally and round the final balance to cents
+- The monthly summary (`GET /api/expenses/summary`) uses only snapshots and payments up to the end of the requested month, so a past month shows what was owed then
 - Balance never goes negative (floored at zero)
 - Total payments and payment count tracking
 - Last payment date display
@@ -41,7 +44,7 @@ Lines of credit continue to use balance-based tracking due to their variable usa
 - When recording a mortgage payment, users can optionally provide an "Override Balance" value (the balance from the lender's statement)
 - This stores a `manual` balance snapshot for the payment's month that anchors every later month
 - Useful for correcting drift between the app's calculated balance and the actual mortgage statement balance
-- Override must be a non-negative number; negative values are rejected with a validation error
+- Override must be a finite, non-negative number; negative or non-finite values are rejected with a validation error
 - A `balance_override_applied` activity log event is created with metadata including the override value, the calculated value that was replaced, and the mortgage name
 - Override is silently ignored for non-mortgage loans
 

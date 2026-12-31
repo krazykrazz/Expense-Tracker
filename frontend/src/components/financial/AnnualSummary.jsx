@@ -288,7 +288,11 @@ const AnnualSummary = ({ year }) => {
             <span className="separator">-</span>
             <span className="liabilities-label">Liabilities: ${formatAmount(summary.totalLiabilities || 0)}</span>
           </div>
-          <div className="sub-text">Year-end position</div>
+          <div className="sub-text">
+            {summary.hasNonFiniteNetWorthValue
+              ? 'Incomplete: invalid legacy values were excluded'
+              : 'Year-end position'}
+          </div>
         </div>
 
         <div className="summary-card">

@@ -6,6 +6,13 @@
  */
 
 const { periodicRate } = require('../utils/interestCalculation');
+const {
+  round2, sumMoneyExact, subtractMoneyExact, multiplyMoneyExact,
+  maxZeroMoneyExact, divideMoneyToCents, divideMoneyToPrecision
+} = require('../utils/money');
+
+// Keep recurring interest precision bounded without rounding balances to cents between periods.
+const AMORTIZATION_DECIMAL_PLACES = 24;
 
 class MortgageService {
   /**
@@ -124,16 +131,21 @@ class MortgageService {
    * @returns {Object} { equityAmount, equityPercentage } or null if property value is zero/invalid
    */
   calculateEquity(estimatedPropertyValue, remainingBalance) {
-    // Handle edge case: zero or invalid property value
-    if (!estimatedPropertyValue || estimatedPropertyValue <= 0) {
+    const propertyValue = Number(estimatedPropertyValue);
+    const balance = Number(remainingBalance);
+    if (
+      estimatedPropertyValue == null || !Number.isFinite(propertyValue) || propertyValue <= 0 ||
+      remainingBalance == null || !Number.isFinite(balance)
+    ) {
       return null;
     }
 
-    // Handle edge case: negative balance (treat as zero)
-    const balance = remainingBalance < 0 ? 0 : remainingBalance;
-
-    const equityAmount = estimatedPropertyValue - balance;
-    const equityPercentage = (equityAmount / estimatedPropertyValue) * 100;
+    const exactEquityAmount = subtractMoneyExact(
+      estimatedPropertyValue,
+      balance < 0 ? 0 : remainingBalance
+    );
+    const equityAmount = round2(exactEquityAmount);
+    const equityPercentage = (Number(exactEquityAmount) / propertyValue) * 100;
 
     return {
       equityAmount,
@@ -185,29 +197,68 @@ class MortgageService {
    * @returns {number} Payment amount per period
    */
   calculatePaymentAmount(params) {
-    const { balance, rate, amortizationYears, paymentFrequency, rateType = null, remainingMonths = null } = params;
+    return Number(this.calculatePaymentAmountExact(params));
+  }
 
-    // Handle edge cases
-    if (!balance || balance <= 0) return 0;
+  calculatePaymentAmountRounded(params) {
+    const { balance, rate, amortizationYears, paymentFrequency, rateType = null, remainingMonths = null } = params;
+    if (!balance || Number(balance) <= 0) return 0;
+
     const months = remainingMonths || (amortizationYears > 0 ? amortizationYears * 12 : 0);
     if (!months || months <= 0) return 0;
 
+    if (paymentFrequency === 'accelerated_bi-weekly') {
+      const monthlyPayments = Math.max(1, Math.round(months));
+      if (periodicRate(rate, 12, rateType) <= 0) {
+        return divideMoneyToCents(balance, monthlyPayments * 2);
+      }
+      return round2(multiplyMoneyExact(
+        this.calculatePaymentAmountExact({ ...params, paymentFrequency: 'monthly', remainingMonths: months }),
+        '0.5'
+      ));
+    }
+
+    const paymentsPerYear = this.getPaymentsPerYear(paymentFrequency);
+    const totalPayments = Math.max(1, Math.round(months / 12 * paymentsPerYear));
+    if (periodicRate(rate, paymentsPerYear, rateType) <= 0) {
+      return divideMoneyToCents(balance, totalPayments);
+    }
+
+    return round2(this.calculatePaymentAmountExact(params));
+  }
+
+  /**
+   * Calculate a payment amount while retaining the exact decimal balance until the caller rounds it.
+   * @param {Object} params - { balance, rate, amortizationYears, paymentFrequency, rateType, remainingMonths }
+   * @returns {string} Exact decimal payment amount
+   */
+  calculatePaymentAmountExact(params) {
+    const { balance, rate, amortizationYears, paymentFrequency, rateType = null, remainingMonths = null } = params;
+
+    // Handle edge cases
+    if (!balance || balance <= 0) return '0';
+    const months = remainingMonths || (amortizationYears > 0 ? amortizationYears * 12 : 0);
+    if (!months || months <= 0) return '0';
+
     // Accelerated bi-weekly is half the monthly payment, paid 26 times a year
     if (paymentFrequency === 'accelerated_bi-weekly') {
-      return this.calculatePaymentAmount({ ...params, paymentFrequency: 'monthly', remainingMonths: months }) / 2;
+      return multiplyMoneyExact(
+        this.calculatePaymentAmountExact({ ...params, paymentFrequency: 'monthly', remainingMonths: months }),
+        '0.5'
+      );
     }
 
     const paymentsPerYear = this.getPaymentsPerYear(paymentFrequency);
     const totalPayments = Math.max(1, Math.round(months / 12 * paymentsPerYear));
     const r = periodicRate(rate, paymentsPerYear, rateType);
 
-    if (r <= 0) {
-      return balance / totalPayments;
+    let paymentFactor = 1 / totalPayments;
+    if (r > 0) {
+      // Standard mortgage payment formula: M = P * [r(1+r)^n] / [(1+r)^n - 1]
+      const compoundFactor = Math.pow(1 + r, totalPayments);
+      paymentFactor = (r * compoundFactor) / (compoundFactor - 1);
     }
-
-    // Standard mortgage payment formula: M = P * [r(1+r)^n] / [(1+r)^n - 1]
-    const compoundFactor = Math.pow(1 + r, totalPayments);
-    return balance * (r * compoundFactor) / (compoundFactor - 1);
+    return multiplyMoneyExact(balance, paymentFactor);
   }
 
   /**
@@ -233,20 +284,17 @@ class MortgageService {
     const { balance, rate, amortizationYears, paymentFrequency, rateType = null, remainingMonths = null, firstPaymentDate = null } = params;
 
     // Handle edge cases
-    if (!balance || balance <= 0) return [];
+    const initialBalance = Number(balance);
+    if (!Number.isFinite(initialBalance) || initialBalance <= 0) return [];
     const months = remainingMonths || (amortizationYears > 0 ? amortizationYears * 12 : 0);
     if (!months || months <= 0) return [];
 
     const schedule = [];
     const paymentsPerYear = this.getPaymentsPerYear(paymentFrequency);
-    const payment = this.calculatePaymentAmount(params);
+    const payment = this.calculatePaymentAmountRounded(params);
     
-    // Handle zero payment (shouldn't happen with valid inputs)
-    if (payment <= 0) return [];
-
-    let remainingBalance = balance;
+    let remainingBalance = String(balance);
     let cumulativePrincipal = 0;
-    let cumulativeInterest = 0;
     
     const r = periodicRate(rate, paymentsPerYear, rateType);
     const isMonthly = paymentFrequency !== 'bi-weekly' && paymentFrequency !== 'accelerated_bi-weekly';
@@ -269,39 +317,60 @@ class MortgageService {
     const toIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     
     let period = 1;
-    // Accelerated payments finish early; cap generously to avoid runaway loops
-    const maxPeriods = Math.round(months / 12 * paymentsPerYear) + paymentsPerYear;
+    const maxPeriods = Math.max(1, Math.round(months / 12 * paymentsPerYear));
+    let cumulativeNominalInterestNumerator = '0';
+    let cumulativeFixedInterest = '0';
 
-    while (remainingBalance > 0.01 && period <= maxPeriods) {
-      const interest = remainingBalance * r;
+    while (Number(remainingBalance) > 0 && period <= maxPeriods) {
+      let interest = '0';
+      let displayedInterest = '0';
+      let displayedCumulativeInterest = 0;
+      if (rateType === 'fixed') {
+        const exactInterest = multiplyMoneyExact(remainingBalance, r);
+        interest = divideMoneyToPrecision(exactInterest, 1, AMORTIZATION_DECIMAL_PLACES);
+        displayedInterest = exactInterest;
+        cumulativeFixedInterest = sumMoneyExact([cumulativeFixedInterest, exactInterest]);
+        displayedCumulativeInterest = round2(cumulativeFixedInterest);
+      } else if (Number.isFinite(Number(rate)) && Number(rate) > 0) {
+        const annualInterest = multiplyMoneyExact(remainingBalance, rate);
+        const divisor = 100 * paymentsPerYear;
+        interest = divideMoneyToPrecision(
+          annualInterest,
+          divisor,
+          AMORTIZATION_DECIMAL_PLACES
+        );
+        displayedInterest = divideMoneyToCents(annualInterest, divisor);
+        cumulativeNominalInterestNumerator = sumMoneyExact([
+          cumulativeNominalInterestNumerator,
+          annualInterest
+        ]);
+        displayedCumulativeInterest = divideMoneyToCents(
+          cumulativeNominalInterestNumerator,
+          divisor
+        );
+      }
       
       // For the last payment, principal is the remaining balance
-      let principal = payment - interest;
+      let principal = subtractMoneyExact(payment, interest);
       let actualPayment = payment;
       
-      if (principal >= remainingBalance) {
+      if (principal >= Number(remainingBalance) || period === maxPeriods) {
         principal = remainingBalance;
-        actualPayment = principal + interest;
+        actualPayment = sumMoneyExact([principal, interest]);
       }
 
-      cumulativePrincipal += principal;
-      cumulativeInterest += interest;
-      remainingBalance -= principal;
-
-      // Ensure we don't go negative due to floating point
-      if (remainingBalance < 0.01) {
-        remainingBalance = 0;
-      }
+      cumulativePrincipal = sumMoneyExact([cumulativePrincipal, principal]);
+      remainingBalance = maxZeroMoneyExact(subtractMoneyExact(remainingBalance, principal));
 
       schedule.push({
         period,
         date: toIso(dateForPeriod(period - 1)),
-        payment: Math.round(actualPayment * 100) / 100,
-        principal: Math.round(principal * 100) / 100,
-        interest: Math.round(interest * 100) / 100,
-        remainingBalance: Math.round(remainingBalance * 100) / 100,
-        cumulativePrincipal: Math.round(cumulativePrincipal * 100) / 100,
-        cumulativeInterest: Math.round(cumulativeInterest * 100) / 100
+        payment: round2(actualPayment),
+        principal: round2(principal),
+        interest: round2(displayedInterest),
+        remainingBalance: round2(remainingBalance),
+        cumulativePrincipal: round2(cumulativePrincipal),
+        cumulativeInterest: displayedCumulativeInterest
       });
 
       period++;

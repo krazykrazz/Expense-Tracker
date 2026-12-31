@@ -6,12 +6,13 @@
  *
  * Validates: Requirements 3.1, 3.3, 3.4
   *
- * @invariant Interest Calculation Formula: For any mortgage balance and interest rate, the calculated monthly interest equals balance * (annualRate / 12); the result is always non-negative and proportional to both inputs. Randomization covers diverse balance and rate combinations including edge cases.
+ * @invariant Interest Calculation Formula: For any mortgage balance and interest rate, the calculated monthly interest equals balance * (annualRate / 12); displayed amounts round to cents while the rate is preserved. Randomization covers diverse fractional-cent balances and rates.
  */
 
 const fc = require('fast-check');
 const mortgageInsightsService = require('./mortgageInsightsService');
 const { pbtOptions, safeAmount } = require('../test/pbtArbitraries');
+const { round2 } = require('../utils/money');
 
 /**
  * Safe balance arbitrary (positive values for interest calculation)
@@ -138,7 +139,7 @@ describe('MortgageInsightsService Interest Calculation Property Tests', () => {
       );
     });
 
-    test('Zero rate returns zero for all interest values', () => {
+    test('Zero rate returns zero interest and rounds the displayed balance to cents', () => {
       fc.assert(
         fc.property(
           safeBalance(),
@@ -149,7 +150,7 @@ describe('MortgageInsightsService Interest Calculation Property Tests', () => {
             expect(result.weekly).toBe(0);
             expect(result.monthly).toBe(0);
             expect(result.annual).toBe(0);
-            expect(result.balance).toBe(balance);
+            expect(result.balance).toBe(round2(balance));
             expect(result.rate).toBe(0);
             
             return true;
@@ -159,7 +160,7 @@ describe('MortgageInsightsService Interest Calculation Property Tests', () => {
       );
     });
 
-    test('Result preserves input balance and rate', () => {
+    test('Result rounds the displayed balance to cents and preserves the rate', () => {
       fc.assert(
         fc.property(
           safeBalance(),
@@ -167,7 +168,7 @@ describe('MortgageInsightsService Interest Calculation Property Tests', () => {
           (balance, rate) => {
             const result = mortgageInsightsService.calculateInterestBreakdown(balance, rate);
             
-            expect(result.balance).toBe(balance);
+            expect(result.balance).toBe(round2(balance));
             expect(result.rate).toBe(rate);
             
             return true;

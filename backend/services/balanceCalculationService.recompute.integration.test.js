@@ -6,11 +6,14 @@
  * Dates are relative to the current month so the walk always ends "today".
  */
 
+const request = require('supertest');
+const app = require('../server');
 const { getDatabase } = require('../database/db');
 const { findActiveTransactionContext } = require('../database/connectionGate');
 const balanceCalculationService = require('./balanceCalculationService');
 const loanPaymentService = require('./loanPaymentService');
 const loanBalanceService = require('./loanBalanceService');
+const autoPaymentLoggerService = require('./autoPaymentLoggerService');
 const activityLogService = require('./activityLogService');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
@@ -87,6 +90,29 @@ describe('Mortgage snapshot rebuild - Integration', () => {
       created[offset] = await loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(offset) });
     }
     return created;
+  }
+
+  /** Run a change and report its result with the rows, activity events and broadcasts it produced */
+  async function effectsOf(change) {
+    const broadcast = jest.fn().mockResolvedValue();
+    const logEvent = jest.spyOn(activityLogService, 'logEvent');
+    activityLogService.setSseService({ broadcast });
+    try {
+      const { total_changes: before } = await getRow('SELECT total_changes() AS total_changes');
+      const result = await change();
+      // Some events are logged without waiting for them
+      await Promise.all(logEvent.mock.results.map(({ value }) => value));
+      const { total_changes: after } = await getRow('SELECT total_changes() AS total_changes');
+      return {
+        result,
+        rowsWritten: after - before,
+        events: logEvent.mock.calls.map(([eventType]) => eventType),
+        broadcasts: broadcast.mock.calls.map(([entityType]) => entityType)
+      };
+    } finally {
+      logEvent.mockRestore();
+      activityLogService.setSseService(null);
+    }
   }
 
   beforeAll(async () => { db = await getDatabase(); });
@@ -481,38 +507,72 @@ describe('Mortgage snapshot rebuild - Integration', () => {
   });
 
   test('each payment change rebuilds every later month and emits one event and one broadcast', async () => {
-    const broadcast = jest.fn().mockResolvedValue();
-    const logEvent = jest.spyOn(activityLogService, 'logEvent');
-    activityLogService.setSseService({ broadcast });
-    const changes = [];
-    async function record(change) {
-      logEvent.mockClear();
-      broadcast.mockClear();
-      const { total_changes: before } = await getRow('SELECT total_changes() AS total_changes');
-      const result = await change();
-      const { total_changes: after } = await getRow('SELECT total_changes() AS total_changes');
-      changes.push({
-        rowsWritten: after - before,
-        events: logEvent.mock.calls.map(([eventType]) => eventType),
-        broadcasts: broadcast.mock.calls.map(([entityType]) => entityType)
-      });
-      return result;
-    }
-
-    try {
-      const payment = await record(() => loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(-5) }));
-      await record(() => loanPaymentService.updatePayment(payment.id, { amount: 3000, payment_date: dateAt(-5) }));
-      await record(() => loanPaymentService.deletePayment(payment.id));
-    } finally {
-      logEvent.mockRestore();
-      activityLogService.setSseService(null);
-    }
+    const created = await effectsOf(() => loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(-5) }));
+    const { id } = created.result;
+    const updated = await effectsOf(() => loanPaymentService.updatePayment(id, { amount: 3000, payment_date: dateAt(-5) }));
+    const deleted = await effectsOf(() => loanPaymentService.deletePayment(id));
 
     // The payment, its activity entry and one snapshot for each of the six months from -5 to now
-    expect(changes).toEqual([
-      { rowsWritten: 8, events: ['loan_payment_added'], broadcasts: ['loan_payment'] },
-      { rowsWritten: 8, events: ['loan_payment_updated'], broadcasts: ['loan_payment'] },
-      { rowsWritten: 8, events: ['loan_payment_deleted'], broadcasts: ['loan_payment'] }
+    expect(created).toEqual(expect.objectContaining({ rowsWritten: 8, events: ['loan_payment_added'], broadcasts: ['loan_payment'] }));
+    expect(updated).toEqual(expect.objectContaining({ rowsWritten: 8, events: ['loan_payment_updated'], broadcasts: ['loan_payment'] }));
+    expect(deleted).toEqual(expect.objectContaining({ rowsWritten: 8, events: ['loan_payment_deleted'], broadcasts: ['loan_payment'] }));
+  });
+
+  test('a payment with a statement balance emits the balance, override and payment events in that order', async () => {
+    const created = await effectsOf(() => loanPaymentService.createPayment(loanId, {
+      amount: PAYMENT, payment_date: dateAt(-1), balanceOverride: 90000
+    }));
+    const updated = await effectsOf(() => loanPaymentService.updatePayment(created.result.id, {
+      amount: PAYMENT, payment_date: dateAt(-1), balanceOverride: 80000
+    }));
+
+    expect(created.events).toEqual(['loan_balance_updated', 'balance_override_applied', 'loan_payment_added']);
+    expect(created.broadcasts).toEqual(['loan_balance', 'loan_balance', 'loan_payment']);
+    expect(updated.events).toEqual(['loan_balance_updated', 'balance_override_applied', 'loan_payment_updated']);
+    expect(updated.broadcasts).toEqual(['loan_balance', 'loan_balance', 'loan_payment']);
+    expect([created.rowsWritten, updated.rowsWritten]).toEqual([12, 6]);
+    expect(await snapshotAt(-1)).toEqual(expect.objectContaining({ remaining_balance: 80000, source: 'manual' }));
+    expect((await snapshotAt(0)).remaining_balance).toBeCloseTo(expectedWalk({}, { '-1': 80000 })[0], 8);
+  });
+
+  test('balance, rate and auto-logged payment changes each emit one event and one broadcast', async () => {
+    await addPayments([-5]);
+    const { year, month } = ym(-2);
+    const entry = { loan_id: loanId, year, month, remaining_balance: 90000, rate: RATE };
+
+    const saved = await effectsOf(() => loanBalanceService.createOrUpdateBalance(entry));
+    const { id } = await snapshotAt(-2);
+    const edited = await effectsOf(() => loanBalanceService.updateBalance(id, { ...entry, remaining_balance: 85000 }));
+    const removed = await effectsOf(() => loanBalanceService.deleteBalance(id));
+    const rate = await effectsOf(() => loanBalanceService.updateCurrentRate(loanId, 6));
+    const autoLogged = await effectsOf(() => autoPaymentLoggerService.createPaymentFromFixedExpense(
+      { linked_loan_id: loanId, amount: PAYMENT, name: 'Synthetic mortgage payment' }, dateAt(-1)
+    ));
+
+    // The changed row, its activity entry and each snapshot from the affected month to now
+    const summary = ({ rowsWritten, events, broadcasts }) => ({ rowsWritten, events, broadcasts });
+    expect([saved, edited, removed, rate, autoLogged].map(summary)).toEqual([
+      { rowsWritten: 4, events: ['loan_balance_updated'], broadcasts: ['loan_balance'] },
+      { rowsWritten: 4, events: ['loan_balance_updated'], broadcasts: ['loan_balance'] },
+      { rowsWritten: 5, events: ['loan_balance_deleted'], broadcasts: ['loan_balance'] },
+      { rowsWritten: 3, events: ['loan_rate_updated'], broadcasts: ['loan'] },
+      { rowsWritten: 4, events: ['auto_payment_logged'], broadcasts: ['loan_payment'] }
+    ]);
+  });
+
+  test('the balance endpoints explain invalid input', async () => {
+    const { year, month } = ym(-1);
+    const entry = { loan_id: loanId, year, month, remaining_balance: 90000, rate: RATE };
+    const { id } = await snapshotAt(-6);
+
+    const badBalance = await request(app).post('/api/loan-balances').send({ ...entry, remaining_balance: -1 });
+    const badRate = await request(app).put(`/api/loan-balances/${id}`).send({ ...entry, rate: 101 });
+    const otherLoan = await request(app).put(`/api/loan-balances/${id}`).send({ ...entry, loan_id: loanId + 1 });
+
+    expect([badBalance, badRate, otherLoan].map(({ status, body }) => [status, body])).toEqual([
+      [400, { error: 'Remaining balance must be at least 0' }],
+      [400, { error: 'Interest rate must be at most 100' }],
+      [400, { error: 'Loan ID cannot be changed' }]
     ]);
   });
 
@@ -542,6 +602,7 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     expect(contexts[0]).toBeTruthy();
     expect(new Set(contexts).size).toBe(1);
   });
+
   test('overlapping payments are both in the stored snapshot', async () => {
     await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
     await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [1000, dateAt(0, 1), loanId]);

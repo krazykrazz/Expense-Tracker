@@ -23,6 +23,11 @@ jest.mock('../database/db', () => ({
   getDatabase: jest.fn(() => Promise.resolve(mockDb))
 }));
 
+// This hand-made database has no loan_balances table; the snapshot rebuild has its own integration suite
+jest.mock('./balanceCalculationService', () => ({
+  recomputeMortgageSnapshots: jest.fn(() => Promise.resolve())
+}));
+
 // Helper function to create an in-memory test database
 function createTestDatabase() {
   return new Promise((resolve, reject) => {

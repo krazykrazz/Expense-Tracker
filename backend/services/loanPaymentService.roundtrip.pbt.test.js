@@ -19,6 +19,11 @@ jest.mock('../database/db', () => ({
   getDatabase: jest.fn(() => Promise.resolve(mockDb))
 }));
 
+// This hand-made database has no loan_balances table; the snapshot rebuild has its own integration suite
+jest.mock('./balanceCalculationService', () => ({
+  recomputeMortgageSnapshots: jest.fn(() => Promise.resolve())
+}));
+
 // This hand-made database has no Plaid tables: no payment here is confirmed by the bank
 jest.mock('../repositories/plaidLinkRepository', () => ({
   findConfirmationsForLoanPayments: jest.fn(() => Promise.resolve(new Map()))

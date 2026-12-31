@@ -9,7 +9,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import * as fc from 'fast-check';
 import LoanDetailView from './LoanDetailView';
 

@@ -1,44 +1,32 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { getPlaidStatus, PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
-import { useSyncEvent } from './useSyncEvent';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getPlaidStatus } from '../services/plaidApi';
+import { queryKeys } from '../queries/keys';
+import { refreshPlaidStatus } from '../queries/plaidStatusRefresh';
 
 /**
- * Plaid status for UI that reacts to bank connections: `null` until loaded or when the request fails,
- * `{ enabled: false }` when Plaid isn't configured. Reloads when Plaid settings change and on any `plaid`
- * sync event (sync results, sync failures, reconnects), so a bank that needs the user shows up without a reload.
- * @returns {[object|null, (status: object) => void, () => void]} status, a setter for callers that just fetched it,
- *   and a reload for changes made in this tab (the server doesn't send a tab its own sync events)
+ * Plaid status for UI that reacts to bank connections: `null` until first loaded, `{ enabled: false }` when Plaid isn't
+ * configured. A failed refresh keeps the last answer, so an open screen doesn't vanish. All callers share one cached
+ * copy, which QueryProvider refreshes when Plaid settings change and on any `plaid` sync event (sync results, sync
+ * failures, reconnects), so a bank that needs the user shows up without a reload.
+ * @param {{enabled?: boolean}} [options] enabled false: don't request it (the caller has no use for it)
+ * @returns {[object|null, () => void, number, boolean]} status; a reload for changes made in this tab (the server
+ *   doesn't send a tab its own sync events); when the status was last confirmed, 0 while it is being checked again or
+ *   the check failed; and whether the last check failed. Hooks that load bank data load only when the time is set and
+ *   reload when it changes, so they never ask a bank endpoint on the strength of an old answer (it answers 503 once
+ *   Plaid is off), and they hide what they loaded while the check is failed.
  */
-export function usePlaidStatus() {
-  const [status, setStatus] = useState(null);
-  // Reloads can overlap (a sync event during a reload): only the newest response may apply
-  const latestRef = useRef(0);
+export function usePlaidStatus({ enabled = true } = {}) {
+  const client = useQueryClient();
+  const { data, dataUpdatedAt, isFetching, isError } = useQuery({
+    queryKey: queryKeys.plaid.status(),
+    queryFn: ({ signal }) => getPlaidStatus({ signal }),
+    enabled
+  });
 
-  const load = useCallback((signal) => {
-    const request = ++latestRef.current;
-    getPlaidStatus(signal ? { signal } : {})
-      .then((next) => { if (request === latestRef.current) setStatus(next); })
-      .catch((err) => {
-        if (err.name !== 'AbortError' && request === latestRef.current) setStatus(null);
-      });
-  }, []);
+  const reload = useCallback(() => { refreshPlaidStatus(client); }, [client]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal);
-    const reload = () => load();
-    window.addEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-    return () => {
-      controller.abort();
-      window.removeEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-    };
-  }, [load]);
-
-  useSyncEvent('plaid', () => load());
-
-  const reload = useCallback(() => load(), [load]);
-
-  return [status, setStatus, reload];
+  return [data ?? null, reload, isFetching || isError ? 0 : dataUpdatedAt, isError];
 }
 
 /** Rows waiting in the Inbox (To review); also without Plaid keys when cards are imported from files only. */

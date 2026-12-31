@@ -12,7 +12,8 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, cleanup, within, fireEvent } from '@testing-library/react';
+import { screen, waitFor, cleanup, within, fireEvent } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import * as fc from 'fast-check';
 import { uiPbtOptions } from '../../test/pbtArbitraries';
 

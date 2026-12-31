@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getPlaidStatus, getCardBalanceChecks, PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
+import { getCardBalanceChecks } from '../services/plaidApi';
 import { useSyncEvent } from './useSyncEvent';
+import { usePlaidStatus } from './usePlaidStatus';
 
 const EMPTY = new Map();
 
@@ -16,6 +17,9 @@ const EMPTY = new Map();
  * @returns {Map<number, object>}
  */
 export function useCardBalanceChecks(refreshKey, enabled = true) {
+  const [status, reloadStatus, statusConfirmedAt, statusFailed] = usePlaidStatus({ enabled });
+  const plaidOn = enabled && Boolean(status?.enabled);
+  const active = plaidOn && !statusFailed;
   const [checks, setChecks] = useState(() => new Map());
   const requestRef = useRef(0);
 
@@ -23,11 +27,6 @@ export function useCardBalanceChecks(refreshKey, enabled = true) {
     const request = ++requestRef.current;
     const current = () => request === requestRef.current && !signal?.aborted;
     try {
-      const status = await getPlaidStatus({ signal });
-      if (!status || !status.enabled) {
-        if (current()) setChecks(new Map());
-        return;
-      }
       const { cards } = await getCardBalanceChecks({ signal });
       if (current()) setChecks(new Map((cards || []).map(card => [card.paymentMethodId, card])));
     } catch (err) {
@@ -36,22 +35,16 @@ export function useCardBalanceChecks(refreshKey, enabled = true) {
   }, []);
 
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!active || !statusConfirmedAt) return undefined;
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, [load, refreshKey, enabled]);
+  }, [load, refreshKey, active, statusConfirmedAt]);
 
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const reload = () => load();
-    window.addEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-  }, [load, enabled]);
+  // Through the status, not load(): after a reconnect this event arrives before Plaid is known to be still on
+  useSyncEvent('credit_card', () => { if (plaidOn) reloadStatus(); });
 
-  useSyncEvent(['plaid', 'credit_card'], () => { if (enabled) load(); });
-
-  return enabled ? checks : EMPTY;
+  return active ? checks : EMPTY;
 }
 
 export default useCardBalanceChecks;

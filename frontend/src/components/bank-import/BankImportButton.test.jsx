@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
+import { screen, waitFor, act, fireEvent } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import BankImportButton from './BankImportButton';
 import { getPlaidStatus, syncBanksIfStale } from '../../services/plaidApi';
 

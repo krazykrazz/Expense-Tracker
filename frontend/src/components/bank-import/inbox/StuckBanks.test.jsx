@@ -6,7 +6,6 @@ const reconnect = vi.fn();
 const loginAgain = vi.fn();
 const linkFlow = vi.fn(() => ({ reconnect, loginAgain }));
 vi.mock('../connections/usePlaidLinkFlow', () => ({ usePlaidLinkFlow: (...args) => linkFlow(...args) }));
-vi.mock('../../../services/plaidApi', () => ({ getPlaidStatus: vi.fn() }));
 
 const bank = (overrides = {}) => ({ id: 1, institutionName: 'CIBC', bankUpdatedAt: null, ...overrides });
 

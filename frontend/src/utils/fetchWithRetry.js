@@ -16,6 +16,12 @@ export const RETRY_CONFIG = {
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** Transient failures worth another attempt: a retryable HTTP status, or no status at all (network error). */
+export const isRetryableError = (error) => {
+  const status = error.status || 0;
+  return status === 0 || RETRY_CONFIG.retryableStatuses.includes(status);
+};
+
 /**
  * Fetch with automatic retry on transient failures.
  * Uses linear backoff: retryDelay * (retryCount + 1).
@@ -66,9 +72,7 @@ export async function apiGetWithRetry(apiGetFn, url, operation, retryCount = 0) 
   try {
     return await apiGetFn(url, operation);
   } catch (error) {
-    const status = error.status || 0;
-    const isRetryable = RETRY_CONFIG.retryableStatuses.includes(status) || status === 0;
-    if (isRetryable && retryCount < RETRY_CONFIG.maxRetries) {
+    if (isRetryableError(error) && retryCount < RETRY_CONFIG.maxRetries) {
       await sleep(RETRY_CONFIG.retryDelay * (retryCount + 1));
       return apiGetWithRetry(apiGetFn, url, operation, retryCount + 1);
     }

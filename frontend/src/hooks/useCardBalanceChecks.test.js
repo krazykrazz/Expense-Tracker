@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor, act } from '@testing-library/react';
+import { waitFor, act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import { useCardBalanceChecks } from './useCardBalanceChecks';
 import { getPlaidStatus, getCardBalanceChecks } from '../services/plaidApi';
 

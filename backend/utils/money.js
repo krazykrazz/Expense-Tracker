@@ -197,6 +197,21 @@ const multiplyMoneyExact = (multiplicand, multiplier) => {
   return formatDecimal(product, left.negative !== right.negative, left.scale + right.scale);
 };
 
+/** Divide decimal dollar amounts and round the result to whole cents using integer arithmetic. */
+const divideMoneyToCents = (dividend, divisor) => {
+  const left = parseDecimal(dividend);
+  const right = parseDecimal(divisor);
+  if (right.digits === '0') throw new TypeError('Divisor must be a finite non-zero number');
+
+  const numerator = BigInt(left.digits) * 100n * (10n ** BigInt(right.scale));
+  const denominator = BigInt(right.digits) * (10n ** BigInt(left.scale));
+  let cents = numerator / denominator;
+  const remainder = numerator % denominator;
+  if (remainder * 2n >= denominator) cents += 1n;
+
+  return Number(formatDecimal(cents.toString(), left.negative !== right.negative, 2));
+};
+
 /** Select the smaller exact decimal amount without coercing either value to Number. */
 const minMoneyExact = (left, right) => {
   const leftPart = parseDecimal(left);
@@ -244,6 +259,7 @@ module.exports = {
   subtractMoney,
   subtractMoneyExact,
   multiplyMoneyExact,
+  divideMoneyToCents,
   minMoneyExact,
   maxZeroMoneyExact,
   hasAtMostTwoDecimals,

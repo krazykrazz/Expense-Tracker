@@ -208,7 +208,7 @@ async function getAmortizationSchedule(req, res) {
       firstPaymentDate
     };
     const schedule = mortgageService.generateAmortizationSchedule(scheduleParams);
-    const paymentAmount = mortgageService.calculatePaymentAmountExact(scheduleParams);
+    const paymentAmount = mortgageService.calculatePaymentAmountRounded(scheduleParams);
     
     res.status(200).json({
       loanId: id,

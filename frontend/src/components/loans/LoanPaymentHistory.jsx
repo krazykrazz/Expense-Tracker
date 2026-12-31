@@ -175,7 +175,9 @@ const LoanPaymentHistory = ({
                     </td>
                     <td className="amount-cell">
                       <span className="payment-amount">
-                        -{formatCurrency(payment.amount)}
+                        {payment.hasNonFinitePaymentAmount
+                          ? 'Invalid amount'
+                          : `-${formatCurrency(payment.amount)}`}
                       </span>
                     </td>
                     {showSplit && (

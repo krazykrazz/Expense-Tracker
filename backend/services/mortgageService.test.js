@@ -51,6 +51,50 @@ describe('mortgageService.calculatePaymentAmount', () => {
       paymentFrequency: 'monthly'
     })).toBe('100.005000000000001');
   });
+
+  it('uses the exact half-cent zero-rate payment consistently with the schedule', () => {
+    const params = {
+      balance: '600.03',
+      rate: 0,
+      remainingMonths: 6,
+      paymentFrequency: 'monthly'
+    };
+    const schedule = mortgageService.generateAmortizationSchedule(params);
+
+    expect(mortgageService.calculatePaymentAmountRounded(params)).toBe(100.01);
+    expect(schedule[0].payment).toBe(100.01);
+    expect(schedule.at(-1)).toMatchObject({ payment: 99.98, remainingBalance: 0 });
+    expect(schedule.reduce((total, entry) => total + entry.payment, 0)).toBe(600.03);
+  });
+});
+
+describe('mortgageService.generateAmortizationSchedule', () => {
+  it('calculates the final payment with a decimal-string starting balance', () => {
+    const [lastPayment] = mortgageService.generateAmortizationSchedule({
+      balance: '1000.5',
+      rate: 5,
+      remainingMonths: 1,
+      paymentFrequency: 'monthly'
+    });
+
+    expect(lastPayment.payment).toBe(1004.67);
+    expect(lastPayment.remainingBalance).toBe(0);
+  });
+
+  it('settles a rounded-payment residual in the final planned installment', () => {
+    const schedule = mortgageService.generateAmortizationSchedule({
+      balance: 100,
+      rate: 0,
+      remainingMonths: 300,
+      paymentFrequency: 'monthly'
+    });
+
+    expect(schedule).toHaveLength(300);
+    expect(schedule.at(-1)).toMatchObject({
+      payment: 1.33,
+      remainingBalance: 0
+    });
+  });
 });
 
 describe('mortgageService.getNextPaymentDate', () => {

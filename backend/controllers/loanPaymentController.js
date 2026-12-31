@@ -69,7 +69,11 @@ async function getPayments(req, res) {
     }
     
     const payments = await loanPaymentService.getPayments(loanId);
-    res.status(200).json(payments);
+    res.status(200).json(payments.map(payment => (
+      payment.amount != null && Number.isFinite(Number(payment.amount))
+        ? payment
+        : { ...payment, amount: null, hasNonFinitePaymentAmount: true }
+    )));
   } catch (error) {
     if (error.message === 'Loan not found') {
       return res.status(404).json({ error: error.message });

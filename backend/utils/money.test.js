@@ -1,6 +1,7 @@
 const {
   hasAtMostTwoDecimals, hasCanonicalCents, round2, sumMoney, sumMoneyExact,
-  subtractMoney, subtractMoneyExact, multiplyMoneyExact, minMoneyExact, toCents
+  subtractMoney, subtractMoneyExact, multiplyMoneyExact, divideMoneyToCents,
+  minMoneyExact, toCents
 } = require('./money');
 
 describe('money precision helpers', () => {
@@ -19,6 +20,9 @@ describe('money precision helpers', () => {
     expect(sumMoney([1e-307, 1e-307])).toBe(2e-307);
     expect(sumMoney(['1.215', '18.48', '19.8'])).toBe(39.495);
     expect(multiplyMoneyExact('100.4999999999999999', '0.01')).toBe('1.004999999999999999');
+    expect(divideMoneyToCents('600.03', 6)).toBe(100.01);
+    expect(divideMoneyToCents('600.02', 6)).toBe(100);
+    expect(divideMoneyToCents('-600.03', 6)).toBe(-100.01);
     const preciseTotal = sumMoneyExact(['1', '1.0050000000000001']);
     expect(preciseTotal).toBe('2.0050000000000001');
     expect(round2(subtractMoney(3, preciseTotal))).toBe(0.99);
@@ -42,6 +46,7 @@ describe('money precision helpers', () => {
   test('rejects invalid values and handles long numeric strings', () => {
     expect(() => sumMoney([Infinity])).toThrow('sumMoney expects an array of finite amounts');
     expect(() => sumMoneyExact(['not-a-number'])).toThrow('sumMoney expects an array of finite amounts');
+    expect(() => divideMoneyToCents(1, 0)).toThrow('Divisor must be a finite non-zero number');
     expect(round2(`${'0'.repeat(10000)}1`)).toBe(1);
   });
 });

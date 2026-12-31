@@ -293,14 +293,23 @@ class LoanRepository {
           anchorBalance,
           anchorHasExactBalance,
           paymentAmounts: [],
-          paymentsAfterAnchor: []
+          paymentsAfterAnchor: [],
+          hasNonFinitePaymentAmount: false,
+          hasNonFiniteAnchorBalance: anchorBalance != null &&
+            !Number.isFinite(Number(anchorBalance))
         });
       }
       if (paymentAmount != null) {
-        loans.get(loan.id).paymentAmounts.push(String(paymentAmount));
+        const loanData = loans.get(loan.id);
+        const amount = String(paymentAmount);
+        if (!Number.isFinite(Number(amount))) {
+          loanData.hasNonFinitePaymentAmount = true;
+        } else {
+          loanData.paymentAmounts.push(amount);
+        }
         if (includeBalanceDetails) {
           loans.get(loan.id).paymentsAfterAnchor.push({
-            amount: String(paymentAmount),
+            amount,
             payment_date: paymentDate
           });
         }
@@ -308,16 +317,20 @@ class LoanRepository {
     }
 
     return [...loans.values()].map(({
-      anchorBalance, anchorHasExactBalance, paymentAmounts, paymentsAfterAnchor, ...loan
+      anchorBalance, anchorHasExactBalance, paymentAmounts, paymentsAfterAnchor,
+      hasNonFinitePaymentAmount, hasNonFiniteAnchorBalance, ...loan
     }) => {
       const startingBalance = anchorBalance == null ? loan.initial_balance : anchorBalance;
-      const exactBalance = maxZeroMoneyExact(subtractMoneyExact(
-        startingBalance, sumMoneyExact(paymentAmounts)
-      ));
+      // Older writes could persist Infinity; SQLite's former sum path clamped that balance to zero.
+      const exactBalance = hasNonFinitePaymentAmount || hasNonFiniteAnchorBalance
+        ? '0'
+        : maxZeroMoneyExact(subtractMoneyExact(startingBalance, sumMoneyExact(paymentAmounts)));
       const numericBalance = Number(exactBalance);
       return {
         ...loan,
         currentBalance: String(numericBalance) === exactBalance ? numericBalance : exactBalance,
+        ...(hasNonFinitePaymentAmount ? { hasNonFinitePaymentAmount: true } : {}),
+        ...(hasNonFiniteAnchorBalance ? { hasNonFiniteAnchorBalance: true } : {}),
         ...(includeBalanceDetails ? {
           anchorBalance,
           anchorHasExactBalance,

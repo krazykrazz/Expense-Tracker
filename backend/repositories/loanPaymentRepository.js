@@ -314,10 +314,14 @@ class LoanPaymentRepository {
             }
             totals.get(key).amounts.push(String(row.amount));
           }
-          resolve([...totals.values()].map(({ amounts, ...row }) => ({
-            ...row,
-            total: sumMoneyExact(amounts)
-          })));
+          resolve([...totals.values()].map(({ amounts, ...row }) => {
+            const hasNonFinitePaymentAmount = amounts.some(amount => !Number.isFinite(Number(amount)));
+            return {
+              ...row,
+              total: hasNonFinitePaymentAmount ? '0' : sumMoneyExact(amounts),
+              ...(hasNonFinitePaymentAmount ? { hasNonFinitePaymentAmount: true } : {})
+            };
+          }));
         } catch (aggregationError) {
           reject(aggregationError);
         }

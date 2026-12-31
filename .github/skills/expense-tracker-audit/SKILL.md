@@ -84,6 +84,15 @@ Past confirmed-true patterns on THIS repo:
   returned balances. SQLite `ROUND` and JavaScript `Math.round` can disagree at
   half-cent boundaries, so compare list, summary, calculated-balance and history
   with a fixture such as a $1.015 payment, not only $10.125.
+- Mortgage payments from months before `start_date` reduce an unanchored initial balance.
+  `_getMortgageBalanceHistory` must apply them before reporting running balances, matching
+  `_initialBalanceAtStart`; test history against list, summary and calculated balance.
+- Legacy non-finite payments or snapshot balances can make exact balance arithmetic fail.
+  Isolate the invalid value to its loan, return an explicit marker when JSON must encode
+  the amount as `null`, and keep the payment identifiable/removable without rewriting it.
+- Rounded amortization payments can leave a residual beyond the nominal term. Limit the
+  schedule to the quoted planned period count and settle the remaining balance plus interest
+  in its final installment; test a low-balance, zero-rate long-term schedule.
 - An exact decimal aggregate can still lose a half-cent if converted to `Number`
   before subtraction or final rounding. Keep exact decimal values through the final
   clamp/round boundary, and only use a cents fast path when the original decimal

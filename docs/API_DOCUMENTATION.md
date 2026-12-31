@@ -151,7 +151,7 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | GET | `/api/loans/:id/equity-history` | Equity history (mortgage) |
 | GET | `/api/loans/:id/insights` | Mortgage insights |
 | POST | `/api/loans/:id/insights/scenario` | What-if scenario |
-| GET | `/api/loans/:loanId/loan-payments` | Loan payments, newest first, each with `bankConfirmation` (`{ landedDate, amount, plannedAmount, name, fixedExpenseName }`, or `null`): the bank payment that confirmed the loan's fixed expense and is this payment (Import Inbox, spec 3.5) |
+| GET | `/api/loans/:loanId/loan-payments` | Loan payments, newest first, each with `bankConfirmation` (`{ landedDate, amount, plannedAmount, name, fixedExpenseName }`, or `null`): the bank payment that confirmed the loan's fixed expense and is this payment (Import Inbox, spec 3.5). A legacy non-finite amount is returned as `amount: null` with `hasNonFinitePaymentAmount: true` so the row remains removable. |
 | GET | `/api/loans/:loanId/loan-payments/:paymentId` | One loan payment |
 | POST | `/api/loans/:loanId/loan-payments` | Create a loan payment |
 | POST | `/api/loans/:loanId/loan-payments/auto-log` | Auto-log a payment from a linked fixed expense |
@@ -1886,7 +1886,7 @@ Record a new loan payment.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| amount | number | Yes | Payment amount (must be positive) |
+| amount | number | Yes | Positive payment amount with at most two decimal places. Existing stored sub-cent payments are not rewritten. |
 | payment_date | string | Yes | Payment date (YYYY-MM-DD, not future) |
 | notes | string | No | Optional notes |
 | balanceOverride | number | No | Actual remaining balance from mortgage statement (mortgages only, must be non-negative). Stored as a user-entered (`manual`) balance for the payment's month that anchors later months. Silently ignored for non-mortgage loans. |
@@ -1913,6 +1913,8 @@ HTTP/1.1 201 Created
 HTTP/1.1 400 Bad Request
 { "error": "Payment amount must be a positive number" }
 ```
+
+Amounts with more than two decimal places are also rejected.
 
 ```json
 HTTP/1.1 400 Bad Request
@@ -1954,6 +1956,9 @@ HTTP/1.1 200 OK
 }
 ```
 
+If a legacy stored amount is non-finite, that payment is returned with `amount: null` and
+`hasNonFinitePaymentAmount: true`; its ID and other fields remain available for deletion.
+
 ---
 
 ### 3. Update Payment
@@ -1974,7 +1979,7 @@ Update an existing payment entry.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| amount | number | Yes | Payment amount (must be positive) |
+| amount | number | Yes | Positive payment amount with at most two decimal places. An unchanged legacy sub-cent amount may remain unchanged; editing it to a different amount with more than two decimal places is rejected. |
 | payment_date | string | Yes | Payment date (YYYY-MM-DD, not future) |
 | notes | string | No | Optional notes |
 | balanceOverride | number | No | Same behavior as Create Payment (mortgages only) |

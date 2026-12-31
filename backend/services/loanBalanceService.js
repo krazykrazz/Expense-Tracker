@@ -506,11 +506,22 @@ class LoanBalanceService {
       loanBalanceRepository.getAllSnapshotsWithLoanStatus(),
       loanPaymentRepository.getMonthlyTotalsByLoanForBalance()
     ]);
+    const safeSnapshots = snapshots.map(snapshot => {
+      const balance = snapshot.exact_remaining_balance ?? snapshot.remaining_balance;
+      return Number.isFinite(Number(balance))
+        ? snapshot
+        : {
+          ...snapshot,
+          remaining_balance: 0,
+          exact_remaining_balance: '0',
+          hasNonFiniteBalance: true
+        };
+    });
     const now = new Date();
     const currentYear = now.getUTCFullYear();
     const currentMonth = now.getUTCMonth() + 1;
     const mortgages = new Map();
-    for (const snapshot of snapshots) {
+    for (const snapshot of safeSnapshots) {
       if (snapshot.loan_type !== 'mortgage') continue;
       if (!mortgages.has(snapshot.loan_id)) {
         mortgages.set(snapshot.loan_id, {
@@ -539,7 +550,7 @@ class LoanBalanceService {
         )
       ])
     ));
-    return this.buildTotalDebtHistory(snapshots, payments, currentYear, currentMonth, mortgageBalances);
+    return this.buildTotalDebtHistory(safeSnapshots, payments, currentYear, currentMonth, mortgageBalances);
   }
 
   /**
@@ -558,7 +569,10 @@ class LoanBalanceService {
     const paymentsByLoan = new Map();
     for (const p of payments) {
       if (!paymentsByLoan.has(p.loan_id)) paymentsByLoan.set(p.loan_id, new Map());
-      paymentsByLoan.get(p.loan_id).set(monthIndex(p.year, p.month), p.total);
+      paymentsByLoan.get(p.loan_id).set(monthIndex(p.year, p.month), {
+        total: p.total,
+        hasNonFinitePaymentAmount: Boolean(p.hasNonFinitePaymentAmount)
+      });
     }
 
     const snapshotsByLoan = new Map();
@@ -569,10 +583,18 @@ class LoanBalanceService {
 
     const totals = new Map();
     for (const [loanId, loanSnapshots] of snapshotsByLoan) {
-      const byIndex = new Map(loanSnapshots.map(s => [monthIndex(s.year, s.month), s.remaining_balance]));
+      const byIndex = new Map(loanSnapshots.map(s => [
+        monthIndex(s.year, s.month),
+        Number.isFinite(Number(s.exact_remaining_balance ?? s.remaining_balance))
+          ? s.remaining_balance
+          : '0'
+      ]));
       const firstIndex = monthIndex(loanSnapshots[0].year, loanSnapshots[0].month);
       const last = loanSnapshots[loanSnapshots.length - 1];
       const lastIndex = monthIndex(last.year, last.month);
+      const nonFiniteBalanceIndexes = new Set(loanSnapshots
+        .filter(snapshot => snapshot.hasNonFiniteBalance)
+        .map(snapshot => monthIndex(snapshot.year, snapshot.month)));
       const loanPayments = paymentsByLoan.get(loanId) || new Map();
       const mortgageTimeline = mortgageBalances.get(loanId);
       const lastPaymentIndex = Math.max(-Infinity, ...loanPayments.keys());
@@ -582,13 +604,19 @@ class LoanBalanceService {
 
       let balance = 0;
       for (let i = firstIndex; i <= endIndex; i++) {
-        if (mortgageTimeline?.has(i)) {
+        if (nonFiniteBalanceIndexes.has(i)) {
+          balance = '0';
+        } else if (mortgageTimeline?.has(i)) {
           balance = mortgageTimeline.get(i);
         } else {
+          const payment = loanPayments.get(i);
           balance = byIndex.has(i)
             ? byIndex.get(i)
-            : maxZeroMoneyExact(subtractMoneyExact(balance, loanPayments.get(i) || '0'));
+            : payment?.hasNonFinitePaymentAmount
+              ? '0'
+              : maxZeroMoneyExact(subtractMoneyExact(balance, payment?.total || '0'));
         }
+        if (!Number.isFinite(Number(balance))) balance = '0';
 
         const entry = totals.get(i) || { total: '0', count: 0 };
         entry.total = sumMoneyExact([entry.total, balance]);

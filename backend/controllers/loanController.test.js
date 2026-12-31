@@ -540,12 +540,15 @@ describe('loanController', () => {
       mortgageService.getRemainingAmortizationMonths.mockReturnValue(120);
       mortgageInsightsService.getCurrentLinkedPayment.mockResolvedValue(null);
       mortgageService.generateAmortizationSchedule.mockReturnValue([]);
-      mortgageService.calculatePaymentAmountExact.mockReturnValue('1000.0049999999999999');
+      mortgageService.calculatePaymentAmountRounded.mockReturnValue(1000);
 
       await loanController.getAmortizationSchedule(req, res);
 
       expect(balanceCalculationService.getMortgageBalanceTimeline).not.toHaveBeenCalled();
       expect(mortgageService.generateAmortizationSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({ balance: '301234.564', rate: 5 })
+      );
+      expect(mortgageService.calculatePaymentAmountRounded).toHaveBeenCalledWith(
         expect.objectContaining({ balance: '301234.564', rate: 5 })
       );
       expect(res.status).toHaveBeenCalledWith(200);

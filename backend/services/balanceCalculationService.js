@@ -414,7 +414,10 @@ class BalanceCalculationService {
     const data = preloaded?.snapshots && preloaded?.monthlyPayments
       ? this._loadMortgageTimelineData(loan, preloaded.snapshots, preloaded.monthlyPayments)
       : await this._loadMortgageData(loan);
-    const { snapshots, snapshotByIndex, paymentsByIndex, rateChangeIndexes, startIndex } = data;
+    const {
+      snapshots, snapshotByIndex, paymentsByIndex, invalidPaymentIndexes = new Set(),
+      rateChangeIndexes, startIndex
+    } = data;
     const endIndex = Math.max(startIndex, monthIndex(throughYear, throughMonth));
     const balances = new Map();
     const targetOnly = preloaded?.targetOnly === true;
@@ -434,8 +437,18 @@ class BalanceCalculationService {
     const openingCents = exactCents(balance);
     const monthlyPaymentCents = new Map();
     let canUseCentTimeline = openingCents !== null;
+    for (const index of invalidPaymentIndexes) {
+      if (index >= beginIndex) {
+        canUseCentTimeline = false;
+        break;
+      }
+    }
     for (const [index, payments] of paymentsByIndex) {
       if (index < beginIndex) continue;
+      if (invalidPaymentIndexes.has(index)) {
+        canUseCentTimeline = false;
+        break;
+      }
       const total = payments.length === 1
         ? payments[0].amount
         : sumMoneyExact(payments.map(payment => payment.amount));
@@ -484,9 +497,13 @@ class BalanceCalculationService {
         rate = snapshot.rate;
       } else {
         if (snapshot && rateChangeIndexes.has(index)) rate = snapshot.rate;
-        const interest = rate != null ? calculateMonthlyInterest(balance, rate, data.rateType) : 0;
-        const paid = sumMoneyExact((paymentsByIndex.get(index) || []).map(payment => payment.amount));
-        balance = maxZeroMoneyExact(subtractMoneyExact(sumMoneyExact([balance, interest]), paid));
+        if (invalidPaymentIndexes.has(index)) {
+          balance = '0';
+        } else {
+          const interest = rate != null ? calculateMonthlyInterest(balance, rate, data.rateType) : 0;
+          const paid = sumMoneyExact((paymentsByIndex.get(index) || []).map(payment => payment.amount));
+          balance = maxZeroMoneyExact(subtractMoneyExact(sumMoneyExact([balance, interest]), paid));
+        }
       }
       balances.set(index, balance);
     }
@@ -504,8 +521,14 @@ class BalanceCalculationService {
     }
 
     const paymentsByIndex = new Map();
+    const invalidPaymentIndexes = new Set();
     for (const payment of monthlyPayments) {
-      paymentsByIndex.set(monthIndex(payment.year, payment.month), [{ amount: payment.total }]);
+      const index = monthIndex(payment.year, payment.month);
+      if (payment.hasNonFinitePaymentAmount) {
+        invalidPaymentIndexes.add(index);
+      } else {
+        paymentsByIndex.set(index, [{ amount: payment.total }]);
+      }
     }
 
     return {
@@ -513,6 +536,7 @@ class BalanceCalculationService {
       snapshotByIndex,
       rateChangeIndexes,
       paymentsByIndex,
+      invalidPaymentIndexes,
       startIndex: loan.start_date ? dateIndex(loan.start_date) : currentIndex(),
       rateType: loan.rate_type || null
     };
@@ -656,10 +680,14 @@ class BalanceCalculationService {
       principalPaid: round2(principalPaid)
     });
 
-    // Payments before the opening anchor or at a manual anchor are already reflected.
+    // Pre-start payments reduce an unanchored initial balance; payments at a snapshot
+    // month are already reflected in that snapshot.
     for (const payment of payments) {
       const paymentIndex = dateIndex(payment.payment_date);
-      if (paymentIndex < openingIndex || (paymentIndex === openingIndex && openingAnchor)) {
+      if (!openingAnchor && paymentIndex < openingIndex) {
+        balance = maxZeroMoneyExact(subtractMoneyExact(balance, payment.amount));
+        history.push(entry(payment, balance, 0, payment.amount));
+      } else if (paymentIndex < openingIndex || (paymentIndex === openingIndex && openingAnchor)) {
         history.push(entry(payment, balance, 0, payment.amount));
       }
     }

@@ -510,6 +510,8 @@ class LoanService {
       const futureManualAnchor = anchorSource === 'manual' &&
         anchorYear * 12 + anchorMonth - 1 > currentIndex;
       const canCalculateFromAnchor = loan.loan_type === 'mortgage' &&
+        !loan.hasNonFinitePaymentAmount &&
+        !loan.hasNonFiniteAnchorBalance &&
         !futureManualAnchor &&
         trustedAnchor &&
         (anchorDistance === 0 || anchorDistance === 1);
@@ -537,6 +539,8 @@ class LoanService {
       return {
         loan: displayLoan,
         needsMortgageTimeline: loan.loan_type === 'mortgage' &&
+          !loan.hasNonFinitePaymentAmount &&
+          !loan.hasNonFiniteAnchorBalance &&
           !futureManualAnchor &&
           (targetIndex > currentIndex ||
             (!(anchorSource === 'manual' && anchorYear === year && anchorMonth === month) &&

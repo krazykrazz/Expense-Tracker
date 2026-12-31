@@ -142,16 +142,16 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
     setError(null);
 
     try {
-      // Fetch payments and calculated balance in parallel
       const isMortgage = loan.loan_type === 'mortgage';
       const usesPaymentTracking = loan.loan_type === 'loan' || isMortgage;
-      const [paymentsData, balanceData, historyData] = await Promise.all([
-        getPayments(loan.id),
+      const paymentsData = await getPayments(loan.id);
+      setPayments(paymentsData || []);
+
+      const [balanceData, historyData] = await Promise.all([
         getCalculatedBalance(loan.id),
         usesPaymentTracking ? getPaymentBalanceHistory(loan.id) : Promise.resolve(null)
       ]);
       
-      setPayments(paymentsData || []);
       setCalculatedBalanceData(balanceData);
       setPaymentBalanceHistory(usesPaymentTracking ? (historyData || []) : null);
     } catch (err) {
@@ -629,7 +629,9 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
       }
       
       if (existingEntry) {
-        balanceData.rate ??= existingEntry.rate ?? loanData.fixed_interest_rate;
+        if (hasFixedRate) {
+          balanceData.rate = loanData.fixed_interest_rate;
+        }
         await updateBalance(existingEntry.id, balanceData);
       } else {
         await createOrUpdateBalance(balanceData);

@@ -153,6 +153,38 @@ describe('LoanBalanceService.buildTotalDebtHistory', () => {
     ]);
   });
 
+  test('isolates a non-finite legacy payment to its loan and month', () => {
+    const result = build(
+      [snap(1, 2024, 1, 1000), snap(2, 2024, 1, 800)],
+      [
+        { loan_id: 1, year: 2024, month: 2, total: '0', hasNonFinitePaymentAmount: true },
+        pay(2, 2024, 2, 100)
+      ],
+      2024, 2
+    );
+
+    expect(result).toEqual([
+      { year: 2024, month: 1, total_debt: 1800, loan_count: 2 },
+      { year: 2024, month: 2, total_debt: 700, loan_count: 1 }
+    ]);
+  });
+
+  test('isolates a non-finite legacy snapshot balance to its loan', () => {
+    const result = build(
+      [
+        snap(1, 2024, 1, Infinity),
+        snap(2, 2024, 1, 800)
+      ],
+      [],
+      2024, 2
+    );
+
+    expect(result).toEqual([
+      { year: 2024, month: 1, total_debt: 800, loan_count: 1 },
+      { year: 2024, month: 2, total_debt: 800, loan_count: 1 }
+    ]);
+  });
+
   test('returns an empty series when there are no snapshots', () => {
     expect(build([], [], 2024, 1)).toEqual([]);
   });

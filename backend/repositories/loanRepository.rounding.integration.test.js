@@ -133,16 +133,24 @@ describe('loan balance aggregate characterization', () => {
     }
   });
 
-  test('rejects non-finite legacy amounts without throwing from a SQLite callback', async () => {
+  test('keeps non-finite legacy payments isolated to their loan aggregates', async () => {
     const id = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
       ['Synthetic non-finite legacy payment', 100, '2024-01-01']);
     ids.push(id);
+    const healthyId = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
+      ['Synthetic healthy loan beside non-finite legacy payment', 80, '2024-01-01']);
+    ids.push(healthyId);
     await run(db, 'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
       [id, Infinity, '2024-02-01']);
+    await run(db, 'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+      [healthyId, 10, '2024-02-01']);
 
-    await expect(loanRepository.getAllWithCurrentBalances())
-      .rejects.toThrow('sumMoney expects an array of finite amounts');
-    await expect(loanRepository.getLoansForMonth(2024, 2))
-      .rejects.toThrow('sumMoney expects an array of finite amounts');
+    for (const rows of [await loanRepository.getAllWithCurrentBalances(), await loanRepository.getLoansForMonth(2024, 2)]) {
+      expect(rows.find(row => row.id === id)).toMatchObject({
+        currentBalance: 0,
+        hasNonFinitePaymentAmount: true
+      });
+      expect(rows.find(row => row.id === healthyId)).toMatchObject({ currentBalance: 70 });
+    }
   });
 });

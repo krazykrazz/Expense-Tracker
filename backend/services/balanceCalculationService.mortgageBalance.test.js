@@ -125,6 +125,37 @@ describe('BalanceCalculationService.calculateMortgageBalance', () => {
     expect(result.interestAware).toBe(true);
   });
 
+  test('keeps a non-finite legacy payment isolated to its mortgage timeline month', async () => {
+    const loan = {
+      id: 1,
+      initial_balance: 1000,
+      loan_type: 'mortgage',
+      start_date: '2025-01-01',
+      rate_type: 'variable',
+      fixed_interest_rate: 0
+    };
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(1, 2025, 2, {
+      loan,
+      snapshots: [{
+        loan_id: 1,
+        year: 2025,
+        month: 1,
+        remaining_balance: 1000,
+        rate: 0,
+        source: 'manual'
+      }],
+      monthlyPayments: [{
+        loan_id: 1,
+        year: 2025,
+        month: 2,
+        total: '0',
+        hasNonFinitePaymentAmount: true
+      }]
+    });
+
+    expect(timeline.get(2025 * 12 + 1)).toBe('0');
+  });
+
   test('falls back to naive calculation when no rate is available', async () => {
     const loan = {
       id: 1,

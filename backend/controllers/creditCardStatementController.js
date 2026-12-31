@@ -1,42 +1,8 @@
 const creditCardStatementService = require('../services/creditCardStatementService');
-const paymentMethodService = require('../services/paymentMethodService');
 const logger = require('../config/logger');
-const { asyncHandler } = require('../middleware/errorHandler');
 const { fail } = require('../utils/httpError');
+const { cardRouteHandler, parseId, refuseZeroPaymentMethodId, requireCreditCard } = require('./creditCardRouteSupport');
 const fs = require('fs');
-
-/**
- * These routes answer errors as `{ success: false, error }`, with a fixed message per action for unexpected failures.
- * The central errorHandler produces neither, so the handlers answer their own errors here.
- */
-function statementHandler(logMessage, unexpectedMessage, handler) {
-  const run = asyncHandler(handler);
-  return (req, res) => run(req, res, (error) => {
-    logger.error(logMessage, error);
-    res.status(error.expose ? error.statusCode : 500).json({
-      success: false,
-      error: error.expose ? error.message : unexpectedMessage
-    });
-  });
-}
-
-function parseId(value, name) {
-  const id = parseInt(value);
-  if (isNaN(id)) {
-    throw fail(`Invalid ${name} ID`, 400);
-  }
-  return id;
-}
-
-async function requireCreditCard(paymentMethodId, notACardMessage) {
-  const paymentMethod = await paymentMethodService.getPaymentMethodById(paymentMethodId);
-  if (!paymentMethod) {
-    throw fail('Payment method not found', 404);
-  }
-  if (paymentMethod.type !== 'credit_card') {
-    throw fail(notACardMessage, 400);
-  }
-}
 
 /**
  * Sends a statement file, closing it if the client leaves and cutting the connection if reading fails part way, so a
@@ -76,7 +42,7 @@ function streamStatement(req, res, filePath, logContext) {
  * POST /api/payment-methods/:id/statements
  * Body: FormData with statement file, statementDate, statementPeriodStart, statementPeriodEnd
  */
-const uploadStatement = statementHandler(
+const uploadStatement = cardRouteHandler(
   'Upload credit card statement API error:',
   'Internal server error during statement upload',
   async (req, res) => {
@@ -96,11 +62,7 @@ const uploadStatement = statementHandler(
     if (!statementPeriodStart || !statementPeriodEnd) {
       throw fail('Statement period start and end dates are required', 400);
     }
-    // The lookup rejects 0 as a missing ID, which for an upload is the caller's mistake
-    if (paymentMethodId === 0) {
-      throw fail('Payment method ID is required', 400);
-    }
-
+    refuseZeroPaymentMethodId(paymentMethodId);
     await requireCreditCard(paymentMethodId, 'Statements can only be uploaded for credit card payment methods');
 
     const statement = await creditCardStatementService.uploadStatement(
@@ -138,7 +100,7 @@ const uploadStatement = statementHandler(
  * Get all statements for a credit card
  * GET /api/payment-methods/:id/statements
  */
-const getStatements = statementHandler(
+const getStatements = cardRouteHandler(
   'Get credit card statements API error:',
   'Internal server error while retrieving statements',
   async (req, res) => {
@@ -169,7 +131,7 @@ const getStatements = statementHandler(
  * Download a credit card statement file
  * GET /api/payment-methods/:id/statements/:statementId
  */
-const downloadStatement = statementHandler(
+const downloadStatement = cardRouteHandler(
   'Download credit card statement API error:',
   'Internal server error while retrieving statement',
   async (req, res) => {
@@ -208,7 +170,7 @@ const downloadStatement = statementHandler(
  * Delete a credit card statement
  * DELETE /api/payment-methods/:id/statements/:statementId
  */
-const deleteStatement = statementHandler(
+const deleteStatement = cardRouteHandler(
   'Delete credit card statement API error:',
   'Internal server error while deleting statement',
   async (req, res) => {

@@ -1311,7 +1311,7 @@ Record a payment made to a credit card.
 |-------|------|----------|-------------|
 | amount | number | Yes | Payment amount (must be positive) |
 | payment_date | string | Yes | Payment date (YYYY-MM-DD) |
-| notes | string | No | Optional notes |
+| notes | string | No | Optional notes, at most 500 characters |
 
 **Success Response:**
 ```json
@@ -1319,15 +1319,14 @@ HTTP/1.1 201 Created
 Content-Type: application/json
 
 {
+  "success": true,
   "payment": {
     "id": 1,
     "payment_method_id": 4,
     "amount": 500.00,
     "payment_date": "2026-01-15",
-    "notes": "Monthly payment",
-    "created_at": "2026-01-15T10:30:00Z"
-  },
-  "newBalance": 750.50
+    "notes": "Monthly payment"
+  }
 }
 ```
 
@@ -1335,6 +1334,7 @@ Content-Type: application/json
 ```json
 HTTP/1.1 400 Bad Request
 {
+  "success": false,
   "error": "Payments can only be recorded for credit card payment methods"
 }
 ```
@@ -1342,9 +1342,12 @@ HTTP/1.1 400 Bad Request
 ```json
 HTTP/1.1 400 Bad Request
 {
+  "success": false,
   "error": "Payment amount must be greater than zero"
 }
 ```
+
+An unexpected failure answers `500` with a fixed message per action, without the cause.
 
 ---
 
@@ -1371,6 +1374,7 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 
 {
+  "success": true,
   "payments": [
     {
       "id": 2,
@@ -1389,9 +1393,12 @@ Content-Type: application/json
       "created_at": "2025-12-15T09:00:00Z"
     }
   ],
-  "totalPayments": 800.00
+  "count": 2,
+  "total": null
 }
 ```
+
+`total` is the sum of the payments when both `startDate` and `endDate` are given, otherwise `null`.
 
 ---
 
@@ -1414,8 +1421,7 @@ Content-Type: application/json
 
 {
   "success": true,
-  "message": "Payment deleted successfully",
-  "newBalance": 1250.50
+  "message": "Payment deleted successfully"
 }
 ```
 

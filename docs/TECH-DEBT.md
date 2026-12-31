@@ -38,6 +38,10 @@ Small, local items that don't belong to any phase of the plan of record.
 - **Editing a loan payment previews it as a second payment**: `LoanPaymentForm.jsx` subtracts the entered amount from a
   balance that already includes the payment being edited, so "Projected After Payment" is too low (saving is correct).
   Hide the projection while editing, or add the original amount back first.
+- **Rate History chart shows `NaN%`** in `MortgageTabbedContent.jsx` when a stored mortgage rate isn't numeric. Leave the
+  point out, or say the history is unavailable as the balance and equity charts do.
+- **A negative net worth has no minus sign on the Annual Summary**: `AnnualSummary.jsx` formats `Math.abs(netWorth)` and
+  only the colour shows that it is negative (the Balance card at least says Deficit).
 - **Login logo lacks `width`/`height`** in `LoginScreen.jsx` (minor layout shift).
 - **Duplicate billing cycle message never shows**: `BillingCycleHistoryForm.jsx` detects a duplicate by looking for
   "duplicate" in the error message, which the 409 message ("Billing cycle record already exists for this period") has

@@ -167,6 +167,15 @@ Past confirmed-true patterns on THIS repo:
 - Mortgage history can infer a half-cent interest amount from a manual month-end balance.
   Avoid `Math.min`/`Math.max` or conversion to `Number` before allocating that interest to
   payments; use exact decimal minimum/clamp operations through the final display rounding.
+- `recomputeMortgageSnapshots` reads a loan's payments, walks the months, then writes snapshots without a
+  transaction, so two overlapping payments can leave a snapshot that misses one of them until the next
+  payment (→ P1-T). Firing requests at a server rarely hits this; to prove it, hold one call between
+  its read and its write.
+- A guard that marks bad history unavailable must match the reader's anchor rules: a bad rate on an
+  auto snapshot affects its own month, on a manual snapshot the following month, and a later manual
+  balance clears both. Test list, detail, summary and debt history with the same bad row.
+- `Math.abs(x)` in a money display drops the sign and leaves colour as the only cue
+  (`AnnualSummary.jsx` net worth). `formatCurrency` already handles negatives.
 - Inconsistent fire-and-forget `activityLogService.logEvent(...)`: some calls are
   `await`ed, siblings are not and lack `.catch()` (e.g. `balance_override_applied`
   in `loanPaymentService.updatePayment` line ~318). Un-awaited + uncaught =

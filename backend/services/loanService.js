@@ -519,9 +519,6 @@ class LoanService {
     const displayLoans = activeLoans.map(loan => {
       const {
         hasInvalidMortgageHistory,
-        anchorBalance,
-        anchorHasExactBalance,
-        paymentsAfterAnchor,
         anchorSource,
         anchorYear,
         anchorMonth,

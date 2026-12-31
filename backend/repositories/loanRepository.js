@@ -297,7 +297,6 @@ class LoanRepository {
         hasInvalidMortgageSnapshot,
         latestValidManualIndex,
         anchorBalance,
-        anchorHasExactBalance,
         calculationAnchorBalance,
         calculationAnchorHasExactBalance,
         calculationAnchorSource,
@@ -316,14 +315,12 @@ class LoanRepository {
                 !isFiniteMoneyAmount(loan.initial_balance))
           } : {}),
           anchorBalance,
-          anchorHasExactBalance,
           calculationAnchorBalance,
           calculationAnchorHasExactBalance,
           calculationAnchorSource,
           calculationAnchorYear,
           calculationAnchorMonth,
           paymentAmounts: [],
-          paymentsAfterAnchor: [],
           calculationPaymentsAfterAnchor: [],
           hasNonFinitePaymentAmount: false,
           calculationHasNonFinitePaymentAmount: false,
@@ -352,16 +349,11 @@ class LoanRepository {
           loanData.hasNonFinitePaymentAmount = true;
         } else {
           loanData.paymentAmounts.push(...parsedPayments.amounts);
-          if (includeBalanceDetails) {
-            loanData.paymentsAfterAnchor.push(...parsedPayments.payments);
-          }
         }
         if (calculationPayments.hasInvalidAmount) {
           loanData.calculationHasNonFinitePaymentAmount = true;
-        } else {
-          if (includeBalanceDetails) {
-            loanData.calculationPaymentsAfterAnchor.push(...calculationPayments.payments);
-          }
+        } else if (includeBalanceDetails) {
+          loanData.calculationPaymentsAfterAnchor.push(...calculationPayments.payments);
         }
         if (includeBalanceDetails && loanData.loan_type === 'mortgage' &&
             calculationPayments.hasInvalidSinceManualAnchor) {
@@ -378,7 +370,7 @@ class LoanRepository {
     }
 
     return [...loans.values()].map(({
-      anchorBalance, anchorHasExactBalance, paymentAmounts, paymentsAfterAnchor,
+      anchorBalance, paymentAmounts,
       calculationAnchorBalance, calculationAnchorHasExactBalance,
       calculationAnchorSource, calculationAnchorYear, calculationAnchorMonth,
       calculationPaymentsAfterAnchor,
@@ -408,9 +400,6 @@ class LoanRepository {
         ...(hasNonFiniteAnchorBalance ? { hasNonFiniteAnchorBalance: true } : {}),
         ...(hasNonFiniteStartingBalance ? { hasNonFiniteStartingBalance: true } : {}),
         ...(includeBalanceDetails ? {
-          anchorBalance,
-          anchorHasExactBalance,
-          paymentsAfterAnchor,
           calculationAnchorBalance,
           calculationAnchorHasExactBalance,
           calculationAnchorSource,
@@ -609,7 +598,8 @@ class LoanRepository {
       const calculationIndex = calculationYear * 12 + calculationMonth - 1;
       const sameCalculationMonth = Number(year) === Number(calculationYear) &&
         Number(month) === Number(calculationMonth);
-      const calculationAnchorColumns = sameCalculationMonth ? '' : `
+      const calculationAnchorColumns = sameCalculationMonth ? `
+          lb.exact_remaining_balance IS NOT NULL as calculationAnchorHasExactBalance,` : `
           COALESCE(calculation_lb.exact_remaining_balance, calculation_lb.remaining_balance) as calculationAnchorBalance,
           calculation_lb.exact_remaining_balance IS NOT NULL as calculationAnchorHasExactBalance,
           calculation_lb.source as calculationAnchorSource,
@@ -664,7 +654,6 @@ class LoanRepository {
           l.created_at,
           l.updated_at,
           COALESCE(lb.exact_remaining_balance, lb.remaining_balance) as anchorBalance,
-          lb.exact_remaining_balance IS NOT NULL as anchorHasExactBalance,
           lb.source as anchorSource,
           lb.year as anchorYear,
           lb.month as anchorMonth,
@@ -729,7 +718,6 @@ class LoanRepository {
           const calculationRows = sameCalculationMonth ? rows.map(row => ({
             ...row,
             calculationAnchorBalance: row.anchorBalance,
-            calculationAnchorHasExactBalance: row.anchorHasExactBalance,
             calculationAnchorSource: row.anchorSource,
             calculationAnchorYear: row.anchorYear,
             calculationAnchorMonth: row.anchorMonth,

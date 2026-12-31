@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/queryWrapper';
 import LoanDetailView from './LoanDetailView';
 import { authAwareFetch } from '../../utils/fetchProvider';
@@ -258,6 +258,17 @@ describe('LoanDetailView integration tests', () => {
       expect(getPaymentBalanceHistory).toHaveBeenCalledWith(2);
       expect(screen.getByTestId('loan-payment-history')).toHaveAttribute('data-history-count', '1');
     });
+  });
+
+  it('closes an open payment form and loads the other loan when the selection changes', async () => {
+    const { rerender } = render(<LoanDetailView loan={makeLoan()} isOpen onClose={() => {}} onUpdate={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Log Payment' }));
+    expect(screen.getByTestId('loan-payment-form')).toBeInTheDocument();
+
+    rerender(<LoanDetailView loan={makeLoan({ id: 3, name: 'Second Loan' })} isOpen onClose={() => {}} onUpdate={() => {}} />);
+
+    await waitFor(() => expect(getPayments).toHaveBeenCalledWith(3));
+    expect(screen.queryByTestId('loan-payment-form')).not.toBeInTheDocument();
   });
 
   it('passes the server current balance to the ordinary-loan payment summary', async () => {

@@ -53,6 +53,18 @@ describe('InvestmentDetailView bank balance (spec 4.1a)', () => {
     expect(await screen.findByTestId('bank-balance')).toHaveTextContent('(may be out of date)');
   });
 
+  it('loads the history of the newly selected investment', async () => {
+    const { rerender } = render(<InvestmentDetailView investment={investment} isOpen onClose={() => {}} />);
+    await screen.findByText('Investment Summary');
+    expect(getValueHistory).toHaveBeenCalledTimes(1);
+
+    rerender(<InvestmentDetailView investment={{ ...investment, id: 2, name: 'Second Fund' }} isOpen onClose={() => {}} />);
+
+    await screen.findByText('Investment Summary');
+    expect(getValueHistory).toHaveBeenLastCalledWith(2);
+    expect(screen.getByRole('heading', { name: /Second Fund/ })).toBeInTheDocument();
+  });
+
   it('sums several linked accounts into one balance', async () => {
     render(<InvestmentDetailView
       investment={investment}

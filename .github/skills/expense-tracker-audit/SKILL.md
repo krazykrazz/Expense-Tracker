@@ -173,7 +173,8 @@ Past confirmed-true patterns on THIS repo:
   requests at a server rarely hits this; to prove it, hold one call between its read and its write.
 - A suite that mocks `database/db` with only `getDatabase` leaves `withSharedDatabaseTransaction` undefined.
   When the caller logs and swallows the error (mortgage rebuilds do), the tests still pass without running
-  the code. Add the helper to the mock, bound to the test's database.
+  the code. Add the helper to the mock, bound to the test's database, or mock the rebuild openly when the
+  test's hand-made schema lacks the tables it needs.
 - A guard that marks bad history unavailable must match the reader's anchor rules: a bad rate on an
   auto snapshot affects its own month, on a manual snapshot the following month, and a later manual
   balance clears both. Test list, detail, summary and debt history with the same bad row.

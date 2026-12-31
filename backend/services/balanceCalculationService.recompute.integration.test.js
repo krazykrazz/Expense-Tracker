@@ -7,6 +7,7 @@
  */
 
 const { getDatabase } = require('../database/db');
+const { findActiveTransactionContext } = require('../database/connectionGate');
 const balanceCalculationService = require('./balanceCalculationService');
 const loanPaymentService = require('./loanPaymentService');
 const loanBalanceService = require('./loanBalanceService');
@@ -515,6 +516,32 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     ]);
   });
 
+  test('a rebuild reads the history and writes every snapshot in one transaction', async () => {
+    const contexts = [];
+    const recordContext = (repository, method) => {
+      const original = repository[method].bind(repository);
+      return jest.spyOn(repository, method).mockImplementation((...args) => {
+        contexts.push(findActiveTransactionContext(db));
+        return original(...args);
+      });
+    };
+    const spies = [
+      recordContext(loanPaymentRepository, 'findByLoanOrdered'),
+      recordContext(loanBalanceRepository, 'getBalanceHistory'),
+      recordContext(loanBalanceRepository, 'upsertAuto'),
+      recordContext(loanBalanceRepository, 'deleteAutoAfter')
+    ];
+
+    try {
+      await balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(-5));
+      spies.forEach(spy => expect(spy).toHaveBeenCalled());
+    } finally {
+      spies.forEach(spy => spy.mockRestore());
+    }
+
+    expect(contexts[0]).toBeTruthy();
+    expect(new Set(contexts).size).toBe(1);
+  });
   test('overlapping payments are both in the stored snapshot', async () => {
     await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
     await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [1000, dateAt(0, 1), loanId]);

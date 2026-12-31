@@ -16,9 +16,12 @@ const { dbPbtOptions, safeString, safeAmount } = require('../test/pbtArbitraries
 let mockDb = null;
 
 jest.mock('../database/db', () => ({
-  getDatabase: jest.fn(() => Promise.resolve(mockDb)),
-  withSharedDatabaseTransaction: (operation) => jest.requireActual('../database/db')
-    .withSharedDatabaseTransaction(operation, () => Promise.resolve(mockDb))
+  getDatabase: jest.fn(() => Promise.resolve(mockDb))
+}));
+
+// This hand-made database has no loan_balances table; the snapshot rebuild has its own integration suite
+jest.mock('./balanceCalculationService', () => ({
+  recomputeMortgageSnapshots: jest.fn(() => Promise.resolve())
 }));
 
 // This hand-made database has no Plaid tables: no payment here is confirmed by the bank
@@ -210,6 +213,9 @@ describe('LoanPaymentService Property Tests - CRUD Round-Trip', () => {
             
             // Re-require the service to use the new mock
             jest.resetModules();
+            jest.mock('../database/db', () => ({
+              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+            }));
             
             const loanPaymentService = require('./loanPaymentService');
 
@@ -260,6 +266,9 @@ describe('LoanPaymentService Property Tests - CRUD Round-Trip', () => {
             
             // Re-require the service to use the new mock
             jest.resetModules();
+            jest.mock('../database/db', () => ({
+              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+            }));
             
             const loanPaymentService = require('./loanPaymentService');
 
@@ -307,6 +316,9 @@ describe('LoanPaymentService Property Tests - CRUD Round-Trip', () => {
             
             // Re-require the service to use the new mock
             jest.resetModules();
+            jest.mock('../database/db', () => ({
+              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+            }));
             
             const loanPaymentService = require('./loanPaymentService');
 
@@ -350,6 +362,9 @@ describe('LoanPaymentService Property Tests - CRUD Round-Trip', () => {
             
             // Re-require the service to use the new mock
             jest.resetModules();
+            jest.mock('../database/db', () => ({
+              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+            }));
             
             const loanPaymentService = require('./loanPaymentService');
 

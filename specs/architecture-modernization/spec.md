@@ -437,6 +437,16 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
   and then writes snapshots without a transaction. With made-up data ($1,000 mortgage, overlapping payments of $100 and
   $50) the stored snapshot can miss one payment: $900 instead of $850 until the next payment. Run the read and the
   writes in one transaction, and test it by holding one rebuild between them.
+- **Follow-up (found in the snapshot rebuild slice):** the steps around a mortgage rebuild still aren't atomic. Both cases
+  below were reproduced with made-up data by holding one request:
+  - `loanBalanceService` reads the rate history before its write and passes the result to the rebuild
+    (`rateChangeOverrides`). A balance edit that overlaps a rate update puts the old rate back: 12% instead of 7%.
+  - `loanPaymentService.updatePayment` and `deletePayment` read the payment before writing and choose the rebuild's start
+    date from that copy. A delete that overlaps a date change leaves earlier months reduced by a payment that no longer
+    exists.
+
+  Read, write and rebuild in one transaction per operation. Decide first whether a failed rebuild should then undo the
+  payment: today the payment is kept.
 - **AC:** one helper; tests that force a mid-sequence failure leave no partial rows (single expense, people allocation,
   card payment); a concurrency test shows two overlapping transactions serialize. Full backend suite runs.
 - **Isolation boundary:** `backend/database/connectionGate.js` coordinates the managed in-process connection.
@@ -818,7 +828,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
 | P1-E | Errors (R9 + R12) | ◐ | #35, #36, #47, #49 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value, income and fixed-expense (#36) controller migrations are done. The auth slice merged in #47 with a route-local compatibility exception described in the Slice Log; it is not the literal zero-catch/central-error-handler end state. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. For #36 only, the user accepted that the independent reviewer's model family could not be verified. The backup slice is in review (#49). Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
-| P1-T | One transaction path (R11, D8) | ◐ | #26, #37, #39 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward merged in #39; other adopters and standalone `_createSingleExpense` atomicity remain. |
+| P1-T | One transaction path (R11, D8) | ◐ | #26, #37, #39 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward merged in #39. Atomic mortgage snapshot rebuilds are in review; overlapping writes around the rebuild remain (follow-up). Other adopters and standalone `_createSingleExpense` atomicity remain. |
 | P1-M | Rounded aggregates + money math | ◐ | #23, #32, #38, #40, #41, #659 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository`, `allocationRepository`, `fixedExpenseRepository`, `loanPaymentRepository`, `paymentMethodRepository` and `loanRepository` are done. **Loan balances follow a different rule from the other aggregates (user decision, #41):** they keep exact decimals through every total, subtraction and interest step and round once, at the final displayed/API balance. Stored sub-cent payments are never rewritten; new loan payments are limited to two decimals. SQL sums that must stay exact carry an annotation, so the metric counts only unintended ones. Unrounded SUMs 72 → 55. Other repositories and services remain; M1.2, M1.3 and the P1-M2 decision are pending. |
 | P1-M2 | Cents go/no-go | ☐ | | |
 | P2.1 | TanStack Query + `plaid.status` | ◐ | #48 | In review. Foundation and the first resource: one status request per page load and per change event. |
@@ -843,6 +853,23 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 ## Slice Log
 
 One entry per merged slice (G7). Newest first.
+
+**In review: P1-T atomic mortgage snapshot rebuilds (2026-12-31).** Characterization was committed before the
+implementation. `recomputeMortgageSnapshots` now loads the loan, reads its history and writes the snapshots inside
+`withSharedDatabaseTransaction`. With made-up data, two overlapping payments ($100 and $50 on a $1,000 mortgage) store
+$850; the old code stored $900. A rebuild that fails partway leaves every earlier snapshot unchanged, and the payment is
+still kept. Exact decimals and the single final rounding from #41 are unchanged. The added tests fail on the old code; one
+checks the transaction itself, so it doesn't depend on timing. Synthetic data only (121-month mortgage, 15 samples, two
+runs each), median before → after: rebuild with 121 changed months 668/671 → 77.7/72.9 ms (127 → 130 statements), payment
+in the current month 21.7/23.9 → 22.8/23.2 ms (7 → 10), rebuild with no change 639/646 → 66.9/65.4 ms (125 → 127). The
+added statements are `BEGIN`, `COMMIT` and, where the caller passes a loan object, one loan read. These numbers don't
+establish production latency. Payment create, update and delete each still write 8 rows, one activity event and one
+`loan_payment` broadcast. Architecture metrics and the 460 lint warnings are unchanged. `security-review` was not run: no
+auth, upload, file, SQL, Plaid or backup code changed. Implementation model: Claude Opus 5.6; reviewer model: GPT-6.3
+Astra. The first round found no fault in the transaction. Two Medium test findings are fixed: the overlap test relied on
+a delay, and two property suites let the rebuild fail silently because their database has no `loan_balances` table. One
+High and one Medium finding are older races in the callers, reproduced and **not fixed here** (G2: a PR is not widened);
+they are the new P1-T follow-up.
 
 **In review: P2.1 TanStack Query foundation (2026-12-26).** Characterization of the status hooks was committed before
 the implementation. TanStack Query v5 now sits inside `AuthGate`, so the cache lasts only as long as the signed-in

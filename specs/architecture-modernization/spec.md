@@ -808,7 +808,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | P1-T | One transaction path (R11, D8) | ◐ | #26, #37, #39 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward is in review in #39; other adopters and standalone `_createSingleExpense` atomicity remain. |
 | P1-M | Rounded aggregates + money math | ◐ | #23, #32, #38, #40, #659 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository`, `allocationRepository`, `fixedExpenseRepository`, `loanPaymentRepository`, and `paymentMethodRepository` round their money aggregates in SQLite. Exact-cent properties cover each repository; loan balance consumers compare and apply amounts in integer cents. The unrounded-SUM metric moved 72 → 59. Other repositories/services remain, and M1.2/M1.3 and the P1-M2 decision are pending. |
 | P1-M2 | Cents go/no-go | ☐ | | |
-| P2.1 | TanStack Query + `plaid.status` | ◐ | | In review. Foundation and the first resource: one status request per page load and per change event. |
+| P2.1 | TanStack Query + `plaid.status` | ◐ | #48 | In review. Foundation and the first resource: one status request per page load and per change event. |
 | P2.2 | SSE → invalidation | ☐ | | |
 | P2.3 | Resource migrations (8) | ☐ | | |
 | P2.4 | Error states + logger (R7) | ☐ | | |

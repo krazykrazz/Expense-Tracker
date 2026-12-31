@@ -5,11 +5,12 @@ import { queryKeys } from './keys';
  * Fetch the Plaid status again after a change. A request already in flight may predate the change, so it is cancelled
  * rather than reused; several calls in the same task still end in one request.
  * @param {import('@tanstack/react-query').QueryClient} client
+ * @returns {Promise<void>} settles once the new status (or its failure) is in the cache
  */
 export function refreshPlaidStatus(client) {
   const filters = { queryKey: queryKeys.plaid.status() };
   // invalidateQueries alone would join a first load that is still in flight, hence the explicit cancel
-  client.cancelQueries(filters).then(() => client.invalidateQueries(filters, { cancelRefetch: false }));
+  return client.cancelQueries(filters).then(() => client.invalidateQueries(filters, { cancelRefetch: false }));
 }
 
 /**

@@ -10,8 +10,8 @@ import { refreshPlaidStatus } from '../queries/plaidStatusRefresh';
  * when Plaid settings change and on any `plaid` sync event (sync results, sync failures, reconnects), so a bank that
  * needs the user shows up without a reload.
  * @param {{enabled?: boolean}} [options] enabled false: don't request it (the caller has no use for it)
- * @returns {[object|null, (status: object) => void, () => void]} status, a setter for callers that just fetched it,
- *   and a reload for changes made in this tab (the server doesn't send a tab its own sync events)
+ * @returns {[object|null, () => void]} status, and a reload for changes made in this tab (the server doesn't send a
+ *   tab its own sync events)
  */
 export function usePlaidStatus({ enabled = true } = {}) {
   const client = useQueryClient();
@@ -21,10 +21,24 @@ export function usePlaidStatus({ enabled = true } = {}) {
     enabled
   });
 
-  const setStatus = useCallback((status) => client.setQueryData(queryKeys.plaid.status(), status), [client]);
-  const reload = useCallback(() => refreshPlaidStatus(client), [client]);
+  const reload = useCallback(() => { refreshPlaidStatus(client); }, [client]);
 
-  return [isError ? null : data ?? null, setStatus, reload];
+  return [isError ? null : data ?? null, reload];
+}
+
+/**
+ * For hooks that load bank data: wraps their reload so it runs after a change only if the freshly fetched status still
+ * says Plaid is on (the bank endpoints answer 503 once it is off).
+ * @param {() => void} load
+ * @returns {() => Promise<void>}
+ */
+export function useReloadIfPlaidOn(load) {
+  const client = useQueryClient();
+  return useCallback(async () => {
+    await refreshPlaidStatus(client);
+    const state = client.getQueryState(queryKeys.plaid.status());
+    if (state?.status === 'success' && state.data.enabled) load();
+  }, [client, load]);
 }
 
 /** Rows waiting in the Inbox (To review); also without Plaid keys when cards are imported from files only. */

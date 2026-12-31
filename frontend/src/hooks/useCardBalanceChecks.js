@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getCardBalanceChecks, PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
 import { useSyncEvent } from './useSyncEvent';
-import { usePlaidStatus } from './usePlaidStatus';
+import { usePlaidStatus, useReloadIfPlaidOn } from './usePlaidStatus';
 
 const EMPTY = new Map();
 
@@ -40,14 +40,16 @@ export function useCardBalanceChecks(refreshKey, enabled = true) {
     return () => controller.abort();
   }, [load, refreshKey, active]);
 
+  const reloadAfterBankChange = useReloadIfPlaidOn(load);
+
   useEffect(() => {
     if (!active) return undefined;
-    const reload = () => load();
-    window.addEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-  }, [load, active]);
+    window.addEventListener(PLAID_SETTINGS_CHANGED_EVENT, reloadAfterBankChange);
+    return () => window.removeEventListener(PLAID_SETTINGS_CHANGED_EVENT, reloadAfterBankChange);
+  }, [reloadAfterBankChange, active]);
 
-  useSyncEvent(['plaid', 'credit_card'], () => { if (active) load(); });
+  useSyncEvent('plaid', () => { if (active) reloadAfterBankChange(); });
+  useSyncEvent('credit_card', () => { if (active) load(); });
 
   return active ? checks : EMPTY;
 }

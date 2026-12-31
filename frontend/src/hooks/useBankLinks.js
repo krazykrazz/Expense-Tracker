@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { getBankConnections, PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
 import { groupBankLinks } from '../utils/bankAccountLink';
 import { useSyncEvent } from './useSyncEvent';
-import { usePlaidStatus } from './usePlaidStatus';
+import { usePlaidStatus, useReloadIfPlaidOn } from './usePlaidStatus';
 
 /**
  * Bank accounts (Plaid) linked to something in the app, grouped by the id of what they link to: `paymentMethodId`
@@ -33,18 +33,20 @@ export function useBankLinks(key, group = groupBankLinks) {
     }
   }, [plaidOn, key, group, empty]);
 
+  const reload = useReloadIfPlaidOn(load);
+
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
-    const reload = () => load();
-    window.addEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-    return () => {
-      controller.abort();
-      window.removeEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
-    };
+    return () => controller.abort();
   }, [load]);
 
-  useSyncEvent('plaid', () => { load(); });
+  useEffect(() => {
+    window.addEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(PLAID_SETTINGS_CHANGED_EVENT, reload);
+  }, [reload]);
+
+  useSyncEvent('plaid', () => { reload(); });
 
   return plaidOn ? links : empty;
 }

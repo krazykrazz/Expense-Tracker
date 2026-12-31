@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getLoanDraws } from '../services/plaidApi';
 import { useSyncEvent } from './useSyncEvent';
-import { usePlaidStatus } from './usePlaidStatus';
+import { usePlaidStatus, useReloadIfPlaidOn } from './usePlaidStatus';
 
 const EMPTY = new Map();
 
@@ -51,7 +51,8 @@ export function useLoanBankDraws(loanId, enabled = true) {
     return () => controller.abort();
   }, [load]);
 
-  useSyncEvent('plaid', () => { load(); });
+  const reloadAfterBankChange = useReloadIfPlaidOn(load);
+  useSyncEvent('plaid', () => { if (active) reloadAfterBankChange(); });
 
   const reload = useCallback(() => load(), [load]);
   return { draws: active ? draws : EMPTY, reload };

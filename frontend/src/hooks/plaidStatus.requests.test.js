@@ -59,6 +59,18 @@ describe('Plaid status requests with all four status hooks mounted', () => {
     expect(statusCalls()).toBe(4);
   });
 
+  it('loads no bank data when the change turned Plaid off', async () => {
+    renderAll();
+    await settle();
+    apiGet.mockClear();
+    apiGet.mockImplementation(async (url) => (url === API_ENDPOINTS.PLAID_STATUS ? { enabled: false } : { items: [], cards: [], draws: [] }));
+
+    act(() => { sync('plaid'); settingsChanged(); });
+    await settle();
+
+    expect(apiGet.mock.calls.map(([url]) => url)).toEqual([API_ENDPOINTS.PLAID_STATUS]);
+  });
+
   it('asks again for a change that arrives while the first status request is in flight', async () => {
     const answers = [];
     apiGet.mockImplementation((url) => (url === API_ENDPOINTS.PLAID_STATUS

@@ -5,7 +5,7 @@ const authService = require('../services/authService');
 const activityLogService = require('../services/activityLogService');
 const logger = require('../config/logger');
 const authRoutes = require('../routes/authRoutes');
-const authController = require('./authController');
+const { errorHandler } = require('../middleware/errorHandler');
 
 jest.mock('../services/authService');
 jest.mock('../services/activityLogService');
@@ -176,15 +176,35 @@ describe('Auth HTTP contract', () => {
   });
 
   test.each([
-    ['login', () => request(app).post('/api/auth/login').send({ password: 'synthetic-password' }), 'login'],
-    ['refresh', () => request(app).post('/api/auth/refresh').set('Cookie', 'refreshToken=synthetic'), 'refreshAccessToken'],
-    ['password update', () => request(app).put('/api/auth/password').send({ newPassword: 'synthetic-password' }), 'setPassword'],
-    ['password removal', () => request(app).delete('/api/auth/password').send({ currentPassword: 'synthetic-password' }), 'removePassword']
-  ])('does not disclose unexpected %s errors', async (_name, makeRequest, serviceMethod) => {
+    ['login', () => request(app).post('/api/auth/login').send({ password: 'synthetic-password' }), 'login', 'Login'],
+    ['refresh', () => request(app).post('/api/auth/refresh').set('Cookie', 'refreshToken=synthetic'), 'refreshAccessToken', 'Refresh'],
+    ['password update', () => request(app).put('/api/auth/password').send({ newPassword: 'synthetic-password' }), 'setPassword', 'Set password'],
+    ['password removal', () => request(app).delete('/api/auth/password').send({ currentPassword: 'synthetic-password' }), 'removePassword', 'Remove password']
+  ])('does not disclose unexpected %s errors', async (_name, makeRequest, serviceMethod, operation) => {
     authService[serviceMethod].mockRejectedValue(new Error('synthetic internal detail'));
 
     await makeRequest().expect(500, { error: 'Internal server error' });
+    expect(logger.error).toHaveBeenCalledWith(`Auth: ${operation} error`, { error: 'synthetic internal detail' });
     expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  test('status ignores explicit status codes and logs unexpected errors', async () => {
+    authService.getAuthStatus.mockRejectedValue(Object.assign(new Error('synthetic internal detail'), { statusCode: 401 }));
+
+    await request(app).get('/api/auth/status').expect(500, { error: 'Internal server error' });
+    expect(logger.error).toHaveBeenCalledWith('Auth: Status error', { error: 'synthetic internal detail' });
+  });
+
+  test('logout ignores explicit status codes and logs unexpected response errors', async () => {
+    const failingApp = express();
+    failingApp.use((_req, res, next) => {
+      res.clearCookie = () => { throw Object.assign(new Error('synthetic internal detail'), { statusCode: 401 }); };
+      next();
+    });
+    failingApp.use('/api/auth', authRoutes);
+
+    await request(failingApp).post('/api/auth/logout').expect(500, { error: 'Internal server error' });
+    expect(logger.error).toHaveBeenCalledWith('Auth: Logout error', { error: 'synthetic internal detail' });
   });
 
   test('unexpected errors remain generic in development', async () => {
@@ -218,14 +238,25 @@ describe('Auth HTTP contract', () => {
     authService.login.mockResolvedValue({ accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh' });
     const responseError = new Error('synthetic response failure');
     const headersError = new Error('headers already sent');
-    const res = {
-      headersSent: true,
-      cookie: jest.fn(),
-      json: jest.fn().mockImplementationOnce(() => { throw responseError; }).mockImplementationOnce(() => { throw headersError; }),
-      status: jest.fn().mockReturnThis()
-    };
+    const postHeadersApp = express();
+    const stderr = jest.spyOn(console, 'error').mockImplementation(() => {});
+    postHeadersApp.use(express.json(), cookieParser(), (_req, res, next) => {
+      res.json = jest.fn().mockImplementation(() => { throw headersError; }).mockImplementationOnce(() => {
+        res.writeHead(200);
+        throw responseError;
+      });
+      next();
+    });
+    postHeadersApp.use('/api/auth', authRoutes);
+    postHeadersApp.use(errorHandler);
 
-    await expect(authController.login({ body: { password: 'synthetic-password' } }, res)).rejects.toBe(headersError);
-    expect(logger.error).toHaveBeenCalledWith('Auth: Login error', { error: responseError.message });
+    try {
+      await expect(request(postHeadersApp).post('/api/auth/login').send({ password: 'synthetic-password' }))
+        .rejects.toThrow();
+      expect(logger.error).toHaveBeenCalledWith('Auth: Login error', { error: responseError.message });
+      expect(logger.error).toHaveBeenCalledWith('Error occurred:', expect.objectContaining({ message: headersError.message }));
+    } finally {
+      stderr.mockRestore();
+    }
   });
 });

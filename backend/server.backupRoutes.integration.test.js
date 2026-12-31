@@ -310,21 +310,43 @@ describe('GET /api/backup', () => {
       await expectNoDownloadLeft();
     });
 
-    /** Two downloads on one connection, which is never read: the first stays in progress, the second waits its turn. */
-    const connectTwoDownloads = () => {
+    const downloadRequest = 'GET /api/backup HTTP/1.1\r\nHost: localhost\r\n\r\n';
+    /** A connection that is not read until the test resumes it. */
+    const connectPaused = () => {
       const socket = net.connect(server.address().port, '127.0.0.1');
       socket.on('error', () => {});
-      const request = 'GET /api/backup HTTP/1.1\r\nHost: localhost\r\n\r\n';
-      socket.write(request + request);
       socket.pause();
       return socket;
     };
+    const waitForSending = async (count) => {
+      for (let i = 0; i < 200 && sending.length < count; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(sending).toHaveLength(count);
+    };
+    /** Two downloads on one unread connection: the first stays in progress, the second waits its turn. */
     const startQueuedDownload = async () => {
-      const socket = connectTwoDownloads();
-      for (let i = 0; i < 200 && sending.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-      const queued = sending.filter(({ res }) => !res.socket);
-      expect([sending.length, queued.length]).toEqual([2, 1]);
-      return { socket, archive: queued[0].archive };
+      const socket = connectPaused();
+      socket.write(downloadRequest);
+      await waitForSending(1);
+      socket.write(downloadRequest);
+      await waitForSending(2);
+      const { res, archive } = sending[1];
+      expect(res).toBe(responses[1]);
+      expect(res).toMatchObject({ socket: null, writableFinished: false, destroyed: false });
+      return { socket, archive };
+    };
+    /** Makes the second backup one that fits in the response's buffer, so it is read completely while it waits. */
+    const makeSecondBackupSmall = () => {
+      const smallBackup = path.join(workDir, 'small.tar.gz');
+      fs.writeFileSync(smallBackup, 'small');
+      const realPerformBackup = backupService.performBackup.bind(backupService);
+      jest.spyOn(backupService, 'performBackup')
+        .mockResolvedValue({ path: smallBackup, filename: 'small.tar.gz', size: 5 })
+        .mockImplementationOnce(realPerformBackup);
+      return smallBackup;
+    };
+    const failToClose = (stream) => {
+      const realDestroy = stream._destroy.bind(stream);
+      stream._destroy = (error, done) => realDestroy(error, () => done(new Error('close failed')));
     };
 
     test('by the client while queued behind another download leaves no temporary file', async () => {
@@ -336,12 +358,7 @@ describe('GET /api/backup', () => {
     });
 
     test('by the client while queued with the whole archive already read leaves no temporary file', async () => {
-      const smallBackup = path.join(workDir, 'small.tar.gz');
-      fs.writeFileSync(smallBackup, 'small');
-      const realPerformBackup = backupService.performBackup.bind(backupService);
-      jest.spyOn(backupService, 'performBackup')
-        .mockResolvedValue({ path: smallBackup, filename: 'small.tar.gz', size: 5 })
-        .mockImplementationOnce(realPerformBackup);
+      makeSecondBackupSmall();
       const { socket, archive } = await startQueuedDownload();
       if (!archive.closed) await once(archive, 'close');
 
@@ -359,7 +376,8 @@ describe('GET /api/backup', () => {
         return disconnected;
       });
 
-      socket = connectTwoDownloads();
+      socket = connectPaused();
+      socket.write(downloadRequest + downloadRequest);
       for (let i = 0; i < 200 && opened.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
 
       expect(opened).toHaveLength(2);
@@ -367,23 +385,40 @@ describe('GET /api/backup', () => {
     });
 
     test('by a read error while queued behind another download closes the connection', async () => {
-      const { socket, archive } = await startQueuedDownload();
+      const { archive } = await startQueuedDownload();
+      const closed = once(responses[0].req.socket, 'close');
 
       archive.destroy(new Error('disk error'));
-      const closed = once(socket, 'close');
-      socket.resume();
 
       await closed;
+      await expectNoDownloadLeft();
+    });
+
+    test('by nothing but an error closing the completely read archive still arrives', async () => {
+      const smallBackup = makeSecondBackupSmall();
+      const realCreateReadStream = fs.createReadStream;
+      jest.spyOn(fs, 'createReadStream').mockImplementation((file, ...rest) => {
+        const stream = realCreateReadStream(file, ...rest);
+        if (file === smallBackup) failToClose(stream);
+        return stream;
+      });
+      const { socket, archive } = await startQueuedDownload();
+      if (!archive.closed) await new Promise((resolve) => archive.once('close', resolve));
+
+      let received = '';
+      socket.on('data', (chunk) => { received = (received + chunk.toString('latin1')).slice(-1000); });
+      socket.resume();
+      await once(responses[1], 'finish');
+      socket.end();
+      await once(socket, 'close');
+
+      expect(received).toMatch(/\r\n\r\nsmall$/);
       await expectNoDownloadLeft();
     });
 
     test('by the client before the archive is ready removes it, even when closing it reports an error', async () => {
       const request = http.get({ port: server.address().port, path: '/api/backup' });
       request.on('error', () => {});
-      const failToClose = (stream) => {
-        const realDestroy = stream._destroy.bind(stream);
-        stream._destroy = (error, done) => realDestroy(error, () => done(new Error('close failed')));
-      };
       const opened = captureArchives(failToClose, async () => {
         const closed = once(responses[0], 'close');
         request.destroy();

@@ -1,4 +1,3 @@
-const { pipeline } = require('stream');
 const backupService = require('../services/backupService');
 const backupFileService = require('../services/backupFileService');
 const logger = require('../config/logger');
@@ -46,21 +45,25 @@ const sendArchive = async (req, res, { archive, filename, size }) => {
   res.setHeader('Content-Type', 'application/gzip');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.setHeader('Content-Length', size);
-  // Not res.sendFile: it answers conditional requests with 304 or 412, and never settles for a pipelined request
-  // cancelled before its turn, which would leave the archive behind
-  const cancelled = await new Promise((resolve, reject) => {
-    // Node 22 does not close a response that waits behind another one on the connection, so watch the connection
-    const onDisconnect = () => resolve(true);
+  // Not res.sendFile or stream.pipeline: neither settles on Node 22 for a response that waits behind another one on the
+  // connection when the client leaves, because Node does not close such a response. The archive would stay behind.
+  const sent = await new Promise((resolve, reject) => {
+    const onDisconnect = () => resolve(false);
     req.socket.once('close', onDisconnect);
-    pipeline(archive, res, (error) => {
+    res.once('finish', () => {
       req.socket.off('close', onDisconnect);
-      if (!error || error.code === 'ERR_STREAM_PREMATURE_CLOSE') return resolve(Boolean(error));
-      // Destroying a waiting response does not close the connection either
-      req.socket.destroy();
-      return reject(error);
+      resolve(true);
     });
+    archive.once('error', (error) => {
+      // Everything was read, so only closing the file failed and the download is still complete
+      if (archive.readableEnded) return;
+      reject(error);
+      // The only way to tell the client that a download it is waiting for or receiving won't be complete
+      req.socket.destroy();
+    });
+    archive.pipe(res);
   });
-  if (cancelled) logger.info('Backup download was cancelled');
+  if (!sent) logger.info('Backup download was cancelled');
 };
 
 /**

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Property-Based Tests for Badge Calculation Functions
  * 

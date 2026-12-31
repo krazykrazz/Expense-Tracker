@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Unit tests for parameterized test helper.
  * Tests that testEach correctly registers and runs test cases.

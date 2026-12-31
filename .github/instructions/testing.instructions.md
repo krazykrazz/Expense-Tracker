@@ -8,12 +8,14 @@ Details: `docs/development/FRONTEND_TESTING_GUIDELINES.md`, `docs/development/CI
 
 ## Running Tests
 
+Locally, run only the tests that cover the change: the touched files' tests plus the integration and PBT files that exercise them. Leave the full suites to the PR's CI, which must be green before merge; it runs them on separate machines, while a local full run takes 4-10 minutes and slows every other session on the machine. Run a full suite locally only for something CI can't answer (e.g. a Windows-only failure), and say why in the PR.
+
 - Backend (Jest, from `backend/`): always use npm scripts — never bare `npx jest` (it skips `NODE_ENV=test`/`--runInBand` and suites fail randomly on the shared test DB).
-  - Fast validation: `npm run test:unit:parallel` then `npm run test:backup:ci`
-  - One file: `npm test -- --testPathPatterns <name>` (plural flag)
+  - Targeted: `npm test -- --testPathPatterns <name> [<name>...]` (plural flag); backup suites need `npm run test:backup:ci`
+  - All non-PBT suites: `npm run test:unit:parallel` then `npm run test:backup:ci`
   - `npm test` runs everything including PBT serially (very slow); CI's 3 PBT shards are the authoritative PBT signal
   - Coverage diagnostics: `npm run test:coverage` (non-gating unit/integration JSON + text summary; PBT remains in dedicated shards)
-- Frontend (Vitest, from `frontend/`): `npx vitest --run <pattern>`. Before pushing, validate with CI settings: `npx cross-env CI=true npx vitest --run`.
+- Frontend (Vitest, from `frontend/`): `npx vitest --run <pattern>`. Before pushing, run the same pattern with CI settings: `npx cross-env CI=true npx vitest --run <pattern>`.
   - Coverage diagnostics: `npm run test:coverage`
   - Local performance test: `npm run test:performance`
 - Full suites together: `.\scripts\run-test-summary.ps1` (writes `test-failure-summary.txt` and raw output files, gitignored).
@@ -26,6 +28,8 @@ Details: `docs/development/FRONTEND_TESTING_GUIDELINES.md`, `docs/development/CI
 | Service → repository → real SQLite, activity-log verification | Integration | `*.integration.test.js` |
 | Invariant over large/unbounded inputs (money, dates, SQL NULL patterns, round-trips) | PBT | `*.pbt.test.js(x)` |
 | Small enumerable inputs (< ~10 values) | Parameterized unit | `testEach` (frontend) / `test.each` (Jest) |
+
+A frontend test that needs no DOM or browser storage (utils, API services, pure calculations) starts with `// @vitest-environment node`: building jsdom for a file costs far more than running such tests.
 
 Don't write PBT over mocked return values, booleans/tiny enums, or random props just to check the DOM.
 

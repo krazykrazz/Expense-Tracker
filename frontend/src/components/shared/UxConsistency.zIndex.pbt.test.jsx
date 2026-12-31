@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * @invariant CreditCardDetailView z-index Token Compliance: CreditCardDetailView.css contains zero hardcoded z-index numeric values.
  * Feature: ux-consistency, Property 7: CreditCardDetailView z-index token compliance

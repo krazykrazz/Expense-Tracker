@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Property-Based Tests for Formatters
  * Tests universal properties of formatting functions

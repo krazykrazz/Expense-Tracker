@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Property tests for arbitraries module.
  * **Property 2: Arbitrary generators produce valid domain values**

@@ -54,6 +54,9 @@ Small, local items that don't belong to any phase of the plan of record.
   `jest@30.5.2`, the latest; alerts dismissed as tolerable risk on 2026-12-11). Dev-only: the runtime image installs with
   `--omit=dev`, and the advisories concern glob patterns the tests themselves supply. Re-check when Jest releases a
   version on glob ≥ 14.0.6 / minimatch ≥ 11.0.8; don't force the majors with `overrides`.
+- **Compiling `sqlite3` from source would fail.** The backend's `tar` override gives `node-gyp` 12 (via `sqlite3`) tar 8,
+  whose `extract()` no longer accepts node-gyp 12's streaming call. Only matters when no prebuilt `sqlite3` binary fits
+  (e.g. a new Node major). node-gyp 13 supports tar 8: try overriding it for `sqlite3`, and test a source build.
 
 - **Cache `node_modules` across jobs** (installs run 6×: 2 unit shards, 3 PBT shards, frontend). `actions/cache` keyed
   on the lockfile hash, or a setup job that uploads `node_modules` as an artifact.

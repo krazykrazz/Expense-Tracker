@@ -56,10 +56,26 @@ describe('sessions', () => {
     await expenses(res.body.accessToken).expect(200);
   });
 
+  test('refreshing does not revoke the previous refresh token', async () => {
+    const { cookie } = await login();
+
+    await request(app).post('/api/auth/refresh').set('Cookie', cookie).expect(200);
+    await request(app).post('/api/auth/refresh').set('Cookie', cookie).expect(200);
+  });
+
   test('a refresh token cannot be used as an access token', async () => {
     const { cookie } = await login();
 
     await expenses(cookie.split('=')[1]).expect(401);
+  });
+
+  test('logout without a bearer or valid refresh token still succeeds and clears the cookie', async () => {
+    for (const cookie of [undefined, 'refreshToken=invalid']) {
+      let logout = request(app).post('/api/auth/logout');
+      if (cookie) logout = logout.set('Cookie', cookie);
+      const response = await logout.expect(200, { message: 'Logged out' });
+      expect(response.headers['set-cookie'][0]).toMatch(/^refreshToken=; Path=\/; Expires=/);
+    }
   });
 
   test('logout revokes that session\'s refresh token but not another session\'s', async () => {
@@ -135,6 +151,20 @@ describe('refresh cookie', () => {
     expect(plain.headers['set-cookie'][0]).toMatch(/HttpOnly/i);
     expect(plain.headers['set-cookie'][0]).not.toMatch(/;\s*Secure/i);
     expect(proxied.headers['set-cookie'][0]).toMatch(/;\s*Secure/i);
+  });
+
+  test('refresh also sets the secure cookie behind a trusted HTTPS proxy', async () => {
+    const { cookie } = await login();
+    app.set('trust proxy', 1);
+    try {
+      const refreshed = await request(app).post('/api/auth/refresh')
+        .set('X-Forwarded-Proto', 'https').set('Cookie', cookie).expect(200);
+      expect(refreshed.headers['set-cookie'][0]).toMatch(/;\s*Secure/i);
+      expect(refreshed.headers['set-cookie'][0]).toMatch(/;\s*HttpOnly/i);
+      expect(refreshed.headers['set-cookie'][0]).toMatch(/;\s*SameSite=Strict/i);
+    } finally {
+      app.set('trust proxy', false);
+    }
   });
 });
 

@@ -14,8 +14,8 @@ import { usePlaidStatus } from './usePlaidStatus';
  * @returns {Map<number, Array<object>>} see toBankLink
  */
 export function useBankLinks(key, group = groupBankLinks) {
-  const [status, , statusConfirmedAt] = usePlaidStatus();
-  const plaidOn = Boolean(status?.enabled);
+  const [status, , statusConfirmedAt, statusFailed] = usePlaidStatus();
+  const plaidOn = Boolean(status?.enabled) && !statusFailed;
   const empty = useMemo(() => group([], key), [key, group]);
   const [links, setLinks] = useState(empty);
   const requestRef = useRef(0);

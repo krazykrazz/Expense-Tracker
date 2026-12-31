@@ -10,10 +10,11 @@ import { refreshPlaidStatus } from '../queries/plaidStatusRefresh';
  * copy, which QueryProvider refreshes when Plaid settings change and on any `plaid` sync event (sync results, sync
  * failures, reconnects), so a bank that needs the user shows up without a reload.
  * @param {{enabled?: boolean}} [options] enabled false: don't request it (the caller has no use for it)
- * @returns {[object|null, () => void, number]} status; a reload for changes made in this tab (the server doesn't send
- *   a tab its own sync events); and when the status was last confirmed, 0 while it is being checked again or the check
- *   failed. Hooks that load bank data load only when this is set and reload when it changes, so they never ask a bank
- *   endpoint on the strength of an old answer (it answers 503 once Plaid is off).
+ * @returns {[object|null, () => void, number, boolean]} status; a reload for changes made in this tab (the server
+ *   doesn't send a tab its own sync events); when the status was last confirmed, 0 while it is being checked again or
+ *   the check failed; and whether the last check failed. Hooks that load bank data load only when the time is set and
+ *   reload when it changes, so they never ask a bank endpoint on the strength of an old answer (it answers 503 once
+ *   Plaid is off), and they hide what they loaded while the check is failed.
  */
 export function usePlaidStatus({ enabled = true } = {}) {
   const client = useQueryClient();
@@ -25,7 +26,7 @@ export function usePlaidStatus({ enabled = true } = {}) {
 
   const reload = useCallback(() => { refreshPlaidStatus(client); }, [client]);
 
-  return [data ?? null, reload, isFetching || isError ? 0 : dataUpdatedAt];
+  return [data ?? null, reload, isFetching || isError ? 0 : dataUpdatedAt, isError];
 }
 
 /** Rows waiting in the Inbox (To review); also without Plaid keys when cards are imported from files only. */

@@ -27,13 +27,13 @@ export const groupDraws = (draws) => {
  */
 export function useLoanBankDraws(loanId, enabled = true) {
   const wanted = enabled && Boolean(loanId);
-  const [status, , statusConfirmedAt] = usePlaidStatus({ enabled: wanted });
-  const active = wanted && Boolean(status?.enabled);
+  const [status, , statusConfirmedAt, statusFailed] = usePlaidStatus({ enabled: wanted });
+  const active = wanted && Boolean(status?.enabled) && !statusFailed;
   const [draws, setDraws] = useState(() => new Map());
   const requestRef = useRef(0);
 
   const load = useCallback(async (signal) => {
-    if (!active) return;
+    if (!active || !statusConfirmedAt) return;
     const request = ++requestRef.current;
     const current = () => request === requestRef.current && !signal?.aborted;
     try {
@@ -42,14 +42,13 @@ export function useLoanBankDraws(loanId, enabled = true) {
     } catch (err) {
       if (err.name !== 'AbortError' && current()) setDraws(new Map());
     }
-  }, [loanId, active]);
+  }, [loanId, active, statusConfirmedAt]);
 
   useEffect(() => {
-    if (!statusConfirmedAt) return undefined;
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, [load, statusConfirmedAt]);
+  }, [load]);
 
   const reload = useCallback(() => load(), [load]);
   return { draws: active ? draws : EMPTY, reload };

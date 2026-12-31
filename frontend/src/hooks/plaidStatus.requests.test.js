@@ -123,6 +123,41 @@ describe('Plaid status requests with all four status hooks mounted', () => {
     expect(apiGet).toHaveBeenCalledTimes(1);
   });
 
+  it('hides bank data when the status check fails, until a later one succeeds', async () => {
+    let statusFails = false;
+    apiGet.mockImplementation(async (url) => {
+      if (url !== API_ENDPOINTS.PLAID_STATUS) return { cards: [{ paymentMethodId: 1, status: 'match' }], draws: [] };
+      if (statusFails) throw new ApiError('forbidden', 403);
+      return { enabled: true };
+    });
+    const { result } = renderHook(() => useCardBalanceChecks(0));
+    await settle();
+    expect(result.current.size).toBe(1);
+
+    statusFails = true;
+    act(() => { sync('plaid'); });
+    await settle();
+    expect(result.current.size).toBe(0);
+
+    statusFails = false;
+    act(() => { sync('credit_card'); });
+    await settle();
+    expect(result.current.size).toBe(1);
+  });
+
+  it('does not reload draws on request while the status is being checked again', async () => {
+    const { result } = renderHook(() => useLoanBankDraws(4));
+    await settle();
+    apiGet.mockClear();
+    apiGet.mockImplementation(() => new Promise(() => {}));
+
+    act(() => { sync('plaid'); });
+    await settle();
+    await act(async () => { result.current.reload(); });
+
+    expect(apiGet.mock.calls.map(([url]) => url)).toEqual([API_ENDPOINTS.PLAID_STATUS]);
+  });
+
   it('asks again for a change that arrives while the first status request is in flight', async () => {
     const answers = [];
     apiGet.mockImplementation((url) => (url === API_ENDPOINTS.PLAID_STATUS

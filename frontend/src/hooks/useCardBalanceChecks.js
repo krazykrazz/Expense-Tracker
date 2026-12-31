@@ -17,8 +17,9 @@ const EMPTY = new Map();
  * @returns {Map<number, object>}
  */
 export function useCardBalanceChecks(refreshKey, enabled = true) {
-  const [status, reloadStatus, statusConfirmedAt] = usePlaidStatus({ enabled });
-  const active = enabled && Boolean(status?.enabled);
+  const [status, reloadStatus, statusConfirmedAt, statusFailed] = usePlaidStatus({ enabled });
+  const plaidOn = enabled && Boolean(status?.enabled);
+  const active = plaidOn && !statusFailed;
   const [checks, setChecks] = useState(() => new Map());
   const requestRef = useRef(0);
 
@@ -41,7 +42,7 @@ export function useCardBalanceChecks(refreshKey, enabled = true) {
   }, [load, refreshKey, active, statusConfirmedAt]);
 
   // Through the status, not load(): after a reconnect this event arrives before Plaid is known to be still on
-  useSyncEvent('credit_card', () => { if (active) reloadStatus(); });
+  useSyncEvent('credit_card', () => { if (plaidOn) reloadStatus(); });
 
   return active ? checks : EMPTY;
 }

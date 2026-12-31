@@ -19,6 +19,7 @@ Lines of credit continue to use balance-based tracking due to their variable usa
 ### Balance Calculation
 - Dynamic balance calculation: `current_balance = initial_balance - sum(payments)` (non-mortgage loans)
 - Balance calculations retain exact legacy fractional-cent values internally and round the final balance to cents
+- The monthly summary (`GET /api/expenses/summary`) uses only snapshots and payments up to the end of the requested month, so a past month shows what was owed then
 - Balance never goes negative (floored at zero)
 - Total payments and payment count tracking
 - Last payment date display

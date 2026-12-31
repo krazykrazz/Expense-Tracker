@@ -58,7 +58,7 @@ Complete list of mounted endpoints. Paths are relative to the server root. Detai
 | GET | `/api/expenses/count` | Lightweight expense count |
 | GET | `/api/expenses/places` | Distinct place names |
 | GET | `/api/expenses/suggest-category` | Suggested category for a place |
-| GET | `/api/expenses/summary` | Monthly summary data; mortgage loans include `currentEquity` calculated from the exact balance; `totalOutstandingDebt` is `null` when an active loan balance is unavailable |
+| GET | `/api/expenses/summary` | Monthly summary data; loan balances are as of the end of the requested month (later payments are not subtracted); mortgage loans include `currentEquity` calculated from the exact balance; `totalOutstandingDebt` is `null` when an active loan balance is unavailable |
 | GET | `/api/expenses/annual-summary` | Annual summary data |
 | GET | `/api/expenses/tax-deductible` | Tax-deductible expenses summary |
 | GET | `/api/expenses/tax-deductible/summary` | Lightweight tax-deductible summary (year-over-year) |

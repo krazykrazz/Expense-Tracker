@@ -2246,6 +2246,25 @@ describe('loan money precision through SQLite and HTTP', () => {
     expect(summary.loans.find(row => row.id === id).currentBalance).toBe(90);
   });
 
+  test('monthly loan summaries show the balance at the end of each month, not today', async () => {
+    const anchored = await createLoan('Synthetic month-end loan with a snapshot', 1000);
+    await loanBalanceRepository.create({
+      loan_id: anchored, year: 2024, month: 3, remaining_balance: 900, rate: 5
+    });
+    const unanchored = await createLoan('Synthetic month-end loan without a snapshot', 900);
+    for (const id of [anchored, unanchored]) {
+      for (const date of ['2024-04-15', '2024-05-15', '2024-06-15']) {
+        await loanPaymentRepository.create({ loan_id: id, amount: 100, payment_date: date });
+      }
+    }
+
+    for (const [month, expected] of [[3, 900], [4, 800], [5, 700], [6, 600]]) {
+      const summary = (await request(app)
+        .get(`/api/expenses/summary?year=2024&month=${month}`).expect(200)).body;
+      const balanceOf = id => summary.loans.find(row => row.id === id).currentBalance;
+      expect([month, balanceOf(anchored), balanceOf(unanchored)]).toEqual([month, expected, expected]);
+    }
+  });
   test('monthly mortgage summaries do not project outside recorded months', async () => {
     const now = new Date();
     const currentYear = now.getFullYear();

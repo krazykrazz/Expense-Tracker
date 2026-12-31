@@ -171,7 +171,7 @@ class LoanBalanceService {
 
     const unchangedBalance = previous && round2(previousBalance) === data.remaining_balance;
     const remainingBalance = unchangedBalance ? previousBalance : data.remaining_balance;
-    const rateOnlyAutoEdit = unchangedBalance &&
+    const rateOnlyAutoEdit = unchangedBalance && sameMonth &&
       previous.source === 'auto' &&
       previous.rate !== data.rate;
     const exactRemainingBalance = unchangedBalance

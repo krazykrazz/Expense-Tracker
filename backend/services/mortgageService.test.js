@@ -42,6 +42,15 @@ describe('mortgageService.calculatePaymentAmount', () => {
     expect(mortgageService.calculatePaymentAmount({ ...params, paymentFrequency: 'accelerated_bi-weekly' }))
       .toBeCloseTo(monthly / 2, 8);
   });
+
+  it('retains the exact balance decimal until the caller rounds the payment', () => {
+    expect(mortgageService.calculatePaymentAmountExact({
+      balance: '100.005000000000001',
+      rate: 0,
+      remainingMonths: 1,
+      paymentFrequency: 'monthly'
+    })).toBe('100.005000000000001');
+  });
 });
 
 describe('mortgageService.getNextPaymentDate', () => {

@@ -181,7 +181,9 @@ class LoanPaymentService {
 
     // Validate balance override if provided
     if (paymentData.balanceOverride !== undefined && paymentData.balanceOverride !== null) {
-      if (typeof paymentData.balanceOverride !== 'number' || isNaN(paymentData.balanceOverride) || paymentData.balanceOverride < 0) {
+      if (typeof paymentData.balanceOverride !== 'number' ||
+          !Number.isFinite(paymentData.balanceOverride) ||
+          paymentData.balanceOverride < 0) {
         throw new Error('Balance override must be a non-negative number');
       }
     }
@@ -255,7 +257,9 @@ class LoanPaymentService {
 
     // Validate balance override if provided
     if (paymentData.balanceOverride !== undefined && paymentData.balanceOverride !== null) {
-      if (typeof paymentData.balanceOverride !== 'number' || isNaN(paymentData.balanceOverride) || paymentData.balanceOverride < 0) {
+      if (typeof paymentData.balanceOverride !== 'number' ||
+          !Number.isFinite(paymentData.balanceOverride) ||
+          paymentData.balanceOverride < 0) {
         throw new Error('Balance override must be a non-negative number');
       }
     }

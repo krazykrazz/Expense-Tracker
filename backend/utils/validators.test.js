@@ -29,6 +29,10 @@ describe('validators', () => {
         expect(() => validateNumber(NaN, 'Amount')).toThrow('Amount must be a valid number');
       });
 
+      it.each([Infinity, -Infinity])('should throw error when value is %s', (value) => {
+        expect(() => validateNumber(value, 'Amount')).toThrow('Amount must be a valid number');
+      });
+
       it('should accept valid numbers', () => {
         expect(validateNumber(123, 'Amount')).toBe(true);
         expect(validateNumber(0, 'Amount')).toBe(true);

@@ -352,8 +352,10 @@ Past confirmed-false patterns (subagent hallucinations on THIS repo):
   222. The subagent only read lines 1-150 and missed it. Always read the full file.
 - "`parseFloat` without NaN guard in controller is a bug" — DOWNGRADE to smell.
   `loanPaymentService.createPayment` validates `balanceOverride` at line 151 with
-  `typeof !== 'number' || isNaN(...)`. NaN from `parseFloat("abc")` IS caught by
-  the service. The controller guard is redundant but not a bypass.
+  `Number.isFinite`. NaN from `parseFloat("abc")` and Infinity from
+  `parseFloat("1e309")` are rejected by the service; `isNaN` alone misses Infinity.
+  SQLite can persist Infinity in a REAL column, so test numeric overflow through the
+  route and verify no record was written.
 - "`createPayment` vs `updatePayment` guard drift on `balanceOverride`" — FALSE
   for current code. Both now use identical `!= null && !== ''` guards (lines 38
   and 150 in the controller). Was true historically but since fixed.

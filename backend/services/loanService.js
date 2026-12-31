@@ -442,7 +442,10 @@ class LoanService {
    * @returns {Promise<number>} Current rate or 0 if no balance entries exist
    */
   async getCurrentRate(loanId) {
-    const currentBalance = await loanRepository.getCurrentBalance(loanId);
+    const now = new Date();
+    const currentBalance = await loanRepository.getCurrentBalance(
+      loanId, now.getFullYear(), now.getMonth() + 1
+    );
     return currentBalance ? currentBalance.rate : 0;
   }
 

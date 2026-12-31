@@ -11,6 +11,7 @@ const balanceCalculationService = require('./balanceCalculationService');
 const loanPaymentService = require('./loanPaymentService');
 const loanBalanceService = require('./loanBalanceService');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
+const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 const { runSql } = require('../test/activityLogTestHelpers');
 
@@ -252,6 +253,60 @@ describe('Mortgage snapshot rebuild - Integration', () => {
       source: 'auto',
       rate: 12,
       remaining_balance: 101
+    }));
+  });
+
+  test('keeps exact fractional cents when a monthly payment total rounds to whole cents as a Number', async () => {
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [
+      101.5, dateAt(-1, 1), loanId
+    ]);
+
+    const start = ym(-1);
+    const current = ym(0);
+    await loanBalanceRepository.create({
+      loan_id: loanId, year: start.year, month: start.month,
+      remaining_balance: 101.5, rate: 0, source: 'auto'
+    });
+    await loanBalanceRepository.create({
+      loan_id: loanId, year: current.year, month: current.month,
+      remaining_balance: 0, rate: 12, source: 'auto'
+    });
+    await loanPaymentRepository.create({
+      loan_id: loanId, amount: 0.1, payment_date: dateAt(-1)
+    });
+    await loanPaymentRepository.create({
+      loan_id: loanId, amount: 0.9000000000000001, payment_date: dateAt(-1)
+    });
+
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+      loanId, current.year, current.month
+    );
+
+    expect(timeline.get(current.year * 12 + current.month - 1)).toBe('101.4999999999999999');
+  });
+
+  test('moving an auto snapshot while changing its rate preserves the submitted balance', async () => {
+    await balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(-5, 1));
+    const movedMonth = ym(1);
+    const snapshot = await snapshotAt(-3);
+    const exactBalance = snapshot.exact_remaining_balance ?? String(snapshot.remaining_balance);
+
+    await loanBalanceService.updateBalance(snapshot.id, {
+      loan_id: loanId,
+      year: movedMonth.year,
+      month: movedMonth.month,
+      remaining_balance: round(Number(exactBalance)),
+      rate: RATE + 1
+    });
+
+    const movedSnapshot = await loanBalanceRepository.findById(snapshot.id);
+    expect(movedSnapshot).toEqual(expect.objectContaining({
+      year: movedMonth.year,
+      month: movedMonth.month,
+      remaining_balance: round(Number(exactBalance)),
+      exact_remaining_balance: exactBalance,
+      source: 'manual'
     }));
   });
 

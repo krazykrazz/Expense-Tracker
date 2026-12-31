@@ -19,6 +19,7 @@ The Financial Overview modal header shows **Assets**, **Liabilities** and **Net 
 
 ### Interest and Balances
 - Variable rates accrue monthly interest at the nominal rate (`rate / 12`). Fixed rates use Canadian semi-annual compounding: the monthly rate is `(1 + rate/2)^(1/6) − 1` (and `(1 + rate/2)^(2/26) − 1` per bi-weekly period). The same rate conversion is used by the balance engine, amortization schedule, minimum payment and projections
+- A recorded rate applies from its recorded month; the first rate is not applied retroactively to earlier months
 - The balance is rebuilt month by month from your payments and any balances you entered (see [Loan Payment Tracking](./LOAN_PAYMENT_TRACKING.md#rebuilding-balances-mortgages)). To pin the balance to a lender statement, log the payment with "Override Balance"
 
 ### Amortization Schedule

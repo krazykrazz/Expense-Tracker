@@ -34,7 +34,7 @@ const validateNumber = (value, fieldName, options = {}) => {
   }
   
   // Check if value is a number
-  if (typeof value !== 'number' || isNaN(value)) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new Error(`${fieldName} must be a valid number`);
   }
   

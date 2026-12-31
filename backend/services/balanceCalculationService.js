@@ -17,8 +17,7 @@ const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 const {
-  toCents, round2, sumMoneyExact, subtractMoneyExact, maxZeroMoneyExact, minMoneyExact,
-  hasAtMostTwoDecimals
+  toCents, round2, sumMoneyExact, subtractMoneyExact, maxZeroMoneyExact, minMoneyExact
 } = require('../utils/money');
 const logger = require('../config/logger');
 
@@ -33,8 +32,9 @@ const currentIndex = () => {
 };
 const indexToYearMonth = (index) => ({ year: Math.floor(index / 12), month: (index % 12) + 1 });
 const exactCents = (amount) => {
-  if (!hasAtMostTwoDecimals(amount)) return null;
-  const cents = Number(amount) * 100;
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(String(amount).trim());
+  if (!match || /[1-9]/.test((match[3] || '').slice(2))) return null;
+  const cents = Number(`${match[1]}${match[2]}${(match[3] || '').slice(0, 2).padEnd(2, '0')}`);
   return Number.isSafeInteger(cents) ? cents : null;
 };
 
@@ -201,7 +201,7 @@ class BalanceCalculationService {
 
   /**
    * Rate in effect at a month when no snapshot gives one: the latest snapshot on or before
-   * that month, then the earliest recorded snapshot rate, then the loan's fixed rate.
+   * that month, then the loan's fixed rate.
    * @private
    */
   _fallbackRate(loan, snapshots, index) {
@@ -217,6 +217,18 @@ class BalanceCalculationService {
     return snapshot.exact_remaining_balance ?? snapshot.remaining_balance;
   }
 
+  _initialBalanceAtStart(loan, data, throughIndex) {
+    const paymentsBeforeStart = [];
+    for (const [index, payments] of data.paymentsByIndex) {
+      if (index < data.startIndex && index <= throughIndex) {
+        paymentsBeforeStart.push(...payments.map(payment => payment.amount));
+      }
+    }
+    return maxZeroMoneyExact(subtractMoneyExact(
+      loan.initial_balance, sumMoneyExact(paymentsBeforeStart)
+    ));
+  }
+
   /**
    * Calculate mortgage balance using interest accrual engine.
    *
@@ -225,8 +237,8 @@ class BalanceCalculationService {
    * the month's payments. Payments in the anchor month are already reflected in the anchor.
    *
    * @param {Object} loan - Full loan object (already fetched)
-   * @param {Object} [options] - { targetDate: 'YYYY-MM-DD' } (defaults to today)
-   * @returns {Promise<Object>} { currentBalance, totalInterestAccrued, anchorBased, interestAware, loanId, initialBalance, totalPayments, calculatedBalance, actualBalance, paymentCount, lastPaymentDate, hasDiscrepancy }
+   * @param {Object} [options] - { targetDate: 'YYYY-MM-DD', includeExactBalance: boolean } (defaults to today)
+   * @returns {Promise<Object>} Public fields include currentBalance; internal callers can request currentBalanceExact and currentRate
    */
   async calculateMortgageBalance(loan, options = {}) {
     const data = await this._loadMortgageData(loan);
@@ -249,7 +261,9 @@ class BalanceCalculationService {
     }
     const anchorBased = anchor !== null;
     const anchorIndex = anchorBased ? monthIndex(anchor.year, anchor.month) : data.startIndex;
-    let balance = anchorBased ? this._snapshotBalance(anchor) : loan.initial_balance;
+    let balance = anchorBased
+      ? this._snapshotBalance(anchor)
+      : this._initialBalanceAtStart(loan, data, targetIndex);
     let rate = anchorBased ? anchor.rate : this._fallbackRate(loan, snapshots, anchorIndex);
     const interestAware = rate != null || [...rateChangeIndexes].some(index =>
       index > anchorIndex && index <= targetIndex
@@ -274,12 +288,19 @@ class BalanceCalculationService {
       balance = maxZeroMoneyExact(subtractMoneyExact(sumMoneyExact([balance, interest]), paid));
     }
 
+    const currentBalanceExact = !interestAware && !anchorBased && !options.targetDate
+      ? calculatedBalance
+      : balance;
+    const currentRate = this.resolveRateAtDate(
+      snapshots, Math.floor(targetIndex / 12), (targetIndex % 12) + 1
+    ) ?? loan.fixed_interest_rate ?? 0;
+
     return {
       loanId: loan.id,
       initialBalance: loan.initial_balance,
       totalPayments: round2(totalPayments),
       // Without a rate or anchor every payment simply reduces the initial balance
-      currentBalance: round2(!interestAware && !anchorBased && !options.targetDate ? calculatedBalance : balance),
+      currentBalance: round2(currentBalanceExact),
       calculatedBalance: round2(calculatedBalance),
       actualBalance: actualBalance === null ? null : round2(actualBalance),
       paymentCount,
@@ -287,7 +308,8 @@ class BalanceCalculationService {
       hasDiscrepancy,
       anchorBased,
       totalInterestAccrued: round2(totalInterestAccrued),
-      interestAware
+      interestAware,
+      ...(options.includeExactBalance ? { currentBalanceExact, currentRate } : {})
     };
   }
 
@@ -325,6 +347,7 @@ class BalanceCalculationService {
       if (snap.source !== 'auto' && monthIndex(snap.year, snap.month) < fromIndex) base = snap;
     }
 
+    const lastPaymentIndex = Math.max(-Infinity, ...paymentsByIndex.keys());
     let balance;
     let rate;
     let begin;
@@ -334,13 +357,11 @@ class BalanceCalculationService {
       // Walk every month after the base snapshot so months without one still accrue interest
       begin = monthIndex(base.year, base.month) + 1;
     } else {
-      balance = loan.initial_balance;
       rate = this._fallbackRate(loan, snapshots, startIndex) ?? 0;
       begin = startIndex;
     }
-
-    const lastPaymentIndex = Math.max(-Infinity, ...paymentsByIndex.keys());
     const endIndex = Math.max(currentIndex(), lastPaymentIndex, begin - 1);
+    if (!base) balance = this._initialBalanceAtStart(loan, data, endIndex);
 
     for (let i = begin; i <= endIndex; i++) {
       const snap = snapshotByIndex.get(i);
@@ -403,7 +424,9 @@ class BalanceCalculationService {
         ? index <= endIndex && (snapshot.source !== 'auto' || snapshot.exact_remaining_balance != null)
         : snapshot.source !== 'auto' && index < startIndex;
     });
-    let balance = anchor ? this._snapshotBalance(anchor) : loan.initial_balance;
+    let balance = anchor
+      ? this._snapshotBalance(anchor)
+      : this._initialBalanceAtStart(loan, data, endIndex);
     let rate = anchor ? anchor.rate : this._fallbackRate(loan, snapshots, startIndex);
     const anchorIndex = anchor ? monthIndex(anchor.year, anchor.month) : null;
     const beginIndex = anchor ? anchorIndex + 1 : startIndex;

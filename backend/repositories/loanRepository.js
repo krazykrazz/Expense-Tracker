@@ -376,22 +376,32 @@ class LoanRepository {
   }
 
   /**
-   * Get the most recent balance entry for a loan
+   * Get the most recent balance entry for a loan, optionally bounded to an effective month
    * @param {number} loanId - Loan ID
+   * @param {number|null} [throughYear] - Optional effective year
+   * @param {number|null} [throughMonth] - Optional effective month
    * @returns {Promise<Object|null>} Most recent balance entry or null
    */
-  async getCurrentBalance(loanId) {
+  async getCurrentBalance(loanId, throughYear = null, throughMonth = null) {
     const db = await getDatabase();
+    const hasEffectiveDate = Number.isInteger(throughYear) && Number.isInteger(throughMonth);
+    const effectiveDateFilter = hasEffectiveDate
+      ? 'AND rate IS NOT NULL AND (year < ? OR (year = ? AND month <= ?))'
+      : '';
+    const params = hasEffectiveDate
+      ? [loanId, throughYear, throughYear, throughMonth]
+      : [loanId];
     
     return new Promise((resolve, reject) => {
       const sql = `
         SELECT * FROM loan_balances 
         WHERE loan_id = ? 
+        ${effectiveDateFilter}
         ORDER BY year DESC, month DESC 
         LIMIT 1
       `;
       
-      db.get(sql, [loanId], (err, row) => {
+      db.get(sql, params, (err, row) => {
         if (err) {
           reject(err);
           return;
@@ -407,6 +417,9 @@ class LoanRepository {
    */
   async getAllWithCurrentBalances() {
       const db = await getDatabase();
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth() + 1;
 
       return new Promise((resolve, reject) => {
         // Anchor-based balance calculation:
@@ -435,7 +448,16 @@ class LoanRepository {
             l.updated_at,
             COALESCE(lb.exact_remaining_balance, lb.remaining_balance) as anchorBalance,
             lp.amount as paymentAmount,
-            COALESCE(lb.rate, l.fixed_interest_rate, 0) as currentRate
+            COALESCE((
+              SELECT current_rate.rate
+              FROM loan_balances current_rate
+              WHERE current_rate.loan_id = l.id
+                AND current_rate.rate IS NOT NULL
+                AND (current_rate.year < ? OR
+                  (current_rate.year = ? AND current_rate.month <= ?))
+              ORDER BY current_rate.year DESC, current_rate.month DESC
+              LIMIT 1
+            ), l.fixed_interest_rate, 0) as currentRate
           FROM loans l
           LEFT JOIN (
             SELECT 
@@ -454,7 +476,7 @@ class LoanRepository {
           ORDER BY l.created_at DESC
         `;
 
-        db.all(sql, [], (err, rows) => {
+        db.all(sql, [currentYear, currentYear, currentMonth], (err, rows) => {
           if (err) {
             reject(err);
             return;

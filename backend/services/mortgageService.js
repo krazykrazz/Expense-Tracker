@@ -6,7 +6,7 @@
  */
 
 const { periodicRate } = require('../utils/interestCalculation');
-const { round2, subtractMoneyExact } = require('../utils/money');
+const { round2, subtractMoneyExact, multiplyMoneyExact } = require('../utils/money');
 
 class MortgageService {
   /**
@@ -187,29 +187,41 @@ class MortgageService {
    * @returns {number} Payment amount per period
    */
   calculatePaymentAmount(params) {
+    return Number(this.calculatePaymentAmountExact(params));
+  }
+
+  /**
+   * Calculate a payment amount while retaining the exact decimal balance until the caller rounds it.
+   * @param {Object} params - { balance, rate, amortizationYears, paymentFrequency, rateType, remainingMonths }
+   * @returns {string} Exact decimal payment amount
+   */
+  calculatePaymentAmountExact(params) {
     const { balance, rate, amortizationYears, paymentFrequency, rateType = null, remainingMonths = null } = params;
 
     // Handle edge cases
-    if (!balance || balance <= 0) return 0;
+    if (!balance || balance <= 0) return '0';
     const months = remainingMonths || (amortizationYears > 0 ? amortizationYears * 12 : 0);
-    if (!months || months <= 0) return 0;
+    if (!months || months <= 0) return '0';
 
     // Accelerated bi-weekly is half the monthly payment, paid 26 times a year
     if (paymentFrequency === 'accelerated_bi-weekly') {
-      return this.calculatePaymentAmount({ ...params, paymentFrequency: 'monthly', remainingMonths: months }) / 2;
+      return multiplyMoneyExact(
+        this.calculatePaymentAmountExact({ ...params, paymentFrequency: 'monthly', remainingMonths: months }),
+        '0.5'
+      );
     }
 
     const paymentsPerYear = this.getPaymentsPerYear(paymentFrequency);
     const totalPayments = Math.max(1, Math.round(months / 12 * paymentsPerYear));
     const r = periodicRate(rate, paymentsPerYear, rateType);
 
-    if (r <= 0) {
-      return balance / totalPayments;
+    let paymentFactor = 1 / totalPayments;
+    if (r > 0) {
+      // Standard mortgage payment formula: M = P * [r(1+r)^n] / [(1+r)^n - 1]
+      const compoundFactor = Math.pow(1 + r, totalPayments);
+      paymentFactor = (r * compoundFactor) / (compoundFactor - 1);
     }
-
-    // Standard mortgage payment formula: M = P * [r(1+r)^n] / [(1+r)^n - 1]
-    const compoundFactor = Math.pow(1 + r, totalPayments);
-    return balance * (r * compoundFactor) / (compoundFactor - 1);
+    return multiplyMoneyExact(balance, paymentFactor);
   }
 
   /**

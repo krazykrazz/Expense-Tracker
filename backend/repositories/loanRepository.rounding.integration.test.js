@@ -62,6 +62,33 @@ describe('loan balance aggregate characterization', () => {
     expect(await loanRepository.getLoansForMonth(2023, 12)).toEqual([]);
   });
 
+  test('uses the latest rate effective by the requested month', async () => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const future = new Date(year, month, 1);
+    const futureYear = future.getFullYear();
+    const futureMonth = future.getMonth() + 1;
+    const id = await run(db,
+      'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
+      ['Synthetic future rate', 100, '2024-01-01']);
+    ids.push(id);
+    await run(db,
+      'INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate) VALUES (?, ?, ?, ?, ?)',
+      [id, year, month, 100, 5]);
+    await run(db,
+      'INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate) VALUES (?, ?, ?, ?, ?)',
+      [id, futureYear, futureMonth, 90, 7]);
+
+    const allLoans = await loanRepository.getAllWithCurrentBalances();
+    const currentMonthLoans = await loanRepository.getLoansForMonth(year, month);
+    const futureMonthLoans = await loanRepository.getLoansForMonth(futureYear, futureMonth);
+
+    expect(allLoans.find(loan => loan.id === id).currentRate).toBe(5);
+    expect(currentMonthLoans.find(loan => loan.id === id).currentRate).toBe(5);
+    expect(futureMonthLoans.find(loan => loan.id === id).currentRate).toBe(7);
+  });
+
   test('retains the full balance for service-boundary rounding', async () => {
     for (const anchored of [false, true]) {
       const id = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',

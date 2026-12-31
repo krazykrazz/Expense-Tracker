@@ -363,12 +363,15 @@ class MortgageInsightsService {
       throw new Error('Insights are only available for mortgages');
     }
 
-    // Current balance from the interest-aware engine; rate from the latest snapshot
+    // Current balance from the interest-aware engine; use only rates effective by this month
     const balanceHistory = await loanBalanceRepository.findByLoan(mortgageId);
     const currentBalanceEntry = balanceHistory.length > 0 ? balanceHistory[0] : null;
     const calc = await balanceCalculationService.calculateBalance(mortgageId);
     const balance = calc.currentBalance;
-    const rate = currentBalanceEntry ? currentBalanceEntry.rate : (mortgage.fixed_interest_rate || 0);
+    const now = new Date();
+    const rate = balanceCalculationService.resolveRateAtDate(
+      balanceHistory.slice().reverse(), now.getFullYear(), now.getMonth() + 1
+    ) ?? mortgage.fixed_interest_rate ?? 0;
     const rateType = mortgage.rate_type || 'fixed';
 
     // Minimum payment amortizes the balance over the months left in the amortization period

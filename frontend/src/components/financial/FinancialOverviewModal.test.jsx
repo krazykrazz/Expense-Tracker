@@ -218,6 +218,20 @@ describe('FinancialOverviewModal', () => {
       await waitFor(() => expect(screen.getByTestId('investment-detail-view')).toHaveAttribute('data-value', '26000'));
     });
 
+    it('keeps the linked expense count when a background reload of it fails', async () => {
+      fixedExpenseApi.getFixedExpensesByLoan.mockResolvedValue([{ name: 'Car payment' }]);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} />);
+      fireEvent.click(screen.getByRole('tab', { name: /Loans/ }));
+      expect(await screen.findByTestId('fixed-expense-badge')).toHaveTextContent('1');
+
+      fixedExpenseApi.getFixedExpensesByLoan.mockClear().mockRejectedValue(new Error('offline'));
+      await remoteChange('fixed_expense');
+
+      await waitFor(() => expect(fixedExpenseApi.getFixedExpensesByLoan).toHaveBeenCalled());
+      expect(screen.getByTestId('fixed-expense-badge')).toHaveTextContent('1');
+    });
+
     it('keeps the add form disabled when a background reload finishes before the create does', async () => {
       let finishCreate;
       investmentApi.createInvestment.mockReturnValue(new Promise((resolve) => { finishCreate = resolve; }));

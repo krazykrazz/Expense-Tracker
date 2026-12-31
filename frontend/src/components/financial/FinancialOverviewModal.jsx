@@ -485,10 +485,10 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
         const fixedExpenses = await getFixedExpensesByLoan(loan.id);
         counts[loan.id] = new Set(fixedExpenses.map(fe => fe.name)).size;
       } catch {
-        counts[loan.id] = 0;
+        // Left out, so the loan keeps the count already shown
       }
     }));
-    if (load.isLatest()) setLoanFixedExpenseCounts(counts);
+    if (load.isLatest()) setLoanFixedExpenseCounts((shown) => ({ ...shown, ...counts }));
   };
 
   useEffect(() => { fetchLoans(); }, [fetchLoans]);

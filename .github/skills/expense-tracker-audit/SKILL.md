@@ -167,10 +167,14 @@ Past confirmed-true patterns on THIS repo:
 - Mortgage history can infer a half-cent interest amount from a manual month-end balance.
   Avoid `Math.min`/`Math.max` or conversion to `Number` before allocating that interest to
   payments; use exact decimal minimum/clamp operations through the final display rounding.
-- `recomputeMortgageSnapshots` reads a loan's payments, walks the months, then writes snapshots without a
-  transaction, so two overlapping payments can leave a snapshot that misses one of them until the next
-  payment (→ P1-T). Firing requests at a server rarely hits this; to prove it, hold one call between
-  its read and its write.
+- Derived rows need their source read and their writes in one transaction: `recomputeMortgageSnapshots` once
+  read payments, walked the months and wrote snapshots without one, so two overlapping payments could leave a
+  snapshot that missed one of them (fixed in P1-T). Load the parent row inside the transaction too. Firing
+  requests at a server rarely hits this; to prove it, hold one call between its read and its write.
+- A suite that mocks `database/db` with only `getDatabase` leaves `withSharedDatabaseTransaction` undefined.
+  When the caller logs and swallows the error (mortgage rebuilds do), the tests still pass without running
+  the code. Add the helper to the mock, bound to the test's database, or mock the rebuild openly when the
+  test's hand-made schema lacks the tables it needs.
 - A guard that marks bad history unavailable must match the reader's anchor rules: a bad rate on an
   auto snapshot affects its own month, on a manual snapshot the following month, and a later manual
   balance clears both. Test list, detail, summary and debt history with the same bad row.

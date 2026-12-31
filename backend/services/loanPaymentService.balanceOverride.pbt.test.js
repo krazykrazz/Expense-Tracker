@@ -22,7 +22,9 @@ const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 let mockDb = null;
 
 jest.mock('../database/db', () => ({
-  getDatabase: jest.fn(() => Promise.resolve(mockDb))
+  getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+  withSharedDatabaseTransaction: (operation) => jest.requireActual('../database/db')
+    .withSharedDatabaseTransaction(operation, () => Promise.resolve(mockDb))
 }));
 
 // ─── Database Helpers ───
@@ -184,9 +186,6 @@ describe('LoanPaymentService Balance Override PBT', () => {
             mockDb = await createTestDatabase();
 
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
 
             // Payment date: 2025-06-15, frozen time: 2025-09-15
             // This gives 3 months of interest accrual after the override snapshot

@@ -36,6 +36,7 @@ Lines of credit continue to use balance-based tracking due to their variable usa
 ### Rebuilding Balances (Mortgages)
 - Creating, editing or deleting a payment (including auto-logged ones), updating the rate, or adding/editing/deleting a balance entry rebuilds the `auto` snapshots from the affected month through the current month (`balanceCalculationService.recomputeMortgageSnapshots`)
 - Editing a payment rebuilds from the earlier of its old and new dates; deleting one rebuilds from its date, so the balance always reflects the current payment list
+- Each rebuild reads the history and writes the snapshots in one transaction: overlapping payments are all counted, and a failed rebuild leaves the earlier snapshots unchanged
 - `manual` snapshots are never overwritten: the walk takes their balance as that month's closing balance and continues from it
 - Generated snapshots past the end of the walk (e.g. from a deleted future payment) are removed
 - Non-fatal: if the rebuild fails, the payment change still succeeds (failure is logged as a warning)

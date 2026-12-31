@@ -96,6 +96,14 @@ const formatDecimal = (digits, negative, scale) => {
 /** Whole cents, for exact comparisons (`toCents(0.1 + 0.2) === toCents(0.3)`). */
 const toCents = (amount) => Math.round(round2(amount) * 100);
 
+/** Convert an exact whole-cent amount to a safe integer, or return null when it cannot. */
+const toSafeCents = (amount) => {
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(String(amount).trim());
+  if (!match || /[1-9]/.test((match[3] || '').slice(2))) return null;
+  const cents = Number(`${match[1]}${match[2]}${(match[3] || '').slice(0, 2).padEnd(2, '0')}`);
+  return Number.isSafeInteger(cents) ? cents : null;
+};
+
 /** Rounded to the cent, for amounts that are stored or shown. */
 const round2 = (amount) => {
   const value = Number(amount);
@@ -212,6 +220,28 @@ const divideMoneyToCents = (dividend, divisor) => {
   return Number(formatDecimal(cents.toString(), left.negative !== right.negative, 2));
 };
 
+/** Divide decimal dollar amounts with integer arithmetic, rounded to the requested decimal places. */
+const divideMoneyToPrecision = (dividend, divisor, decimalPlaces) => {
+  const left = parseDecimal(dividend);
+  const right = parseDecimal(divisor);
+  if (right.digits === '0') throw new TypeError('Divisor must be a finite non-zero number');
+  if (!Number.isSafeInteger(decimalPlaces) || decimalPlaces < 0) {
+    throw new TypeError('Decimal places must be a non-negative safe integer');
+  }
+
+  const numerator = BigInt(left.digits) * (10n ** BigInt(decimalPlaces + right.scale));
+  const denominator = BigInt(right.digits) * (10n ** BigInt(left.scale));
+  let quotient = numerator / denominator;
+  const remainder = numerator % denominator;
+  if (remainder * 2n >= denominator) quotient += 1n;
+
+  return formatDecimal(
+    quotient.toString(),
+    left.negative !== right.negative,
+    decimalPlaces
+  );
+};
+
 /** Select the smaller exact decimal amount without coercing either value to Number. */
 const minMoneyExact = (left, right) => {
   const leftPart = parseDecimal(left);
@@ -246,12 +276,24 @@ const hasAtMostTwoDecimals = (amount) => {
 
 /** Whether the numeric value is already exactly a whole-cent amount. */
 const hasCanonicalCents = (amount) => {
-  const value = Number(amount);
-  return Number.isFinite(value) && round2(value) === value;
+  try {
+    if (!Number.isFinite(Number(amount))) return false;
+    const { digits, scale } = parseDecimal(amount);
+    if (scale <= 2) return true;
+
+    let trailingZeroes = 0;
+    for (let index = digits.length - 1; index >= 0 && digits[index] === '0'; index--) {
+      trailingZeroes++;
+    }
+    return trailingZeroes >= scale - 2;
+  } catch {
+    return false;
+  }
 };
 
 module.exports = {
   toCents,
+  toSafeCents,
   round2,
   roundMoney,
   sumMoney,
@@ -260,6 +302,7 @@ module.exports = {
   subtractMoneyExact,
   multiplyMoneyExact,
   divideMoneyToCents,
+  divideMoneyToPrecision,
   minMoneyExact,
   maxZeroMoneyExact,
   hasAtMostTwoDecimals,

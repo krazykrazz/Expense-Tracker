@@ -38,6 +38,17 @@ describe('Mortgage Insights - End-to-End Integration Tests', () => {
     db = await getDatabase();
   });
 
+  test('projected payoff keeps decimal-string balances numeric through the final payment', () => {
+    const projection = mortgageInsightsService.projectPayoff({
+      balance: '500',
+      rate: 5,
+      paymentAmount: 600
+    });
+
+    expect(projection.totalMonths).toBe(1);
+    expect(projection.totalPaid).toBe(502.08);
+  });
+
   afterEach(async () => {
     // Clean up created mortgages (cascade deletes balances and payments; linked expenses removed explicitly)
     for (const id of createdMortgageIds) {
@@ -140,7 +151,7 @@ describe('Mortgage Insights - End-to-End Integration Tests', () => {
       expect(insights.currentStatus.interestBreakdown.annual).toBeGreaterThan(0);
 
       // Minimum payment amortizes the balance over the remaining months at the fixed (semi-annual) rate
-      const expectedMinimum = mortgageService.calculatePaymentAmount({
+      const expectedMinimum = mortgageService.calculatePaymentAmountRounded({
         balance: 395000,
         rate: 5.5,
         remainingMonths: expectedRemaining,
@@ -156,6 +167,28 @@ describe('Mortgage Insights - End-to-End Integration Tests', () => {
 
       // Verify data status
       expect(insights.dataStatus.hasBalanceData).toBe(true);
+    });
+
+    test('uses the exact calculated balance internally and rounds the returned balance', async () => {
+      const mortgage = await createTestMortgage({
+        name: 'Exact Balance Insights Mortgage',
+        initial_balance: 100.005,
+        start_date: `${CURRENT_YEAR}-${String(CURRENT_MONTH).padStart(2, '0')}-01`
+      });
+      await addCurrentBalanceEntry(mortgage.id, 100.005, 5.5);
+      const paymentCalculator = jest.spyOn(mortgageService, 'calculatePaymentAmountRounded');
+
+      try {
+        const insights = await mortgageInsightsService.getMortgageInsights(mortgage.id);
+
+        expect(insights.currentStatus.balance).toBe(100.01);
+        expect(paymentCalculator).toHaveBeenCalledWith(
+          expect.objectContaining({ balance: 100.005 })
+        );
+        expect(insights.currentStatus.interestBreakdown.balance).toBe(100.01);
+      } finally {
+        paymentCalculator.mockRestore();
+      }
     });
 
     test('should use the latest linked fixed expense up to the current month as the current payment', async () => {

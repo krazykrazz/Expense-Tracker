@@ -9,6 +9,7 @@ jest.mock('../repositories/loanRepository');
 jest.mock('../repositories/loanPaymentRepository');
 
 const loanBalanceService = require('./loanBalanceService');
+const balanceCalculationService = require('./balanceCalculationService');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 
@@ -153,23 +154,30 @@ describe('LoanBalanceService.buildTotalDebtHistory', () => {
     ]);
   });
 
-  test('isolates a non-finite legacy payment to its loan and month', () => {
+  test('marks totals unavailable from a non-finite legacy payment onward until an anchor', () => {
     const result = build(
-      [snap(1, 2024, 1, 1000), snap(2, 2024, 1, 800)],
+      [
+        { ...snap(1, 2024, 1, 1000), source: 'manual' },
+        { ...snap(1, 2024, 3, 800), source: 'auto' },
+        { ...snap(1, 2024, 4, 700), source: 'manual' },
+        snap(2, 2024, 1, 800)
+      ],
       [
         { loan_id: 1, year: 2024, month: 2, total: '0', hasNonFinitePaymentAmount: true },
         pay(2, 2024, 2, 100)
       ],
-      2024, 2
+      2024, 4
     );
 
     expect(result).toEqual([
       { year: 2024, month: 1, total_debt: 1800, loan_count: 2 },
-      { year: 2024, month: 2, total_debt: 700, loan_count: 1 }
+      { year: 2024, month: 2, total_debt: null, loan_count: null },
+      { year: 2024, month: 3, total_debt: null, loan_count: null },
+      { year: 2024, month: 4, total_debt: 1400, loan_count: 2 }
     ]);
   });
 
-  test('isolates a non-finite legacy snapshot balance to its loan', () => {
+  test('marks totals unavailable when a legacy snapshot balance is non-finite', () => {
     const result = build(
       [
         snap(1, 2024, 1, Infinity),
@@ -180,9 +188,45 @@ describe('LoanBalanceService.buildTotalDebtHistory', () => {
     );
 
     expect(result).toEqual([
-      { year: 2024, month: 1, total_debt: 800, loan_count: 1 },
-      { year: 2024, month: 2, total_debt: 800, loan_count: 1 }
+      { year: 2024, month: 1, total_debt: null, loan_count: null },
+      { year: 2024, month: 2, total_debt: null, loan_count: null }
     ]);
+  });
+
+  test('does not trust later auto snapshots after a non-finite snapshot', () => {
+    const result = build(
+      [
+        { ...snap(1, 2024, 1, 1000), source: 'manual' },
+        { ...snap(1, 2024, 2, Infinity), source: 'auto' },
+        { ...snap(1, 2024, 3, 800), source: 'auto' },
+        { ...snap(1, 2024, 4, 700), source: 'manual' }
+      ],
+      [],
+      2024, 4
+    );
+
+    expect(result.map(row => row.total_debt)).toEqual([1000, null, null, 700]);
+  });
+
+  test('returns an unavailable total when a mortgage balance timeline contains null', () => {
+    const februaryIndex = 2024 * 12 + 1;
+    const mortgageBalances = new Map([
+      [1, new Map([[februaryIndex, null]])]
+    ]);
+    const result = loanBalanceService.buildTotalDebtHistory(
+      [snap(1, 2024, 1, 1000), snap(2, 2024, 1, 500)],
+      [],
+      2024,
+      2,
+      mortgageBalances
+    );
+
+    expect(result.at(-1)).toEqual({
+      year: 2024,
+      month: 2,
+      total_debt: null,
+      loan_count: null
+    });
   });
 
   test('returns an empty series when there are no snapshots', () => {
@@ -204,6 +248,40 @@ describe('LoanBalanceService.getTotalDebtOverTime', () => {
         { year: 2024, month: 3, total_debt: 900, loan_count: 1 }
       ]);
     } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('does not pass non-finite mortgage snapshots to timelines as zero balances', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2024-02-15T12:00:00Z'));
+    const timelineSpy = jest.spyOn(balanceCalculationService, 'getMortgageBalanceTimeline')
+      .mockImplementation(async (_loanId, _year, _month, preloaded) => {
+        expect(preloaded.snapshots[0]).toMatchObject({
+          remaining_balance: null,
+          exact_remaining_balance: null,
+          hasNonFiniteBalance: true
+        });
+        return new Map([[2024 * 12, '100'], [2024 * 12 + 1, '90']]);
+      });
+    try {
+      loanBalanceRepository.getAllSnapshotsWithLoanStatus.mockResolvedValue([{
+        ...snap(1, 2024, 1, Infinity),
+        source: 'auto',
+        loan_type: 'mortgage',
+        initial_balance: 100,
+        start_date: '2024-01-01',
+        rate_type: 'variable'
+      }]);
+      loanPaymentRepository.getMonthlyTotalsByLoanForBalance.mockResolvedValue([]);
+
+      const result = await loanBalanceService.getTotalDebtOverTime();
+
+      expect(result).toEqual([
+        { year: 2024, month: 1, total_debt: 100, loan_count: 1 },
+        { year: 2024, month: 2, total_debt: 90, loan_count: 1 }
+      ]);
+    } finally {
+      timelineSpy.mockRestore();
       jest.useRealTimers();
     }
   });

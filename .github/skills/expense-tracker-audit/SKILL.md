@@ -89,19 +89,24 @@ Past confirmed-true patterns on THIS repo:
   `_initialBalanceAtStart`; test history against list, summary and calculated balance.
 - Legacy non-finite payments or snapshot balances can make exact balance arithmetic fail.
   Isolate the invalid value to its loan, return an explicit marker when JSON must encode
-  the amount as `null`, and keep the payment identifiable/removable without rewriting it.
+  the amount as `null`, and keep the payment or snapshot identifiable/removable without
+  rewriting it. A valid manual snapshot at the loan's start month can replace a corrupt
+  opening balance; a later valid trusted anchor can supersede an earlier corrupt snapshot.
+  Only mark a mortgage incomplete when the invalid value remains after its latest valid
+  anchor; annual net worth should exclude and flag unresolved invalid values.
 - Rounded amortization payments can leave a residual beyond the nominal term. Limit the
   schedule to the quoted planned period count and settle the remaining balance plus interest
-  in its final installment; test a low-balance, zero-rate long-term schedule.
+  in its final installment; test a low-balance, zero-rate long-term schedule. A positive
+  balance whose regular installment rounds to $0.00 must still produce its final payoff.
 - An exact decimal aggregate can still lose a half-cent if converted to `Number`
   before subtraction or final rounding. Keep exact decimal values through the final
   clamp/round boundary, and only use a cents fast path when the original decimal
   digits prove the fractional part is zero beyond cents; `Number(value) * 100`
   can hide a tiny legacy fraction.
 - SQLite's 17-digit REAL rendering can differ from Node's shortest `Number.toString()`
-  for the same stored payment. If row-based balance history uses JS decimal strings,
-  grouped balance totals must fetch numeric amounts and canonicalize them in JS before
-  summing; `printf('%!.17g', amount)` can move a result across a half-cent boundary.
+  for the same stored payment. Grouped balance totals must round-trip each SQLite value
+  through `Number` and canonicalize it in JS before exact summing; summing formatted
+  text directly can move a result across a half-cent boundary.
 - An edit form resubmits the stored amount when changing only a legacy payment's
   date or notes. Permit an unchanged existing sub-cent amount on update, but reject
   any changed amount with more than two decimal places.
@@ -113,12 +118,27 @@ Past confirmed-true patterns on THIS repo:
 - Mortgage interest must multiply the exact decimal balance by the period rate before
   rounding interest. Converting a legacy fractional-cent balance to `Number` first can
   move it across a half-cent interest boundary (for example, $100.4999999999999999 at 1%).
+- Amortization must carry exact interest through subsequent periods; converting it to
+  `Number` and applying a fixed decimal `toFixed()` can move it across a half-cent boundary.
+- A current-rate update must capture existing mortgage rate transitions before changing
+  the loan rate. Otherwise an unchanged future auto snapshot can be mistaken for a scheduled
+  rate change and silently restore the old rate during snapshot rebuilding.
+- Reconstructed mortgage history can be unavailable even when its stored auto snapshot is
+  finite. Derive validity from the reconstructed balance, keep null through API formatting,
+  and guard before rounding because `round2(null)` becomes zero.
 - When editing an auto mortgage snapshot, rebuild before deciding payoff status; a
   rate-only edit can make a previously zero balance positive. Return the reconstructed
   target-month balance rounded for display, not the SQLite `REAL` reread, which can
   land on the other side of a half-cent boundary.
 - Monthly-summary mortgage batch reads must be scoped to eligible mortgage IDs and the
   selected month while retaining earlier snapshots needed for anchors and rate fallback.
+- A current variable mortgage rate of zero does not prove that earlier months had no
+  interest. Reconstruct the selected month when rate history contains an earlier positive
+  rate, even if the latest snapshot records zero.
+- Clear or key payment rows, calculated totals and per-payment history when switching
+  loans; a rejected derived request must not leave the previous loan's totals visible.
+- Current mortgage rates must ignore snapshots dated after the current month in both
+  payment suggestions and detail KPIs.
 - A monthly summary must reconstruct mortgage balances through the selected month even
   when the latest auto snapshot is older; otherwise interest disappears at month rollover
   or a rounded SQLite snapshot changes the displayed cent. A manual snapshot in the
@@ -127,6 +147,10 @@ Past confirmed-true patterns on THIS repo:
   value when written. Do not treat generated snapshots as exact balance anchors: rebuild
   from the initial balance or a manual snapshot while retaining auto-snapshot rate changes.
   Total-debt history must use the same reconstructed monthly balances as loan detail.
+- Invalid legacy balances must remain editable in loan history, and payment charts must
+  refuse flagged/null/non-finite amounts rather than rendering them as zero.
+- Payment charts must sort by date and ascending payment ID, matching server running-balance
+  order; date-only sorting can leave the chart's final "Remaining" value at an earlier payment.
 - Snapshot rebuilds that begin at a later affected month must still insert missing generated
   rows in earlier gaps while leaving existing earlier auto snapshots untouched; otherwise
   older balance and equity histories start too late.

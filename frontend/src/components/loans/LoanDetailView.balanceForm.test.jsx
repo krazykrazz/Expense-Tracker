@@ -102,7 +102,7 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
 
   describe('Conditional Rendering of Rate Input', () => {
     it('hides rate input when loan has fixed_interest_rate', async () => {
-      const { container } = render(
+      render(
         <LoanDetailView
           loan={fixedRateLoan}
           isOpen={true}
@@ -173,6 +173,74 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
     expect(screen.getByText('Invalid amount')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Delete payment from/ })).toBeEnabled();
     expect(await screen.findByText('Invalid legacy payment amount')).toBeInTheDocument();
+  });
+
+  it('keeps payment totals and marks balances unavailable when calculation fails', async () => {
+    loanPaymentApi.getPayments.mockResolvedValue([{
+      id: 89,
+      payment_date: '2024-02-01',
+      amount: 250,
+      notes: 'Synthetic valid payment'
+    }]);
+    loanPaymentApi.getCalculatedBalance.mockRejectedValue(new Error('Balance calculation unavailable'));
+
+    const { container } = render(
+      <LoanDetailView
+        loan={{ ...fixedRateLoan, loan_type: 'loan' }}
+        isOpen={true}
+        onClose={mockOnClose}
+        onUpdate={mockOnUpdate}
+      />
+    );
+
+    expect(await screen.findByText('Synthetic valid payment')).toBeInTheDocument();
+    expect(await screen.findByText('Balance calculation unavailable')).toBeInTheDocument();
+    expect(container.querySelector('.loan-payment-summary')).toHaveTextContent('$250.00');
+    expect(container.querySelector('.loan-payment-summary')).toHaveTextContent('—');
+    expect(container.querySelector('.loan-payment-history-summary')).toHaveTextContent('$250.00');
+    expect(container.querySelector('.loan-payment-history-summary')).toHaveTextContent('—');
+    expect(container.querySelector('.loan-balance-chart')).not.toBeInTheDocument();
+    expect(container.querySelector('.loan-progress-section')).toHaveTextContent('Paydown Progress: 1.3%');
+  });
+
+  it('clears the previous loan totals before a switched loan fails derived requests', async () => {
+    loanPaymentApi.getPayments
+      .mockResolvedValueOnce([{
+        id: 90,
+        payment_date: '2024-02-01',
+        amount: 250,
+        notes: 'Synthetic previous loan payment'
+      }])
+      .mockResolvedValueOnce([{
+        id: 91,
+        payment_date: '2024-03-01',
+        amount: null,
+        hasNonFinitePaymentAmount: true,
+        notes: 'Synthetic invalid current loan payment'
+      }]);
+    loanPaymentApi.getCalculatedBalance
+      .mockResolvedValueOnce({ currentBalance: 19750, totalPayments: 250, paymentCount: 1 })
+      .mockRejectedValueOnce(new Error('Invalid legacy payment amount'));
+    const firstLoan = { ...fixedRateLoan, loan_type: 'loan' };
+    const secondLoan = { ...variableRateLoan, loan_type: 'loan' };
+    const { container, rerender } = render(
+      <LoanDetailView loan={firstLoan} isOpen={true} onClose={mockOnClose} onUpdate={mockOnUpdate} />
+    );
+
+    expect(await screen.findByText('Synthetic previous loan payment')).toBeInTheDocument();
+    expect(container.querySelector('.loan-payment-history-summary')).toHaveTextContent('$250.00');
+
+    rerender(
+      <LoanDetailView loan={secondLoan} isOpen={true} onClose={mockOnClose} onUpdate={mockOnUpdate} />
+    );
+
+    expect(await screen.findByText('Synthetic invalid current loan payment')).toBeInTheDocument();
+    await waitFor(() => {
+      const summary = container.querySelector('.loan-payment-history-summary');
+      expect(summary).toHaveTextContent('—');
+      expect(summary).not.toHaveTextContent('$250.00');
+    });
+    expect(screen.queryByText('Synthetic previous loan payment')).not.toBeInTheDocument();
   });
 
   describe('Fixed Rate Indicator Display', () => {
@@ -500,6 +568,32 @@ describe('LoanDetailView Balance Entry Form - Fixed Interest Rate', () => {
       
       // Fixed rate indicator should NOT be visible
       expect(screen.queryByText(/Fixed Rate:/)).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows corrupt legacy balances as invalid and allows editing the row', async () => {
+    loanBalanceApi.getBalanceHistory.mockResolvedValue([{
+      ...mockBalanceHistory[0],
+      remaining_balance: null,
+      balanceChange: null,
+      hasNonFiniteBalance: true
+    }]);
+
+    render(
+      <LoanDetailView
+        loan={fixedRateLoan}
+        isOpen={true}
+        onClose={mockOnClose}
+        onUpdate={mockOnUpdate}
+      />
+    );
+
+    expect(await screen.findByText('Invalid amount')).toBeInTheDocument();
+    expect(screen.getByTitle('Delete')).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Edit'));
+    await waitFor(() => {
+      const inputs = screen.getByText('January 2024').closest('tr').querySelectorAll('input');
+      expect(inputs[0].value).toBe('');
     });
   });
 });

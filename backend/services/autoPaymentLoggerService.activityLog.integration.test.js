@@ -2,6 +2,7 @@ const { getDatabase } = require('../database/db');
 const autoPaymentLoggerService = require('./autoPaymentLoggerService');
 const loanService = require('./loanService');
 const activityLogRepository = require('../repositories/activityLogRepository');
+const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const fc = require('fast-check');
 const { runSql, clearActivityLogs, findEventWithMetadata, waitForLogging } = require('../test/activityLogTestHelpers');
 
@@ -130,6 +131,25 @@ describe('Auto Payment Logger Activity Logging - Integration Tests', () => {
       expect(metadata.fixedExpenseId).toBe(fe.id);
       expect(metadata.loanId).toBe(testLoanId);
       expect(metadata.amount).toBe(300.00);
+    });
+
+    it('does not create a payment when the requested loan differs from the expense link', async () => {
+      const otherLoan = await loanService.createLoan({
+        name: 'Test AutoLog Other Loan',
+        initial_balance: 5000,
+        start_date: `${testYear}-01-01`,
+        loan_type: 'loan'
+      });
+      const fe = await insertLinkedFixedExpense({
+        year: testYear, month: testMonth, name: 'Mismatched Loan Expense', amount: 300.00,
+        category: 'Loan Payment', payment_type: 'Debit', payment_due_day: 15, linked_loan_id: testLoanId
+      });
+
+      await expect(
+        autoPaymentLoggerService.autoLogFromSuggestion(fe.id, testYear, testMonth, otherLoan.id)
+      ).rejects.toThrow('Fixed expense is not linked to this loan');
+
+      expect(await loanPaymentRepository.hasPaymentForMonth(testLoanId, testYear, testMonth)).toBe(false);
     });
   });
 

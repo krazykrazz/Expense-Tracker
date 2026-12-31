@@ -83,6 +83,25 @@ describe('LoanPaymentForm', () => {
     expect(dateInput.value).toBe(today);
   });
 
+  it('marks current and projected balances unavailable when no calculation is available', async () => {
+    const { container } = render(
+      <LoanPaymentForm
+        loanId={1}
+        loanName="Test Loan"
+        currentBalance={null}
+        onPaymentRecorded={() => {}}
+        onCancel={() => {}}
+      />
+    );
+
+    fireEvent.change(await screen.findByLabelText(/payment amount/i), {
+      target: { value: '250' }
+    });
+
+    expect(container.querySelector('.loan-payment-balance-info')).toHaveTextContent('Current Balance:—');
+    expect(container.querySelector('.loan-payment-balance-info')).toHaveTextContent('Projected After Payment:—');
+  });
+
   /**
    * Test form validation - empty amount
    * Requirements: 3.1
@@ -679,6 +698,33 @@ describe('LoanPaymentForm', () => {
       expect(screen.getByText(/enter the actual remaining balance from your mortgage statement/i)).toBeInTheDocument();
       // Button text should change to "Hide Override"
       expect(screen.getByRole('button', { name: /hide override/i })).toBeInTheDocument();
+    });
+
+    it('does not show a projected difference when the mortgage balance is unavailable', async () => {
+      const { container } = render(
+        <LoanPaymentForm
+          loanId={1}
+          loanName="Test Mortgage"
+          loanType="mortgage"
+          currentBalance={null}
+          calculatedBalanceData={{ currentBalance: null, interestAware: true, totalInterestAccrued: null }}
+          onPaymentRecorded={() => {}}
+          onCancel={() => {}}
+        />
+      );
+
+      fireEvent.change(await screen.findByLabelText(/payment amount/i), {
+        target: { value: '100' }
+      });
+      fireEvent.click(screen.getByRole('button', { name: /override balance/i }));
+      fireEvent.change(screen.getByLabelText(/actual balance after payment/i), {
+        target: { value: '250000' }
+      });
+
+      expect(container.querySelector('.loan-payment-balance-info')).toHaveTextContent(
+        'Projected After Payment:—'
+      );
+      expect(container.querySelector('.override-delta-row .balance-delta')).toBeEmptyDOMElement();
     });
 
     /**

@@ -58,6 +58,49 @@ describe('loanController', () => {
     });
   });
 
+  describe('calculateScenario', () => {
+    it('uses the exact mortgage balance internally', async () => {
+      req.params.id = '1';
+      req.body = { extra_payment: 100 };
+      mortgageInsightsService.getMortgageInsights.mockResolvedValue({
+        currentStatus: { rate: 5, currentPayment: 1000, rateType: 'fixed' }
+      });
+      balanceCalculationService.calculateBalance.mockResolvedValue({
+        currentBalance: 200,
+        currentBalanceExact: '199.995'
+      });
+      mortgageInsightsService.calculateExtraPaymentScenario.mockReturnValue({ monthsSaved: 1 });
+
+      await loanController.calculateScenario(req, res);
+
+      expect(mortgageInsightsService.calculateExtraPaymentScenario).toHaveBeenCalledWith({
+        balance: '199.995',
+        rate: 5,
+        currentPayment: 1000,
+        extraPayment: 100,
+        rateType: 'fixed'
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('does not create a scenario from an unavailable balance', async () => {
+      req.params.id = '1';
+      req.body = { extra_payment: 100 };
+      mortgageInsightsService.getMortgageInsights.mockResolvedValue({
+        currentStatus: { rate: 5, currentPayment: 1000, rateType: 'fixed' }
+      });
+      balanceCalculationService.calculateBalance.mockResolvedValue({
+        currentBalance: null,
+        currentBalanceExact: null
+      });
+
+      await loanController.calculateScenario(req, res);
+
+      expect(mortgageInsightsService.calculateExtraPaymentScenario).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(409);
+    });
+  });
+
   describe('createLoan', () => {
     it('should create a regular loan with 201 status', async () => {
       req.body = {
@@ -286,6 +329,20 @@ describe('loanController', () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({ error: 'Internal server error' });
+    });
+
+    it('should preserve a service conflict status and message', async () => {
+      req.params.id = '1';
+      req.body = { rate: 3.5 };
+      loanRepository.findById.mockResolvedValue({ id: 1, loan_type: 'mortgage' });
+      loanBalanceService.updateCurrentRate.mockRejectedValue(
+        Object.assign(new Error('Mortgage balance is unavailable'), { statusCode: 409 })
+      );
+
+      await loanController.updateCurrentRate(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Mortgage balance is unavailable' });
     });
   });
 

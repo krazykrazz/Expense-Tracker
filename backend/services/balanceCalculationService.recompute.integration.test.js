@@ -120,6 +120,73 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     expect((await snapshotAt(-5)).remaining_balance).toBe(before[-5]);
   });
 
+  test('rebuilds from a manual first-month anchor when the legacy opening balance is invalid', async () => {
+    const current = ym(0);
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [
+      'invalid legacy value', dateAt(0, 1), loanId
+    ]);
+    await loanBalanceRepository.create({
+      loan_id: loanId,
+      year: current.year,
+      month: current.month,
+      remaining_balance: 500,
+      rate: RATE,
+      source: 'manual'
+    });
+
+    await expect(
+      balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(0, 1))
+    ).resolves.toBe(500);
+  });
+
+  test('does not generate mortgage snapshots from an invalid pre-start legacy payment', async () => {
+    const current = ym(0);
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [
+      100, dateAt(0, 1), loanId
+    ]);
+    await loanBalanceRepository.upsertAuto({
+      loan_id: loanId,
+      year: current.year,
+      month: current.month,
+      remaining_balance: 98,
+      exact_remaining_balance: '98.125',
+      rate: RATE
+    });
+    await runSql(db, `
+      INSERT INTO loan_payments (loan_id, amount, payment_date, notes)
+      VALUES (?, ?, ?, ?)
+    `, [loanId, 'unknown', dateAt(-1), 'Synthetic malformed legacy payment']);
+
+    await expect(
+      balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(0, 1))
+    ).resolves.toBeNull();
+    expect(await snapshotAt(0)).toEqual(expect.objectContaining({
+      remaining_balance: 98,
+      exact_remaining_balance: '98.125'
+    }));
+  });
+
+  test('does not overwrite a corrupt auto snapshot during a mortgage rebuild', async () => {
+    const current = ym(0);
+    await loanBalanceRepository.upsertAuto({
+      loan_id: loanId,
+      year: current.year,
+      month: current.month,
+      remaining_balance: Infinity,
+      exact_remaining_balance: 'Infinity',
+      rate: RATE
+    });
+
+    await balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(0, 1));
+
+    expect(await snapshotAt(0)).toEqual(expect.objectContaining({
+      remaining_balance: Infinity,
+      exact_remaining_balance: 'Infinity'
+    }));
+  });
+
   test('deleting a payment raises the current balance', async () => {
     const payments = await addPayments([-5, -4, -3, -2, -1]);
     const withAll = await balanceCalculationService.calculateBalance(loanId);
@@ -254,6 +321,28 @@ describe('Mortgage snapshot rebuild - Integration', () => {
       rate: 12,
       remaining_balance: 101
     }));
+  });
+
+  test('rate updates do not restore a future auto snapshot rate after the update month', async () => {
+    await loanPaymentRepository.create({
+      loan_id: loanId,
+      amount: PAYMENT,
+      payment_date: dateAt(1)
+    });
+    await balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(1));
+
+    await loanBalanceService.updateCurrentRate(loanId, 6);
+
+    const currentSnapshot = await snapshotAt(0);
+    const futureSnapshot = await snapshotAt(1);
+    const expectedFutureBalance = Math.max(
+      0,
+      currentSnapshot.remaining_balance +
+        calculateMonthlyInterest(currentSnapshot.remaining_balance, 6, 'variable') - PAYMENT
+    );
+    expect(currentSnapshot.rate).toBe(6);
+    expect(futureSnapshot.rate).toBe(6);
+    expect(futureSnapshot.remaining_balance).toBeCloseTo(expectedFutureBalance, 8);
   });
 
   test('keeps exact fractional cents when a monthly payment total rounds to whole cents as a Number', async () => {

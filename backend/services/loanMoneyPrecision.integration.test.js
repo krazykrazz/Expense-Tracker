@@ -4,15 +4,19 @@ const { getDatabase } = require('../database/db');
 const loanRepository = require('../repositories/loanRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
+const investmentRepository = require('../repositories/investmentRepository');
+const investmentValueRepository = require('../repositories/investmentValueRepository');
 const fixedExpenseRepository = require('../repositories/fixedExpenseRepository');
 const migrationService = require('./migrationService');
 const balanceCalculationService = require('./balanceCalculationService');
 const loanService = require('./loanService');
 const loanPaymentService = require('./loanPaymentService');
+const loanBalanceService = require('./loanBalanceService');
 
 describe('loan money precision through SQLite and HTTP', () => {
   const loanIds = [];
   const fixedExpenseIds = [];
+  const investmentIds = [];
 
   beforeAll(async () => {
     await getDatabase();
@@ -21,6 +25,8 @@ describe('loan money precision through SQLite and HTTP', () => {
   afterEach(async () => {
     for (const id of fixedExpenseIds) await fixedExpenseRepository.deleteFixedExpense(id);
     fixedExpenseIds.length = 0;
+    for (const id of investmentIds) await investmentRepository.delete(id);
+    investmentIds.length = 0;
     for (const id of loanIds) await loanRepository.delete(id);
     loanIds.length = 0;
   });
@@ -79,6 +85,386 @@ describe('loan money precision through SQLite and HTTP', () => {
 
     expect(summary.loans.find(loan => loan.id === id).currentBalance).toBe(101);
     expect(listedLoan.currentBalance).toBe(101);
+  });
+
+  test('monthly summary uses earlier positive variable-rate history when the current rate is zero', async () => {
+    const firstRateMonth = monthAtOffset(-3);
+    const zeroRateMonth = monthAtOffset(-2);
+    const id = await createMortgage(
+      'Synthetic earlier positive mortgage rate', 100, firstRateMonth.date, 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: firstRateMonth.year,
+      month: firstRateMonth.month,
+      remaining_balance: 100,
+      rate: 12,
+      source: 'auto'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: zeroRateMonth.year,
+      month: zeroRateMonth.month,
+      remaining_balance: 100,
+      rate: 0,
+      source: 'auto'
+    });
+
+    const summary = (await request(app)
+      .get(`/api/expenses/summary?year=${zeroRateMonth.year}&month=${zeroRateMonth.month}`)
+      .expect(200)).body;
+
+    expect(summary.loans.find(loan => loan.id === id).currentBalance).toBe(101);
+  });
+
+  test('annual summary excludes and flags non-finite legacy net-worth values', async () => {
+    const invalidLoan = await createMortgage(
+      'Synthetic non-finite annual mortgage balance', 100, '2024-01-01', 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: invalidLoan,
+      year: 2024,
+      month: 12,
+      remaining_balance: Infinity,
+      rate: 0,
+      source: 'auto'
+    });
+    const healthyLoan = await createLoan('Synthetic healthy annual loan', 80);
+    await loanBalanceRepository.create({
+      loan_id: healthyLoan,
+      year: 2024,
+      month: 12,
+      remaining_balance: 50,
+      rate: 0,
+      source: 'manual'
+    });
+
+    const invalidInvestment = await investmentRepository.create({
+      name: 'Synthetic invalid annual investment',
+      type: 'TFSA',
+      initial_value: 0
+    });
+    investmentIds.push(invalidInvestment.id);
+    await investmentValueRepository.create({
+      investment_id: invalidInvestment.id,
+      year: 2024,
+      month: 12,
+      value: Infinity
+    });
+    const healthyInvestment = await investmentRepository.create({
+      name: 'Synthetic healthy annual investment',
+      type: 'TFSA',
+      initial_value: 0
+    });
+    investmentIds.push(healthyInvestment.id);
+    await investmentValueRepository.create({
+      investment_id: healthyInvestment.id,
+      year: 2024,
+      month: 12,
+      value: 200
+    });
+
+    const summary = (await request(app)
+      .get('/api/expenses/annual-summary?year=2024')
+      .expect(200)).body;
+
+    expect(summary).toMatchObject({
+      totalAssets: 200,
+      totalLiabilities: 50,
+      netWorth: 150,
+      hasNonFiniteNetWorthValue: true
+    });
+  });
+
+  test('annual summary ignores a corrupt snapshot superseded by a valid exact anchor', async () => {
+    const id = await createMortgage(
+      'Synthetic superseded corrupt mortgage snapshot', 100, '2024-01-01', 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 3,
+      remaining_balance: Infinity,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 11,
+      remaining_balance: 90,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 12,
+      remaining_balance: 85,
+      exact_remaining_balance: '85.005',
+      rate: 0,
+      source: 'auto'
+    });
+
+    const summary = (await request(app)
+      .get('/api/expenses/annual-summary?year=2024')
+      .expect(200)).body;
+
+    expect(summary.totalLiabilities).toBe(85.01);
+    expect(summary.hasNonFiniteNetWorthValue).not.toBe(true);
+  });
+
+  test('annual summary rejects exact auto snapshots after invalid payments since the manual anchor', async () => {
+    const id = await createMortgage(
+      'Synthetic annual invalid payment history', 100, '2024-01-01', 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 10,
+      remaining_balance: 100,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanPaymentRepository.create({
+      loan_id: id, amount: Infinity, payment_date: '2024-11-15'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 12,
+      remaining_balance: 90,
+      exact_remaining_balance: '90',
+      rate: 0,
+      source: 'auto'
+    });
+
+    const summary = (await request(app)
+      .get('/api/expenses/annual-summary?year=2024')
+      .expect(200)).body;
+
+    expect(summary.hasNonFiniteNetWorthValue).toBe(true);
+  });
+
+  test('annual summary rejects exact auto snapshots after invalid snapshots since the manual anchor', async () => {
+    const id = await createMortgage(
+      'Synthetic annual invalid snapshot history', 100, '2024-01-01', 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 10,
+      remaining_balance: 100,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 11,
+      remaining_balance: Infinity,
+      rate: 0,
+      source: 'auto'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 12,
+      remaining_balance: 90,
+      exact_remaining_balance: '90',
+      rate: 0,
+      source: 'auto'
+    });
+
+    const summary = (await request(app)
+      .get('/api/expenses/annual-summary?year=2024')
+      .expect(200)).body;
+
+    expect(summary.hasNonFiniteNetWorthValue).toBe(true);
+  });
+
+  test('annual summary rejects exact auto snapshots when the opening balance is invalid', async () => {
+    const id = await createMortgage(
+      'Synthetic invalid mortgage opening balance', Infinity, '2024-01-01', 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 12,
+      remaining_balance: 90,
+      exact_remaining_balance: '90',
+      rate: 0,
+      source: 'auto'
+    });
+
+    const summary = (await request(app)
+      .get('/api/expenses/annual-summary?year=2024')
+      .expect(200)).body;
+
+    expect(summary.hasNonFiniteNetWorthValue).toBe(true);
+    expect(summary.totalLiabilities).toBe(0);
+  });
+
+  test('balance history keeps a non-finite legacy snapshot identifiable and removable', async () => {
+    const id = await createLoan('Synthetic non-finite balance history', 100);
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 1,
+      remaining_balance: 90,
+      rate: 0,
+      source: 'manual'
+    });
+    const invalidBalance = await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 2,
+      remaining_balance: Infinity,
+      rate: 0,
+      source: 'manual'
+    });
+
+    const history = (await request(app).get(`/api/loan-balances/${id}`).expect(200)).body;
+
+    expect(history[0]).toMatchObject({
+      id: invalidBalance.id,
+      remaining_balance: null,
+      hasNonFiniteBalance: true,
+      balanceChange: null
+    });
+    expect(history[1]).toMatchObject({ remaining_balance: 90, balanceChange: null });
+  });
+
+  test('a valid later mortgage anchor reconstructs history after a corrupt older snapshot', async () => {
+    const start = monthAtOffset(-2);
+    const anchor = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const id = await createMortgage(
+      'Synthetic superseded invalid history', 100, start.date, 0, 'variable'
+    );
+    const invalidSnapshot = await loanBalanceRepository.create({
+      loan_id: id,
+      year: start.year,
+      month: start.month,
+      remaining_balance: Infinity,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: anchor.year,
+      month: anchor.month,
+      remaining_balance: 100,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanPaymentRepository.create({
+      loan_id: id,
+      amount: 0.2450000000000001,
+      payment_date: current.date
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: current.year,
+      month: current.month,
+      remaining_balance: 99.755,
+      rate: 0,
+      source: 'auto'
+    });
+
+    const history = (await request(app).get(`/api/loan-balances/${id}`).expect(200)).body;
+
+    expect(history.find(balance => balance.id === invalidSnapshot.id)).toMatchObject({
+      remaining_balance: null,
+      hasNonFiniteBalance: true
+    });
+    const reconstructed = history.find(balance =>
+      balance.year === current.year && balance.month === current.month
+    );
+    expect(reconstructed.remaining_balance).toBe(99.75);
+    expect(reconstructed).not.toHaveProperty('hasNonFiniteBalance');
+  });
+
+  test('mortgage balance history keeps later exact auto snapshots unavailable after a corrupt manual anchor', async () => {
+    const manual = monthAtOffset(-2);
+    const corrupt = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const id = await createMortgage(
+      'Synthetic corrupt manual snapshot with later auto', 100, manual.date, 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: manual.year,
+      month: manual.month,
+      remaining_balance: 100,
+      rate: 0,
+      source: 'manual'
+    });
+    const invalidSnapshot = await loanBalanceRepository.create({
+      loan_id: id,
+      year: corrupt.year,
+      month: corrupt.month,
+      remaining_balance: Infinity,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: current.year,
+      month: current.month,
+      remaining_balance: 90,
+      exact_remaining_balance: '90',
+      rate: 0,
+      source: 'auto'
+    });
+
+    const history = (await request(app)
+      .get(`/api/loan-balances/${id}`).expect(200)).body;
+    const currentEntry = history.find(balance =>
+      balance.year === current.year && balance.month === current.month
+    );
+
+    expect(history.find(balance => balance.id === invalidSnapshot.id)).toMatchObject({
+      remaining_balance: null,
+      hasNonFiniteBalance: true
+    });
+    expect(currentEntry).toMatchObject({
+      remaining_balance: null,
+      hasNonFiniteBalance: true
+    });
+  });
+
+  test('mortgage balance history rejects legacy auto snapshots when the opening balance is invalid', async () => {
+    const first = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const id = await createMortgage(
+      'Synthetic invalid opening with legacy auto snapshots', Infinity, first.date, 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: first.year,
+      month: first.month,
+      remaining_balance: 90,
+      rate: 0,
+      source: 'auto'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: current.year,
+      month: current.month,
+      remaining_balance: 80,
+      rate: 0,
+      source: 'auto'
+    });
+
+    const history = (await request(app)
+      .get(`/api/loan-balances/${id}`).expect(200)).body;
+
+    const autoBalances = history.filter(balance => balance.source === 'auto');
+    expect(autoBalances).toHaveLength(2);
+    expect(autoBalances.every(balance =>
+      balance.remaining_balance === null && balance.hasNonFiniteBalance === true
+    )).toBe(true);
   });
 
   test('mortgage history applies payments made before the start month', async () => {
@@ -171,6 +557,10 @@ describe('loan money precision through SQLite and HTTP', () => {
 
     const invalidPayments = (await request(app)
       .get(`/api/loans/${invalidLoanId}/loan-payments`).expect(200)).body;
+    const invalidBalance = (await request(app)
+      .get(`/api/loans/${invalidLoanId}/calculated-balance`).expect(200)).body;
+    const invalidBalanceHistory = (await request(app)
+      .get(`/api/loans/${invalidLoanId}/payment-balance-history`).expect(200)).body;
     const loans = (await request(app).get('/api/loans').expect(200)).body;
     const summary = (await request(app)
       .get(`/api/expenses/summary?year=${current.year}&month=${current.month}`)
@@ -183,16 +573,106 @@ describe('loan money precision through SQLite and HTTP', () => {
         payment_date: paymentDate
       })
     ]);
+    expect(invalidBalance).toMatchObject({
+      currentBalance: null,
+      totalPayments: null,
+      hasNonFinitePaymentAmount: true
+    });
+    expect(invalidBalanceHistory).toEqual([
+      expect.objectContaining({
+        payment: null,
+        runningBalance: null,
+        hasNonFinitePaymentAmount: true
+      })
+    ]);
     expect(loans.find(loan => loan.id === invalidLoanId)).toMatchObject({
-      currentBalance: 0,
+      currentBalance: null,
       hasNonFinitePaymentAmount: true
     });
     expect(summary.loans.find(loan => loan.id === invalidLoanId)).toMatchObject({
-      currentBalance: 0,
+      currentBalance: null,
       hasNonFinitePaymentAmount: true
     });
+    expect(summary.totalOutstandingDebt).toBeNull();
     expect(loans.find(loan => loan.id === healthyLoanId).currentBalance).toBe(70);
     expect(summary.loans.find(loan => loan.id === healthyLoanId).currentBalance).toBe(70);
+  });
+
+  test('ordinary loan detail endpoints return unavailable balances for non-finite legacy payments', async () => {
+    const id = await createLoan('Synthetic ordinary loan with invalid payment', 100);
+    await loanPaymentRepository.create({
+      loan_id: id, amount: Infinity, payment_date: '2024-02-15'
+    });
+
+    const balance = (await request(app)
+      .get(`/api/loans/${id}/calculated-balance`).expect(200)).body;
+    const history = (await request(app)
+      .get(`/api/loans/${id}/payment-balance-history`).expect(200)).body;
+
+    expect(balance).toMatchObject({
+      currentBalance: null,
+      calculatedBalance: null,
+      totalPayments: null,
+      hasNonFinitePaymentAmount: true
+    });
+    expect(history).toEqual([
+      expect.objectContaining({
+        payment: null,
+        runningBalance: null,
+        hasNonFinitePaymentAmount: true
+      })
+    ]);
+  });
+
+  test('ordinary loan detail preserves a valid zero balance anchor', async () => {
+    const id = await createLoan('Synthetic paid-off loan', 100);
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 2,
+      remaining_balance: 0,
+      rate: 0,
+      source: 'manual'
+    });
+
+    const balance = (await request(app)
+      .get(`/api/loans/${id}/calculated-balance`).expect(200)).body;
+
+    expect(balance).toMatchObject({
+      actualBalance: 0,
+      currentBalance: 0,
+      anchorBased: true
+    });
+  });
+
+  test('detail balance remains available from a later valid manual anchor after invalid history', async () => {
+    const id = await createMortgage(
+      'Synthetic invalid payment before anchor', Infinity, '2024-01-01', 0, 'variable'
+    );
+    await loanPaymentRepository.create({
+      loan_id: id, amount: Infinity, payment_date: '2024-02-15'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id, year: 2024, month: 3, remaining_balance: 90, rate: 0, source: 'manual'
+    });
+
+    const balance = (await request(app)
+      .get(`/api/loans/${id}/calculated-balance`).expect(200)).body;
+    const history = (await request(app)
+      .get(`/api/loans/${id}/payment-balance-history`).expect(200)).body;
+
+    expect(balance).toMatchObject({
+      currentBalance: 90,
+      totalPayments: null,
+      hasNonFinitePaymentAmount: true
+    });
+    expect(history).toEqual([
+      expect.objectContaining({
+        payment: null,
+        runningBalance: null,
+        hasNonFinitePaymentAmount: true
+      })
+    ]);
   });
 
   test('isolates non-finite legacy snapshot balances in lists, summaries, and debt history', async () => {
@@ -216,6 +696,9 @@ describe('loan money precision through SQLite and HTTP', () => {
       rate: 0,
       source: 'manual'
     });
+    await loanPaymentRepository.create({
+      loan_id: invalidLoanId, amount: 10, payment_date: '2024-03-15'
+    });
 
     const loans = (await request(app).get('/api/loans').expect(200)).body;
     const summary = (await request(app)
@@ -223,19 +706,165 @@ describe('loan money precision through SQLite and HTTP', () => {
       .expect(200)).body;
     const debtHistory = (await request(app)
       .get('/api/loan-balances/total/history').expect(200)).body;
+    const invalidPaymentHistory = (await request(app)
+      .get(`/api/loans/${invalidLoanId}/payment-balance-history`).expect(200)).body;
     const februaryDebt = debtHistory.find(row => row.year === 2024 && row.month === 2);
 
     expect(loans.find(loan => loan.id === invalidLoanId)).toMatchObject({
-      currentBalance: 0,
+      currentBalance: null,
       hasNonFiniteAnchorBalance: true
     });
     expect(summary.loans.find(loan => loan.id === invalidLoanId)).toMatchObject({
-      currentBalance: 0,
+      currentBalance: null,
       hasNonFiniteAnchorBalance: true
     });
+    expect(summary.totalOutstandingDebt).toBeNull();
     expect(loans.find(loan => loan.id === healthyLoanId).currentBalance).toBe(80);
     expect(summary.loans.find(loan => loan.id === healthyLoanId).currentBalance).toBe(80);
-    expect(februaryDebt).toEqual(expect.objectContaining({ total_debt: 80, loan_count: 1 }));
+    expect(februaryDebt).toEqual(expect.objectContaining({ total_debt: null, loan_count: null }));
+    expect(invalidPaymentHistory).toEqual([
+      expect.objectContaining({ runningBalance: null, payment: 10 })
+    ]);
+  });
+
+  test('debt history uses a valid start-month manual anchor when the opening balance is invalid', async () => {
+    const id = await createMortgage(
+      'Synthetic valid opening anchor', Infinity, '2024-01-01', 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 1,
+      remaining_balance: 90,
+      rate: 0,
+      source: 'manual'
+    });
+
+    const debtHistory = (await request(app)
+      .get('/api/loan-balances/total/history')
+      .expect(200)).body;
+    const detail = (await request(app)
+      .get(`/api/loans/${id}/calculated-balance`)
+      .expect(200)).body;
+
+    expect(debtHistory.find(row => row.year === 2024 && row.month === 1))
+      .toEqual(expect.objectContaining({ total_debt: 90, loan_count: 1 }));
+    expect(detail).toMatchObject({
+      currentBalance: 90,
+      calculatedBalance: null,
+      actualBalance: 90,
+      hasDiscrepancy: false,
+      anchorBased: true
+    });
+  });
+
+  test('monthly list and summary mark balances unavailable after corrupt auto snapshots', async () => {
+    const anchor = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const id = await createMortgage(
+      'Synthetic corrupt auto snapshot', 100, anchor.date, 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: anchor.year,
+      month: anchor.month,
+      remaining_balance: 100,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanBalanceRepository.upsertAuto({
+      loan_id: id,
+      year: current.year,
+      month: current.month,
+      remaining_balance: Infinity,
+      rate: 0
+    });
+
+    const listedLoan = (await request(app).get('/api/loans').expect(200)).body
+      .find(loan => loan.id === id);
+    const summary = (await request(app)
+      .get(`/api/expenses/summary?year=${current.year}&month=${current.month}`)
+      .expect(200)).body;
+
+    expect(listedLoan.currentBalance).toBeNull();
+    expect(summary.loans.find(loan => loan.id === id).currentBalance).toBeNull();
+  });
+
+  test('monthly list and summary reject exact auto snapshots after invalid pre-anchor payments', async () => {
+    const current = monthAtOffset(0);
+    const id = await createMortgage(
+      'Synthetic exact snapshot after invalid history', 100, '2024-01-01', 0, 'variable'
+    );
+    await loanPaymentRepository.create({
+      loan_id: id, amount: Infinity, payment_date: '2024-02-15'
+    });
+    await loanBalanceRepository.upsertAuto({
+      loan_id: id,
+      year: current.year,
+      month: current.month,
+      remaining_balance: 90,
+      exact_remaining_balance: '90',
+      rate: 0
+    });
+
+    const listedLoan = (await request(app).get('/api/loans').expect(200)).body
+      .find(loan => loan.id === id);
+    const summary = (await request(app)
+      .get(`/api/expenses/summary?year=${current.year}&month=${current.month}`)
+      .expect(200)).body;
+
+    expect(listedLoan.currentBalance).toBeNull();
+    expect(summary.loans.find(loan => loan.id === id).currentBalance).toBeNull();
+  });
+
+  test('equity history and amortization preserve unavailable mortgage balances', async () => {
+    const anchor = monthAtOffset(-2);
+    const invalidMonth = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const id = await createMortgage(
+      'Synthetic unavailable mortgage display', 100, anchor.date, 0, 'variable'
+    );
+    await loanRepository.updateMortgageFields(id, { estimated_property_value: 200 });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: anchor.year,
+      month: anchor.month,
+      remaining_balance: 100,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanPaymentRepository.create({
+      loan_id: id,
+      amount: Infinity,
+      payment_date: `${invalidMonth.year}-${String(invalidMonth.month).padStart(2, '0')}-15`
+    });
+    await loanBalanceRepository.upsertAuto({
+      loan_id: id,
+      year: current.year,
+      month: current.month,
+      remaining_balance: 90,
+      exact_remaining_balance: '90',
+      rate: 0
+    });
+
+    const balanceHistory = await loanBalanceService.getBalanceHistory(id);
+    const currentHistory = balanceHistory.find(entry =>
+      entry.year === current.year && entry.month === current.month
+    );
+    const equity = (await request(app)
+      .get(`/api/loans/${id}/equity-history`).expect(200)).body;
+    const amortization = (await request(app)
+      .get(`/api/loans/${id}/amortization`).expect(200)).body;
+    const currentEquity = equity.history.find(entry =>
+      entry.year === current.year && entry.month === current.month
+    );
+
+    expect(currentHistory).toMatchObject({
+      remaining_balance: null,
+      hasNonFiniteBalance: true
+    });
+    expect(currentEquity).toMatchObject({ balance: null, equityAmount: null });
+    expect(amortization).toMatchObject({ currentBalance: null, paymentAmount: null, schedule: [] });
   });
 
   test('current mortgage rates ignore snapshots dated after the current month', async () => {
@@ -710,6 +1339,18 @@ describe('loan money precision through SQLite and HTTP', () => {
     expect(summary.totalOutstandingDebt).toBe(359.5);
   });
 
+  test('current debt total rounds once after summing exact per-loan balances', async () => {
+    const firstId = await createLoan('Synthetic half-cent loan one', 0.005);
+    const secondId = await createLoan('Synthetic half-cent loan two', 0.005);
+
+    const loans = (await request(app).get('/api/loans').expect(200)).body;
+    const total = (await request(app).get('/api/loans/current-debt-total').expect(200)).body;
+
+    expect(loans.find(loan => loan.id === firstId).currentBalance).toBe(0.01);
+    expect(loans.find(loan => loan.id === secondId).currentBalance).toBe(0.01);
+    expect(total).toEqual({ totalOutstandingDebt: 0.01 });
+  });
+
   test('non-mortgage payment history respects manual balance anchors', async () => {
     const id = await createLoan('Synthetic anchored history', 100);
     await loanBalanceRepository.create({
@@ -872,6 +1513,38 @@ describe('loan money precision through SQLite and HTTP', () => {
     await request(app).put(`/api/loans/${loanId}/loan-payments/${payment.id}`)
       .send({ amount: 1, payment_date: current.date, balanceOverride: '1e309' })
       .expect(400);
+    expect(await loanPaymentRepository.findById(payment.id))
+      .toEqual(expect.objectContaining({ amount: 1, payment_date: current.date }));
+  });
+
+  test('payment balance overrides reject sub-cent and partially parsed values on create and update', async () => {
+    const current = monthAtOffset(0);
+    const loanId = await createMortgage(
+      'Synthetic precise balance override', 100, current.date, 0, 'variable'
+    );
+
+    for (const balanceOverride of [
+      10.125, '10.125', '10.12suffix', '10.120000000000000001'
+    ]) {
+      await request(app).post(`/api/loans/${loanId}/loan-payments`)
+        .send({ amount: 1, payment_date: current.date, balanceOverride })
+        .expect(400);
+    }
+    expect(await loanPaymentRepository.findByLoan(loanId)).toEqual([]);
+    expect(await loanBalanceRepository.findByLoanAndMonth(
+      loanId, current.year, current.month
+    )).toBeNull();
+
+    const payment = await loanPaymentRepository.create({
+      loan_id: loanId,
+      amount: 1,
+      payment_date: current.date
+    });
+    for (const balanceOverride of [10.125, '10.120000000000000001']) {
+      await request(app).put(`/api/loans/${loanId}/loan-payments/${payment.id}`)
+        .send({ amount: 1, payment_date: current.date, balanceOverride })
+        .expect(400);
+    }
     expect(await loanPaymentRepository.findById(payment.id))
       .toEqual(expect.objectContaining({ amount: 1, payment_date: current.date }));
   });
@@ -1165,6 +1838,48 @@ describe('loan money precision through SQLite and HTTP', () => {
     expect(timeline.get(2024 * 12 + 1)).toBe('99.755');
   });
 
+  test('full mortgage timelines include the exact opening manual anchor', async () => {
+    const id = await createMortgage('Synthetic exact opening timeline anchor', 100.005);
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 1,
+      remaining_balance: 100.005,
+      rate: 0,
+      source: 'manual'
+    });
+
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(id, 2024, 2);
+
+    expect(timeline.get(2024 * 12)).toBeCloseTo(100.005, 12);
+  });
+
+  test('balance history reconstructs legacy auto snapshots before a later manual anchor', async () => {
+    const id = await createMortgage('Synthetic pre-anchor history', 100);
+    await loanBalanceRepository.create({
+      loan_id: id, year: 2024, month: 1, remaining_balance: 100, rate: 0
+    });
+    await loanPaymentRepository.create({
+      loan_id: id, amount: 0.245, payment_date: '2024-02-01'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: 2024,
+      month: 2,
+      remaining_balance: 99.75,
+      rate: 0,
+      source: 'auto'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id, year: 2024, month: 3, remaining_balance: 90, rate: 0
+    });
+
+    const history = (await request(app).get(`/api/loan-balances/${id}`).expect(200)).body;
+
+    expect(history.find(entry => entry.year === 2024 && entry.month === 2).remaining_balance)
+      .toBe(99.76);
+  });
+
   test('rate-only auto snapshot edits decide payoff status after rebuilding the balance', async () => {
     const now = new Date();
     const year = now.getFullYear();
@@ -1321,6 +2036,39 @@ describe('loan money precision through SQLite and HTTP', () => {
     expect(futureSummary.loans.find(loan => loan.id === recordedFuture).currentBalance).toBe(80);
   });
 
+  test('future summary display rates do not affect the balance calculation through the current month', async () => {
+    const previous = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const future = monthAtOffset(1);
+    const id = await createMortgage(
+      'Synthetic future displayed rate', 100, previous.date, 0, 'variable'
+    );
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: previous.year,
+      month: previous.month,
+      remaining_balance: 100,
+      rate: 0,
+      source: 'manual'
+    });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: future.year,
+      month: future.month,
+      remaining_balance: 100,
+      rate: 12,
+      source: 'auto'
+    });
+
+    const futureSummary = (await request(app)
+      .get(`/api/expenses/summary?year=${future.year}&month=${future.month}`)
+      .expect(200)).body;
+    const mortgage = futureSummary.loans.find(loan => loan.id === id);
+
+    expect(mortgage.currentRate).toBe(12);
+    expect(mortgage.currentBalance).toBe(100);
+  });
+
   test('rounds current equity from the exact mortgage balance', async () => {
     const id = await createMortgage('Synthetic equity rounding', 200);
     const now = new Date();
@@ -1336,6 +2084,35 @@ describe('loan money precision through SQLite and HTTP', () => {
     const equity = (await request(app).get(`/api/loans/${id}/equity-history`).expect(200)).body;
     expect(equity.currentBalance).toBe(200);
     expect(equity.currentEquity.equityAmount).toBe(0.01);
+  });
+
+  test('unavailable mortgage balances do not fabricate equity or fail a property-value update', async () => {
+    const current = monthAtOffset(0);
+    const id = await createMortgage(
+      'Synthetic unavailable mortgage equity', 100, current.date, 0, 'variable'
+    );
+    await loanRepository.updateMortgageFields(id, { estimated_property_value: 200 });
+    await loanBalanceRepository.create({
+      loan_id: id,
+      year: current.year,
+      month: current.month,
+      remaining_balance: Infinity,
+      rate: 0,
+      source: 'manual'
+    });
+
+    const history = (await request(app)
+      .get(`/api/loans/${id}/equity-history`).expect(200)).body;
+    expect(history.currentBalance).toBeNull();
+    expect(history.currentEquity).toBeNull();
+    expect(history.history.at(-1)).toMatchObject({ equityAmount: null, equityPercentage: null });
+
+    const updated = await request(app)
+      .put(`/api/loans/${id}/property-value`)
+      .send({ estimated_property_value: 250 })
+      .expect(200);
+    expect(updated.body.estimated_property_value).toBe(250);
+    expect(updated.body.equity).toBeNull();
   });
 
   test('pre-start legacy payments produce the same mortgage balance and equity on every surface', async () => {

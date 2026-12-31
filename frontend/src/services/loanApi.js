@@ -21,6 +21,19 @@ export const getAllLoans = shareInFlight(async () => {
 });
 
 /**
+ * Get the current active-loan debt total, rounded after exact balances are summed.
+ * @returns {Promise<{totalOutstandingDebt: number|null}>}
+ */
+export const getCurrentLoanDebtTotal = async () => {
+  try {
+    return await apiGet(API_ENDPOINTS.LOAN_CURRENT_DEBT_TOTAL, 'fetch current loan debt total');
+  } catch (error) {
+    logApiError('fetching current loan debt total', error);
+    throw error;
+  }
+};
+
+/**
  * Create a new loan
  * @param {Object} loanData - { name, initial_balance, start_date, notes, ...mortgageFields }
  * @returns {Promise<Object>} Created loan object

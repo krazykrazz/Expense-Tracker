@@ -52,6 +52,9 @@ const LinkButton = ({ onClick, children }) => (
   <button type="button" className="fo-summary-link" onClick={onClick}>{children}</button>
 );
 
+const formatLoanBalance = (balance) =>
+  balance != null && Number.isFinite(Number(balance)) ? formatCurrency(balance) : '—';
+
 /**
  * "N to update for <month>": the loans and investments the monthly reminder is waiting for, each a button that opens
  * the item, so the Overview says it once instead of flagging rows.
@@ -79,6 +82,7 @@ const UpdateStrip = ({ items, monthLabel }) => {
 const FinancialOverviewSummary = ({
   paymentMethods,
   loans,
+  loansTotal,
   investments,
   trackedAccounts = [],
   highlightLoanIds = [],
@@ -90,6 +94,7 @@ const FinancialOverviewSummary = ({
   onOpenInvestment
 }) => {
   const s = summarizeFinancialOverview({ paymentMethods, loans, investments });
+  const displayedLoansTotal = loansTotal === undefined ? s.loansTotal : loansTotal;
   const bankLinks = useBankAccountLinks();
   const investmentLinks = useInvestmentBankLinks();
   const balanceChecks = useCardBalanceChecks(paymentMethods);
@@ -245,7 +250,7 @@ const FinancialOverviewSummary = ({
           title="Loans"
           icon="🏦"
           testId="overview-loans"
-          total={s.activeLoans.length > 0 ? formatCurrency(s.loansTotal) : null}
+          total={s.activeLoans.length > 0 ? formatLoanBalance(displayedLoansTotal) : null}
           footer={(
             <LinkButton onClick={() => onOpenTab('loans')}>
               {s.paidOffLoanCount > 0 ? `Paid off (${s.paidOffLoanCount}) · ` : ''}View all →
@@ -268,7 +273,7 @@ const FinancialOverviewSummary = ({
                 detail={detail}
                 meter={equity ? <MeterBar fraction={equity.fraction} tone="good" label={`Equity ${formatShare(equity.fraction)} of the property value`} /> : null}
                 extra={equity ? `Equity ${formatCurrency(equity.amount)}` : null}
-                amount={formatCurrency(loan.currentBalance)}
+                amount={formatLoanBalance(loan.currentBalance)}
                 onClick={() => onOpenLoan(loan.id)}
               />
             );

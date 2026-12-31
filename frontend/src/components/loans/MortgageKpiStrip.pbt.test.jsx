@@ -116,8 +116,7 @@ function getMetricValue(label) {
  * **Feature: mortgage-detail-view-redesign, Property 1: KPI Metric Resolution**
  *
  * For any combination of null/present loanData, calculatedBalanceData, insights:
- * - Current Balance shows calculatedBalanceData.currentBalance when present,
- *   else loanData.initial_balance, else "—"
+ * - Current Balance shows the calculated balance when available, else "—"
  * - Insight-dependent metrics (Daily Interest, Monthly Payment, Payoff Date)
  *   show "—" when insights is null or insightsLoading is true
  * - Equity shows a percentage string ending in "%" when estimated_property_value > 0
@@ -151,10 +150,6 @@ describe('Property 1: KPI Metric Resolution', () => {
           if (calcBalance !== null) {
             // Should contain the numeric value from calculatedBalance
             const numStr = calcBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            expect(balanceText).toContain(numStr);
-          } else if (initialBalance !== null) {
-            // Should contain the numeric value from initial_balance
-            const numStr = initialBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             expect(balanceText).toContain(numStr);
           } else {
             expect(balanceText).toBe('—');
@@ -224,7 +219,7 @@ describe('Property 1: KPI Metric Resolution', () => {
             estimated_property_value: propertyValue
           };
           const calculatedBalanceData = calcBalance !== null ? { currentBalance: calcBalance } : null;
-          const balanceForEquity = calcBalance ?? initialBalance;
+          const balanceForEquity = calcBalance;
 
           const { unmount } = render(
             <MortgageKpiStrip

@@ -11,6 +11,13 @@ import { useState } from 'react';
 import './PaymentBalanceChart.css';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
+const UnavailableChart = ({ message }) => (
+  <div className="payment-balance-chart-section">
+    <h4>Balance Over Time</h4>
+    <div className="payment-balance-chart-no-data"><p>{message}</p></div>
+  </div>
+);
+
 const PaymentBalanceChart = ({ 
   payments = [], 
   initialBalance = 0,
@@ -19,37 +26,39 @@ const PaymentBalanceChart = ({
 }) => {
   const [hoveredPoint, setHoveredPoint] = useState(null);
 
-  // Don't render if no payments
   if (!payments || payments.length === 0) {
-    return (
-      <div className="payment-balance-chart-section">
-        <h4>Balance Over Time</h4>
-        <div className="payment-balance-chart-no-data">
-          <p>Log payments to see your balance reduction over time.</p>
-        </div>
-      </div>
-    );
+    return <UnavailableChart message="Log payments to see your balance reduction over time." />;
   }
 
-  // Prepare chart data - sort payments chronologically (oldest first)
+  if (payments.some(payment =>
+    payment?.hasNonFinitePaymentAmount ||
+    payment?.amount == null ||
+    !Number.isFinite(Number(payment.amount))
+  )) {
+    return <UnavailableChart message="Payment history includes an invalid amount, so the chart is unavailable." />;
+  }
+
   // Parse as local dates: 'YYYY-MM-DD' alone is UTC and shows the previous day west of UTC
   const toLocalDate = (isoDate) => new Date(`${isoDate}T00:00:00`);
-  const sortedPayments = [...payments].sort((a, b) => 
-    toLocalDate(a.payment_date) - toLocalDate(b.payment_date)
+  const sortedPayments = [...payments].sort((a, b) =>
+    toLocalDate(a.payment_date) - toLocalDate(b.payment_date) || Number(a.id) - Number(b.id)
   );
 
-  // Interest-aware balances (mortgages) when provided, otherwise initial balance minus payments
-  const serverBalanceById = serverHistory?.length
+  const serverBalanceById = Array.isArray(serverHistory)
     ? new Map(serverHistory.map(entry => [entry.id, entry.runningBalance]))
-    : null;
+    : new Map();
+  const hasCompleteBalanceHistory = sortedPayments.every(payment => {
+    const balance = serverBalanceById.get(payment.id);
+    return balance != null && Number.isFinite(Number(balance));
+  });
+  if (!hasCompleteBalanceHistory) {
+    return <UnavailableChart message="Balance history is unavailable, so the chart cannot be shown." />;
+  }
 
-  // Calculate running balance and cumulative payments for each point
   let cumulativePayments = 0;
   const chartData = sortedPayments.map((payment, index) => {
     cumulativePayments += payment.amount;
-    const runningBalance = serverBalanceById && serverBalanceById.has(payment.id)
-      ? serverBalanceById.get(payment.id)
-      : Math.max(0, initialBalance - cumulativePayments);
+    const runningBalance = Number(serverBalanceById.get(payment.id));
     
     return {
       ...payment,
@@ -60,39 +69,35 @@ const PaymentBalanceChart = ({
     };
   });
 
-  // Add starting point (initial balance, no payments)
   const startDate = chartData.length > 0 
     ? new Date(chartData[0].date.getTime() - 30 * 24 * 60 * 60 * 1000) // 30 days before first payment
     : new Date();
   
-  const dataWithStart = [
+  const hasOpeningBalance = initialBalance != null && Number.isFinite(Number(initialBalance));
+  const dataWithStart = hasOpeningBalance ? [
     {
       date: startDate,
-      runningBalance: initialBalance,
+      runningBalance: Number(initialBalance),
       cumulativePayments: 0,
       amount: 0,
       isStartPoint: true
     },
     ...chartData
-  ];
+  ] : chartData;
 
-  // Chart dimensions
   const chartWidth = 600;
   const chartHeight = 280;
   const padding = { top: 30, right: 80, bottom: 50, left: 80 };
   const graphWidth = chartWidth - padding.left - padding.right;
   const graphHeight = chartHeight - padding.top - padding.bottom;
 
-  // Calculate scales
-  const maxBalance = Math.max(initialBalance, ...dataWithStart.map(d => d.runningBalance));
+  const maxBalance = Math.max(...dataWithStart.map(d => d.runningBalance));
   const maxPayments = Math.max(...dataWithStart.map(d => d.cumulativePayments), 1);
   
-  // Time scale
   const minDate = dataWithStart[0].date;
   const maxDate = dataWithStart[dataWithStart.length - 1].date;
   const dateRange = maxDate - minDate || 1;
 
-  // Calculate point positions
   const getX = (date) => {
     return padding.left + ((date - minDate) / dateRange) * graphWidth;
   };
@@ -107,7 +112,6 @@ const PaymentBalanceChart = ({
     return padding.top + graphHeight - (payments / maxPayments) * graphHeight;
   };
 
-  // Generate paths
   const balancePoints = dataWithStart.map(d => ({
     x: getX(d.date),
     y: getBalanceY(d.runningBalance),
@@ -128,17 +132,17 @@ const PaymentBalanceChart = ({
     `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`
   ).join(' ');
 
-  // Area path for balance (fill under line)
   const balanceAreaPath = `${balanceLinePath} L ${balancePoints[balancePoints.length - 1].x} ${padding.top + graphHeight} L ${padding.left} ${padding.top + graphHeight} Z`;
 
-  // Format date for display
   const formatChartDate = (date) => {
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
   };
 
   // Calculate percentage paid off
-  const currentBalance = chartData.length > 0 ? chartData[chartData.length - 1].runningBalance : initialBalance;
-  const percentagePaid = initialBalance > 0 ? ((initialBalance - currentBalance) / initialBalance) * 100 : 0;
+  const currentBalance = chartData[chartData.length - 1].runningBalance;
+  const percentagePaid = hasOpeningBalance && Number(initialBalance) > 0
+    ? ((Number(initialBalance) - currentBalance) / Number(initialBalance)) * 100
+    : null;
 
   return (
     <div className="payment-balance-chart-section">
@@ -147,7 +151,7 @@ const PaymentBalanceChart = ({
         <div className="payment-balance-chart-summary">
           <div className="chart-summary-stat">
             <span className="chart-summary-label">Paid Off</span>
-            <span className="chart-summary-value positive">{percentagePaid.toFixed(1)}%</span>
+            <span className="chart-summary-value positive">{percentagePaid == null ? '—' : `${percentagePaid.toFixed(1)}%`}</span>
           </div>
           <div className="chart-summary-stat">
             <span className="chart-summary-label">Remaining</span>

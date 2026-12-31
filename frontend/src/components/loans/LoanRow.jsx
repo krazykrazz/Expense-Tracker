@@ -29,6 +29,9 @@ const LoanRow = ({ loan, needsUpdate = false, fixedExpenseCount = 0, onLogPaymen
 
   const typeBadge = getTypeBadge();
   const equity = loan_type === 'mortgage' ? mortgageEquity(currentBalance, loan.estimated_property_value) : null;
+  const balanceDisplay = currentBalance != null && Number.isFinite(Number(currentBalance))
+    ? formatCurrency(currentBalance)
+    : '—';
 
   return (
     <div className={`loan-row financial-row-stretch ${needsUpdate ? 'needs-update' : ''}`} data-testid={`loan-row-${id}`}>
@@ -56,7 +59,7 @@ const LoanRow = ({ loan, needsUpdate = false, fixedExpenseCount = 0, onLogPaymen
             )}
           </span>
           <span className="loan-row-details">
-            Rate: {currentRate != null && currentRate > 0 ? `${currentRate}%` : 'N/A'} | Balance: <span className="loan-row-balance-badge">{formatCurrency(currentBalance)}</span>
+            Rate: {currentRate != null && currentRate > 0 ? `${currentRate}%` : 'N/A'} | Balance: <span className="loan-row-balance-badge">{balanceDisplay}</span>
             {equity && (
               <span className="loan-row-equity">
                 <MeterBar fraction={equity.fraction} tone="good" label={`Equity ${formatShare(equity.fraction)} of the property value`} />

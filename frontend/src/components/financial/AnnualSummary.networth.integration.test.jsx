@@ -85,6 +85,33 @@ describe('AnnualSummary - Net Worth Card Integration Tests', () => {
       expect(bigNumber.classList.contains('positive')).toBe(true);
     });
 
+    it('identifies when invalid legacy values were excluded from net worth', async () => {
+      mockFetch.mockImplementation(async (url) => {
+        if (url.includes('/api/expenses/annual-summary')) {
+          return {
+            ok: true,
+            json: async () => ({
+              netWorth: 50000,
+              totalAssets: 75000,
+              totalLiabilities: 25000,
+              hasNonFiniteNetWorthValue: true
+            })
+          };
+        }
+        if (url.includes('/api/expenses/tax-deductible')) {
+          return { ok: true, json: async () => ({}) };
+        }
+        return { ok: false };
+      });
+
+      const { container } = render(<AnnualSummary year={2024} />);
+
+      await waitFor(() => {
+        expect(container.querySelector('.net-worth-card')?.textContent)
+          .toContain('Incomplete: invalid legacy values were excluded');
+      });
+    });
+
     it('should handle negative net worth correctly', async () => {
       const mockData = {
         totalExpenses: 12000,

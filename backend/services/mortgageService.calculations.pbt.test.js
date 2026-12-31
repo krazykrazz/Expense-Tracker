@@ -13,6 +13,7 @@
 
 const fc = require('fast-check');
 const mortgageService = require('./mortgageService');
+const { round2, subtractMoneyExact } = require('../utils/money');
 const { pbtOptions, safeAmount } = require('../test/pbtArbitraries');
 
 /**
@@ -60,8 +61,8 @@ describe('MortgageService Calculation Property Tests', () => {
    * Property 4: Equity Calculation Formula
    *
    * For any mortgage with a positive estimated_property_value and a non-negative
-   * remaining_balance, the calculated equity amount shall equal
-   * (estimated_property_value - remaining_balance) and the equity percentage
+   * remaining_balance, the calculated equity amount shall equal the exact
+   * subtraction rounded to cents, and the equity percentage
    * shall equal ((estimated_property_value - remaining_balance) / estimated_property_value) * 100.
    *
    * **Validates: Requirements 4.1, 4.4**
@@ -77,8 +78,7 @@ describe('MortgageService Calculation Property Tests', () => {
             
             expect(result).not.toBeNull();
             
-            const expectedEquity = propertyValue - balance;
-            expect(result.equityAmount).toBeCloseTo(expectedEquity, 2);
+            expect(result.equityAmount).toBe(round2(subtractMoneyExact(propertyValue, balance)));
             
             return true;
           }
@@ -146,7 +146,7 @@ describe('MortgageService Calculation Property Tests', () => {
             
             expect(result).not.toBeNull();
             // When balance is negative, it's treated as 0, so equity = property value
-            expect(result.equityAmount).toBeCloseTo(propertyValue, 2);
+            expect(result.equityAmount).toBe(round2(propertyValue));
             expect(result.equityPercentage).toBeCloseTo(100, 2);
             
             return true;

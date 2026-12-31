@@ -64,12 +64,23 @@ export function composition(parts, maxParts = Infinity) {
 /** Balance ÷ limit, or null without a limit. Can exceed 1 when over the limit. */
 export const cardUtilization = (balance, limit) => (Number(limit) > 0 ? Math.max(0, Number(balance) || 0) / Number(limit) : null);
 
-/** Equity in a mortgaged property: value − balance, and its share of the value; null without a property value. */
+/** Equity in a mortgaged property: value − balance, or null when either input is unavailable. */
 export const mortgageEquity = (balance, propertyValue) => {
   const value = Number(propertyValue);
-  if (!(value > 0)) return null;
-  const amount = value - (Number(balance) || 0);
+  const numericBalance = Number(balance);
+  if (!(value > 0) || !Number.isFinite(value) ||
+      balance == null || !Number.isFinite(numericBalance)) return null;
+  const amount = value - numericBalance;
   return { amount, fraction: Math.max(0, Math.min(1, amount / value)) };
+};
+
+/** Total active-loan debt, or null when any active balance is unavailable. */
+export const loanDebtTotal = (loans = []) => {
+  const activeLoans = (loans || []).filter(loan => !loan.is_paid_off);
+  if (activeLoans.some(loan =>
+    loan.currentBalance == null || !Number.isFinite(Number(loan.currentBalance))
+  )) return null;
+  return activeLoans.reduce((total, loan) => total + Number(loan.currentBalance), 0);
 };
 
 /**
@@ -95,7 +106,7 @@ export function summarizeFinancialOverview({ paymentMethods = [], loans = [], in
     otherMethodCount: otherMethods.length,
     activeMethodCount: activeMethods.length,
     activeLoans,
-    loansTotal: sum(activeLoans, 'currentBalance'),
+    loansTotal: loanDebtTotal(activeLoans),
     paidOffLoanCount: (loans || []).length - activeLoans.length,
     topInvestments: counted.slice(0, topInvestments),
     moreInvestmentCount: Math.max(0, counted.length - topInvestments),

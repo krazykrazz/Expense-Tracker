@@ -15,6 +15,13 @@ const migrationService = require('../services/migrationService');
 const autoPaymentLoggerService = require('../services/autoPaymentLoggerService');
 const { sendServerError } = require('../middleware/errorHandler');
 
+function parseBalanceOverride(value) {
+  if (value == null || value === '') return undefined;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim() !== '') return value;
+  return Number.NaN;
+}
+
 /**
  * Create a new payment entry for a loan
  * POST /api/loans/:loanId/loan-payments
@@ -36,7 +43,7 @@ async function createPayment(req, res) {
       amount,
       payment_date,
       notes,
-      balanceOverride: balanceOverride != null && balanceOverride !== '' ? parseFloat(balanceOverride) : undefined
+      balanceOverride: parseBalanceOverride(balanceOverride)
     });
     
     res.status(201).json(payment);
@@ -152,7 +159,7 @@ async function updatePayment(req, res) {
       amount,
       payment_date,
       notes,
-      balanceOverride: balanceOverride != null && balanceOverride !== '' ? parseFloat(balanceOverride) : undefined
+      balanceOverride: parseBalanceOverride(balanceOverride)
     });
     
     if (!updatedPayment) {
@@ -396,15 +403,9 @@ async function autoLogPayment(req, res, next) {
     const payment = await autoPaymentLoggerService.autoLogFromSuggestion(
       fixedExpenseId,
       yearNum,
-      monthNum
+      monthNum,
+      loanId
     );
-    
-    // Verify the payment was created for the correct loan
-    if (payment.loan_id !== loanId) {
-      return res.status(400).json({ 
-        error: 'Fixed expense is not linked to this loan' 
-      });
-    }
     
     res.status(201).json(payment);
   } catch (error) {

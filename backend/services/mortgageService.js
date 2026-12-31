@@ -8,8 +8,11 @@
 const { periodicRate } = require('../utils/interestCalculation');
 const {
   round2, sumMoneyExact, subtractMoneyExact, multiplyMoneyExact,
-  maxZeroMoneyExact, divideMoneyToCents
+  maxZeroMoneyExact, divideMoneyToCents, divideMoneyToPrecision
 } = require('../utils/money');
+
+// Keep recurring interest precision bounded without rounding balances to cents between periods.
+const AMORTIZATION_DECIMAL_PLACES = 24;
 
 class MortgageService {
   /**
@@ -128,17 +131,21 @@ class MortgageService {
    * @returns {Object} { equityAmount, equityPercentage } or null if property value is zero/invalid
    */
   calculateEquity(estimatedPropertyValue, remainingBalance) {
-    // Handle edge case: zero or invalid property value
-    if (!estimatedPropertyValue || estimatedPropertyValue <= 0) {
+    const propertyValue = Number(estimatedPropertyValue);
+    const balance = Number(remainingBalance);
+    if (
+      estimatedPropertyValue == null || !Number.isFinite(propertyValue) || propertyValue <= 0 ||
+      remainingBalance == null || !Number.isFinite(balance)
+    ) {
       return null;
     }
 
-    // Handle edge case: negative balance (treat as zero)
-    const balance = remainingBalance < 0 ? 0 : remainingBalance;
-
-    const exactEquityAmount = subtractMoneyExact(estimatedPropertyValue, balance);
+    const exactEquityAmount = subtractMoneyExact(
+      estimatedPropertyValue,
+      balance < 0 ? 0 : remainingBalance
+    );
     const equityAmount = round2(exactEquityAmount);
-    const equityPercentage = (Number(exactEquityAmount) / estimatedPropertyValue) * 100;
+    const equityPercentage = (Number(exactEquityAmount) / propertyValue) * 100;
 
     return {
       equityAmount,
@@ -201,6 +208,10 @@ class MortgageService {
     if (!months || months <= 0) return 0;
 
     if (paymentFrequency === 'accelerated_bi-weekly') {
+      const monthlyPayments = Math.max(1, Math.round(months));
+      if (periodicRate(rate, 12, rateType) <= 0) {
+        return divideMoneyToCents(balance, monthlyPayments * 2);
+      }
       return round2(multiplyMoneyExact(
         this.calculatePaymentAmountExact({ ...params, paymentFrequency: 'monthly', remainingMonths: months }),
         '0.5'
@@ -282,12 +293,8 @@ class MortgageService {
     const paymentsPerYear = this.getPaymentsPerYear(paymentFrequency);
     const payment = this.calculatePaymentAmountRounded(params);
     
-    // Handle zero payment (shouldn't happen with valid inputs)
-    if (payment <= 0) return [];
-
     let remainingBalance = String(balance);
     let cumulativePrincipal = 0;
-    let cumulativeInterest = 0;
     
     const r = periodicRate(rate, paymentsPerYear, rateType);
     const isMonthly = paymentFrequency !== 'bi-weekly' && paymentFrequency !== 'accelerated_bi-weekly';
@@ -311,9 +318,37 @@ class MortgageService {
     
     let period = 1;
     const maxPeriods = Math.max(1, Math.round(months / 12 * paymentsPerYear));
+    let cumulativeNominalInterestNumerator = '0';
+    let cumulativeFixedInterest = '0';
 
     while (Number(remainingBalance) > 0 && period <= maxPeriods) {
-      const interest = multiplyMoneyExact(remainingBalance, r);
+      let interest = '0';
+      let displayedInterest = '0';
+      let displayedCumulativeInterest = 0;
+      if (rateType === 'fixed') {
+        const exactInterest = multiplyMoneyExact(remainingBalance, r);
+        interest = divideMoneyToPrecision(exactInterest, 1, AMORTIZATION_DECIMAL_PLACES);
+        displayedInterest = exactInterest;
+        cumulativeFixedInterest = sumMoneyExact([cumulativeFixedInterest, exactInterest]);
+        displayedCumulativeInterest = round2(cumulativeFixedInterest);
+      } else if (Number.isFinite(Number(rate)) && Number(rate) > 0) {
+        const annualInterest = multiplyMoneyExact(remainingBalance, rate);
+        const divisor = 100 * paymentsPerYear;
+        interest = divideMoneyToPrecision(
+          annualInterest,
+          divisor,
+          AMORTIZATION_DECIMAL_PLACES
+        );
+        displayedInterest = divideMoneyToCents(annualInterest, divisor);
+        cumulativeNominalInterestNumerator = sumMoneyExact([
+          cumulativeNominalInterestNumerator,
+          annualInterest
+        ]);
+        displayedCumulativeInterest = divideMoneyToCents(
+          cumulativeNominalInterestNumerator,
+          divisor
+        );
+      }
       
       // For the last payment, principal is the remaining balance
       let principal = subtractMoneyExact(payment, interest);
@@ -325,7 +360,6 @@ class MortgageService {
       }
 
       cumulativePrincipal = sumMoneyExact([cumulativePrincipal, principal]);
-      cumulativeInterest = sumMoneyExact([cumulativeInterest, interest]);
       remainingBalance = maxZeroMoneyExact(subtractMoneyExact(remainingBalance, principal));
 
       schedule.push({
@@ -333,10 +367,10 @@ class MortgageService {
         date: toIso(dateForPeriod(period - 1)),
         payment: round2(actualPayment),
         principal: round2(principal),
-        interest: round2(interest),
+        interest: round2(displayedInterest),
         remainingBalance: round2(remainingBalance),
         cumulativePrincipal: round2(cumulativePrincipal),
-        cumulativeInterest: round2(cumulativeInterest)
+        cumulativeInterest: displayedCumulativeInterest
       });
 
       period++;

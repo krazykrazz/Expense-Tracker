@@ -26,6 +26,7 @@ export const API_ENDPOINTS = {
   
   // Loans
   LOANS: `${API_BASE_URL}/api/loans`,
+  LOAN_CURRENT_DEBT_TOTAL: `${API_BASE_URL}/api/loans/current-debt-total`,
   LOAN_BY_ID: (id) => `${API_BASE_URL}/api/loans/${id}`,
   LOAN_BALANCES: `${API_BASE_URL}/api/loan-balances`,
   LOAN_AMORTIZATION: (id) => `${API_BASE_URL}/api/loans/${id}/amortization`,

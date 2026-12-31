@@ -58,7 +58,7 @@ Complete list of mounted endpoints. Paths are relative to the server root. Detai
 | GET | `/api/expenses/count` | Lightweight expense count |
 | GET | `/api/expenses/places` | Distinct place names |
 | GET | `/api/expenses/suggest-category` | Suggested category for a place |
-| GET | `/api/expenses/summary` | Monthly summary data |
+| GET | `/api/expenses/summary` | Monthly summary data; `totalOutstandingDebt` is `null` when an active loan balance is unavailable |
 | GET | `/api/expenses/annual-summary` | Annual summary data |
 | GET | `/api/expenses/tax-deductible` | Tax-deductible expenses summary |
 | GET | `/api/expenses/tax-deductible/summary` | Lightweight tax-deductible summary (year-over-year) |
@@ -140,7 +140,8 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/loans` | All loans with current balances |
+| GET | `/api/loans` | All loans with current balances; an unavailable legacy balance is `null` |
+| GET | `/api/loans/current-debt-total` | Current active-loan debt, summed at full precision and rounded once; `totalOutstandingDebt` is `null` if any active balance is unavailable |
 | POST | `/api/loans` | Create a loan |
 | PUT | `/api/loans/:id` | Update a loan |
 | DELETE | `/api/loans/:id` | Delete a loan |
@@ -162,9 +163,9 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | GET | `/api/loans/:loanId/payment-suggestion` | Suggested payment amount |
 | GET | `/api/loans/:loanId/migrate-balances/preview` | Preview balance-entry → payment migration |
 | POST | `/api/loans/:loanId/migrate-balances` | Migrate balance entries to payments |
-| GET | `/api/loan-balances/:loanId` | Balance entry history |
+| GET | `/api/loan-balances/:loanId` | Balance entry history; a non-finite legacy balance is returned as `remaining_balance: null` with `hasNonFiniteBalance: true` so the row remains identifiable and removable |
 | GET | `/api/loan-balances/:loanId/:year/:month` | Balance entry for a month |
-| GET | `/api/loan-balances/total/history` | Total debt over time |
+| GET | `/api/loan-balances/total/history` | Total debt over time; `total_debt` and `loan_count` are null for months with unavailable legacy balances |
 | POST | `/api/loan-balances` | Create or update a balance entry |
 | PUT | `/api/loan-balances/:id` | Update a balance entry |
 | DELETE | `/api/loan-balances/:id` | Delete a balance entry |
@@ -2528,6 +2529,7 @@ Range views compare planned savings with what was actually saved (income − fix
 
 - `GET /api/analytics/period-summary`: `totals.plannedSavings` and `totals.plannedSavingsRate` (see below).
 - `GET /api/expenses/annual-summary`: `totalPlannedSavings` and `monthlyTotals[].plannedSavings`.
+- When a legacy investment or loan balance is non-finite, the annual summary excludes that value from net worth and includes `hasNonFiniteNetWorthValue: true`.
 - `GET /api/budgets/history`: `plannedSavings` = `{ history: [{ year, month, planned, saved, met }], totalPlanned, totalSaved, successRate }`. `met` is `null` for months without a plan; the totals and `successRate` only cover planned months (`successRate` is `null` when none).
 
 ---

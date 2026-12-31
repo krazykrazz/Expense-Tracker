@@ -283,24 +283,113 @@ class LoanRepository {
     });
   }
 
-  _mapCurrentBalanceRows(rows, includeBalanceDetails = false) {
+  _mapCurrentBalanceRows(rows, includeBalanceDetails = false, calculationDate = null) {
     const loans = new Map();
     for (const row of rows || []) {
-      const { anchorBalance, anchorHasExactBalance, paymentAmount, paymentDate, ...loan } = row;
+      const {
+        anchorBalance,
+        anchorHasExactBalance,
+        calculationAnchorBalance,
+        calculationAnchorHasExactBalance,
+        calculationAnchorSource,
+        calculationAnchorYear,
+        calculationAnchorMonth,
+        paymentAmount,
+        paymentDate,
+        paymentRecordsText,
+        paymentCount,
+        ...loan
+      } = row;
       if (!loans.has(loan.id)) {
         loans.set(loan.id, {
           ...loan,
           anchorBalance,
           anchorHasExactBalance,
+          calculationAnchorBalance,
+          calculationAnchorHasExactBalance,
+          calculationAnchorSource,
+          calculationAnchorYear,
+          calculationAnchorMonth,
           paymentAmounts: [],
           paymentsAfterAnchor: [],
+          calculationPaymentsAfterAnchor: [],
           hasNonFinitePaymentAmount: false,
+          calculationHasNonFinitePaymentAmount: false,
           hasNonFiniteAnchorBalance: anchorBalance != null &&
-            !Number.isFinite(Number(anchorBalance))
+            !Number.isFinite(Number(anchorBalance)),
+          calculationHasNonFiniteAnchorBalance: calculationAnchorYear != null &&
+            (calculationAnchorBalance == null || !Number.isFinite(Number(calculationAnchorBalance))),
+          calculationHasNonFiniteStartingBalance: calculationAnchorYear == null &&
+            (loan.initial_balance == null || !Number.isFinite(Number(loan.initial_balance)))
         });
       }
-      if (paymentAmount != null) {
-        const loanData = loans.get(loan.id);
+      const loanData = loans.get(loan.id);
+      if (paymentCount != null) {
+        const records = paymentRecordsText == null ? [] : paymentRecordsText.split(',');
+        const parseRecords = (anchorYear, anchorMonth, cutoffDate = null) => {
+          const anchorDate = anchorYear == null
+            ? null
+            : `${anchorYear}-${String(anchorMonth).padStart(2, '0')}-31`;
+          const amounts = [];
+          const monthlyAmounts = new Map();
+          let hasInvalidAmount = records.length !== Number(paymentCount);
+          for (const record of records) {
+            const separator = record.indexOf(':');
+            if (separator < 0) {
+              hasInvalidAmount = true;
+              break;
+            }
+            const recordDate = record.slice(0, separator);
+            if ((cutoffDate && recordDate > cutoffDate) ||
+                (anchorDate && recordDate <= anchorDate)) continue;
+            if (record.slice(separator + 1) === 'INVALID_NULL') {
+              hasInvalidAmount = true;
+              break;
+            }
+            const numericAmount = Number(record.slice(separator + 1));
+            if (!Number.isFinite(numericAmount)) {
+              hasInvalidAmount = true;
+              break;
+            }
+            const amount = String(numericAmount);
+            amounts.push(amount);
+            const paymentMonth = recordDate.slice(0, 7);
+            if (!monthlyAmounts.has(paymentMonth)) monthlyAmounts.set(paymentMonth, []);
+            monthlyAmounts.get(paymentMonth).push(amount);
+          }
+          return {
+            hasInvalidAmount,
+            amounts,
+            payments: [...monthlyAmounts].map(([paymentMonth, monthlyAmountsForLoan]) => ({
+              amount: sumMoneyExact(monthlyAmountsForLoan),
+              payment_date: `${paymentMonth}-01`
+            }))
+          };
+        };
+        const parsedPayments = parseRecords(loan.anchorYear, loan.anchorMonth);
+        const calculationPayments = calculationDate
+          ? parseRecords(
+            loanData.calculationAnchorYear,
+            loanData.calculationAnchorMonth,
+            calculationDate
+          )
+          : parsedPayments;
+        if (parsedPayments.hasInvalidAmount) {
+          loanData.hasNonFinitePaymentAmount = true;
+        } else {
+          loanData.paymentAmounts.push(...parsedPayments.amounts);
+          if (includeBalanceDetails) {
+            loanData.paymentsAfterAnchor.push(...parsedPayments.payments);
+          }
+        }
+        if (calculationPayments.hasInvalidAmount) {
+          loanData.calculationHasNonFinitePaymentAmount = true;
+        } else {
+          if (includeBalanceDetails) {
+            loanData.calculationPaymentsAfterAnchor.push(...calculationPayments.payments);
+          }
+        }
+      } else if (paymentAmount != null) {
         const amount = String(paymentAmount);
         if (!Number.isFinite(Number(amount))) {
           loanData.hasNonFinitePaymentAmount = true;
@@ -308,7 +397,7 @@ class LoanRepository {
           loanData.paymentAmounts.push(amount);
         }
         if (includeBalanceDetails) {
-          loans.get(loan.id).paymentsAfterAnchor.push({
+          loanData.paymentsAfterAnchor.push({
             amount,
             payment_date: paymentDate
           });
@@ -318,23 +407,46 @@ class LoanRepository {
 
     return [...loans.values()].map(({
       anchorBalance, anchorHasExactBalance, paymentAmounts, paymentsAfterAnchor,
+      calculationAnchorBalance, calculationAnchorHasExactBalance,
+      calculationAnchorSource, calculationAnchorYear, calculationAnchorMonth,
+      calculationPaymentsAfterAnchor,
       hasNonFinitePaymentAmount, hasNonFiniteAnchorBalance, ...loan
     }) => {
       const startingBalance = anchorBalance == null ? loan.initial_balance : anchorBalance;
-      // Older writes could persist Infinity; SQLite's former sum path clamped that balance to zero.
-      const exactBalance = hasNonFinitePaymentAmount || hasNonFiniteAnchorBalance
-        ? '0'
+      const hasNonFiniteStartingBalance = startingBalance != null &&
+        !Number.isFinite(Number(startingBalance));
+      const hasUnavailableStartingBalance = startingBalance == null || hasNonFiniteStartingBalance;
+      const exactBalance = hasNonFinitePaymentAmount || hasUnavailableStartingBalance
+        ? null
         : maxZeroMoneyExact(subtractMoneyExact(startingBalance, sumMoneyExact(paymentAmounts)));
+      const calculationStartingBalance = calculationAnchorYear == null
+        ? loan.initial_balance
+        : calculationAnchorBalance;
+      const calculationHasNonFiniteStartingBalance = calculationAnchorYear == null
+        ? calculationStartingBalance == null || !Number.isFinite(Number(calculationStartingBalance))
+        : false;
       const numericBalance = Number(exactBalance);
       return {
         ...loan,
-        currentBalance: String(numericBalance) === exactBalance ? numericBalance : exactBalance,
+        currentBalance: exactBalance == null
+          ? null
+          : String(numericBalance) === exactBalance ? numericBalance : exactBalance,
         ...(hasNonFinitePaymentAmount ? { hasNonFinitePaymentAmount: true } : {}),
         ...(hasNonFiniteAnchorBalance ? { hasNonFiniteAnchorBalance: true } : {}),
+        ...(hasNonFiniteStartingBalance ? { hasNonFiniteStartingBalance: true } : {}),
         ...(includeBalanceDetails ? {
           anchorBalance,
           anchorHasExactBalance,
-          paymentsAfterAnchor
+          paymentsAfterAnchor,
+          calculationAnchorBalance,
+          calculationAnchorHasExactBalance,
+          calculationAnchorSource,
+          calculationAnchorYear,
+          calculationAnchorMonth,
+          calculationPaymentsAfterAnchor,
+          calculationHasNonFinitePaymentAmount: loan.calculationHasNonFinitePaymentAmount,
+          calculationHasNonFiniteAnchorBalance: loan.calculationHasNonFiniteAnchorBalance,
+          calculationHasNonFiniteStartingBalance
         } : {})
       };
     });
@@ -511,7 +623,7 @@ class LoanRepository {
    * @param {number} month - Month (1-12)
    * @returns {Promise<Array>} Array of loans with currentBalance and currentRate
    */
-  async getLoansForMonth(year, month) {
+  async getLoansForMonth(year, month, calculationYear = year, calculationMonth = month) {
     const db = await getDatabase();
     
     return new Promise((resolve, reject) => {
@@ -519,6 +631,8 @@ class LoanRepository {
       // A loan that starts any day in January should appear in January's summary
       const lastDayOfMonth = new Date(year, month, 0).getDate();
       const selectedDate = `${year}-${month.toString().padStart(2, '0')}-${lastDayOfMonth.toString().padStart(2, '0')}`;
+      const calculationLastDay = new Date(calculationYear, calculationMonth, 0).getDate();
+      const calculationDate = `${calculationYear}-${calculationMonth.toString().padStart(2, '0')}-${calculationLastDay.toString().padStart(2, '0')}`;
       
       // Anchor-based balance calculation (same logic as getAllWithCurrentBalances):
       // - If a loan_balances snapshot exists, use snapshot_balance minus payments after that snapshot month
@@ -548,33 +662,92 @@ class LoanRepository {
           lb.source as anchorSource,
           lb.year as anchorYear,
           lb.month as anchorMonth,
-          lp.amount as paymentAmount,
-          lp.payment_date as paymentDate,
-          COALESCE(lb.rate, l.fixed_interest_rate, 0) as currentRate
+          COALESCE(calculation_lb.exact_remaining_balance, calculation_lb.remaining_balance) as calculationAnchorBalance,
+          calculation_lb.exact_remaining_balance IS NOT NULL as calculationAnchorHasExactBalance,
+          calculation_lb.source as calculationAnchorSource,
+          calculation_lb.year as calculationAnchorYear,
+          calculation_lb.month as calculationAnchorMonth,
+          lp.paymentRecordsText,
+          lp.paymentCount,
+          COALESCE((
+            SELECT requested_rate.rate
+            FROM loan_balances requested_rate
+            WHERE requested_rate.loan_id = l.id
+              AND requested_rate.rate IS NOT NULL
+              AND (requested_rate.year < ? OR
+                (requested_rate.year = ? AND requested_rate.month <= ?))
+            ORDER BY requested_rate.year DESC, requested_rate.month DESC
+            LIMIT 1
+          ), l.fixed_interest_rate, 0) as currentRate,
+          COALESCE((
+            SELECT calculation_rate.rate
+            FROM loan_balances calculation_rate
+            WHERE calculation_rate.loan_id = l.id
+              AND calculation_rate.rate IS NOT NULL
+              AND (calculation_rate.year < ? OR
+                (calculation_rate.year = ? AND calculation_rate.month <= ?))
+            ORDER BY calculation_rate.year DESC, calculation_rate.month DESC
+            LIMIT 1
+          ), l.fixed_interest_rate, 0) as calculationRate,
+          EXISTS(
+            SELECT 1
+            FROM loan_balances rate_history
+            WHERE rate_history.loan_id = l.id
+              AND rate_history.rate > 0
+              AND (rate_history.year < ? OR
+                (rate_history.year = ? AND rate_history.month <= ?))
+          ) as hasPositiveCalculationRateHistory
         FROM loans l
         LEFT JOIN loan_balances lb ON lb.id = (
           SELECT candidate.id
           FROM loan_balances candidate
           WHERE candidate.loan_id = l.id
             AND (candidate.year < ? OR (candidate.year = ? AND candidate.month <= ?))
+            AND (l.loan_type != 'mortgage' OR candidate.source = 'manual' OR
+              candidate.exact_remaining_balance IS NOT NULL)
           ORDER BY candidate.year DESC, candidate.month DESC
           LIMIT 1
         )
-        LEFT JOIN loan_payments lp ON lp.loan_id = l.id
-          AND (lb.loan_id IS NULL
-            OR lp.payment_date > (lb.year || '-' || SUBSTR('0' || lb.month, -2) || '-31'))
-          AND lp.payment_date <= ?
+        LEFT JOIN loan_balances calculation_lb ON calculation_lb.id = (
+          SELECT candidate.id
+          FROM loan_balances candidate
+          WHERE candidate.loan_id = l.id
+            AND (candidate.year < ? OR (candidate.year = ? AND candidate.month <= ?))
+            AND (l.loan_type != 'mortgage' OR candidate.source = 'manual' OR
+              candidate.exact_remaining_balance IS NOT NULL)
+          ORDER BY candidate.year DESC, candidate.month DESC
+          LIMIT 1
+        )
+        LEFT JOIN (
+          SELECT
+            loan_id,
+            GROUP_CONCAT(payment_date || ':' ||
+              CASE WHEN amount IS NULL OR typeof(amount) NOT IN ('integer', 'real')
+                THEN 'INVALID_NULL' ELSE printf('%!.17g', amount) END, ',')
+              as paymentRecordsText,
+            COUNT(*) as paymentCount
+          FROM loan_payments
+          WHERE payment_date <= ?
+          GROUP BY loan_id
+        ) lp ON lp.loan_id = l.id
         WHERE date(l.start_date) <= date(?)
         ORDER BY l.created_at DESC
       `;
       
-      db.all(sql, [year, year, month, selectedDate, selectedDate], (err, rows) => {
+      db.all(sql, [
+        year, year, month,
+        calculationYear, calculationYear, calculationMonth,
+        calculationYear, calculationYear, calculationMonth,
+        year, year, month,
+        calculationYear, calculationYear, calculationMonth,
+        selectedDate, selectedDate
+      ], (err, rows) => {
         if (err) {
           reject(err);
           return;
         }
         try {
-          resolve(this._mapCurrentBalanceRows(rows, true));
+          resolve(this._mapCurrentBalanceRows(rows, true, calculationDate));
         } catch (mappingError) {
           reject(mappingError);
         }

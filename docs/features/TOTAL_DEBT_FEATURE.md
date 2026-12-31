@@ -104,6 +104,10 @@ GET /api/loan-balances/total/history
 ]
 ```
 
+If a legacy mortgage balance cannot be calculated, `total_debt` and `loan_count`
+are `null` for affected months rather than presenting an incomplete amount as a
+valid total.
+
 ## User Flow
 
 1. User opens "Manage Loans" modal

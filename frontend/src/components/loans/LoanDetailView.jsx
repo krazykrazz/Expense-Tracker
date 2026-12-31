@@ -62,6 +62,7 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
   const [calculatedBalanceData, setCalculatedBalanceData] = useState(null);
   // Mortgages: per-payment balance/interest/principal from the server
   const [paymentBalanceHistory, setPaymentBalanceHistory] = useState(null);
+  const paymentDataRequestIdRef = useRef(0);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [editingPayment, setEditingPayment] = useState(null);
   const [loadingPayments, setLoadingPayments] = useState(false);
@@ -138,28 +139,48 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
   const fetchPaymentData = async () => {
     if (!loan || !loan.id) return;
     
+    const requestId = ++paymentDataRequestIdRef.current;
     setLoadingPayments(true);
     setError(null);
+    setPayments([]);
+    setCalculatedBalanceData(null);
+    setPaymentBalanceHistory(null);
 
     try {
       const isMortgage = loan.loan_type === 'mortgage';
       const usesPaymentTracking = loan.loan_type === 'loan' || isMortgage;
       const paymentsData = await getPayments(loan.id);
+      if (requestId !== paymentDataRequestIdRef.current) return;
       setPayments(paymentsData || []);
 
-      const [balanceData, historyData] = await Promise.all([
+      const [balanceResult, historyResult] = await Promise.allSettled([
         getCalculatedBalance(loan.id),
         usesPaymentTracking ? getPaymentBalanceHistory(loan.id) : Promise.resolve(null)
       ]);
-      
-      setCalculatedBalanceData(balanceData);
-      setPaymentBalanceHistory(usesPaymentTracking ? (historyData || []) : null);
+      if (requestId !== paymentDataRequestIdRef.current) return;
+
+      setCalculatedBalanceData(
+        balanceResult.status === 'fulfilled' ? balanceResult.value : null
+      );
+      setPaymentBalanceHistory(
+        historyResult.status === 'fulfilled' && usesPaymentTracking
+          ? (historyResult.value || [])
+          : null
+      );
+      const errors = [balanceResult, historyResult]
+        .filter(result => result.status === 'rejected')
+        .map(result => result.reason);
+      if (errors.length > 0) {
+        errors.forEach(err => logger.error('Error fetching derived payment data:', err));
+        setError(errors[0].message || 'Failed to load calculated payment data');
+      }
     } catch (err) {
+      if (requestId !== paymentDataRequestIdRef.current) return;
       const errorMessage = err.message || 'Failed to load payment data';
       setError(errorMessage);
       logger.error('Error fetching payment data:', err);
     } finally {
-      setLoadingPayments(false);
+      if (requestId === paymentDataRequestIdRef.current) setLoadingPayments(false);
     }
   };
 
@@ -280,23 +301,40 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
   // Calculate derived values
   // For payment-tracked loans, use calculated balance from payments
   // For lines of credit, use balance history
-  const currentBalance = usesPaymentTracking && calculatedBalanceData
-    ? calculatedBalanceData.currentBalance
-    : (loanData?.currentBalance || loanData?.initial_balance || 0);
-  
-  const totalPayments = calculatedBalanceData?.totalPayments || 0;
-  const paymentCount = calculatedBalanceData?.paymentCount || 0;
+  const currentBalance = usesPaymentTracking
+    ? calculatedBalanceData?.currentBalance ?? null
+    : loanData?.currentBalance !== undefined
+      ? loanData.currentBalance
+      : (loanData?.initial_balance ?? 0);
+  const hasInvalidPaymentAmounts = payments.some(payment =>
+    payment.hasNonFinitePaymentAmount ||
+    payment.amount == null ||
+    !Number.isFinite(Number(payment.amount))
+  );
+  const totalPayments = calculatedBalanceData?.totalPayments ??
+    (hasInvalidPaymentAmounts
+      ? null
+      : payments.reduce((sum, payment) => sum + Number(payment.amount), 0));
+  const paymentCount = calculatedBalanceData?.paymentCount ?? payments.length;
   
   const totalPaidDown = usesPaymentTracking
     ? totalPayments
-    : (loanData?.initial_balance || 0) - currentBalance;
+    : currentBalance == null
+      ? null
+      : (loanData?.initial_balance || 0) - currentBalance;
   
-  const paydownPercentage = loanData?.initial_balance > 0 
+  const paydownPercentage = totalPaidDown != null && loanData?.initial_balance > 0
     ? (totalPaidDown / loanData.initial_balance) * 100 
-    : 0;
-  // Mortgages: the latest snapshot holds the current rate (kept fresh after rate updates)
-  const currentRate = (loanData?.loan_type === 'mortgage' && balanceHistory.length > 0
-    ? balanceHistory[0].rate
+    : null;
+  const formatOptionalCurrency = value =>
+    value != null && Number.isFinite(Number(value)) ? formatCurrency(value) : '—';
+  const now = new Date();
+  const currentMonthIndex = now.getFullYear() * 12 + now.getMonth();
+  const currentRateSnapshot = balanceHistory.find(entry =>
+    entry.year * 12 + entry.month - 1 <= currentMonthIndex
+  );
+  const currentRate = (loanData?.loan_type === 'mortgage'
+    ? currentRateSnapshot?.rate ?? loanData?.currentRate
     : loanData?.currentRate) || 0;
   
   // Check if loan has a fixed interest rate
@@ -442,8 +480,8 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
     setBalanceFormData({
       year: balanceEntry.year,
       month: balanceEntry.month,
-      remaining_balance: balanceEntry.remaining_balance.toString(),
-      rate: balanceEntry.rate.toString()
+      remaining_balance: balanceEntry.remaining_balance?.toString() ?? '',
+      rate: balanceEntry.rate?.toString() ?? ''
     });
     setValidationErrors({});
     clearMessages();
@@ -834,7 +872,7 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                 balanceHistory={balanceHistory}
                 paymentBalanceHistory={paymentBalanceHistory}
                 linkedFixedExpenses={linkedFixedExpenses}
-                totalPayments={totalPayments}
+                totalPayments={calculatedBalanceData?.totalPayments}
                 currentBalance={currentBalance}
                 currentRate={currentRate}
                 paymentDueDay={paymentDueDay}
@@ -917,7 +955,7 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                   <div className="loan-summary-item">
                     <span className="loan-summary-label">Current Balance:</span>
                     <span className="loan-summary-value loan-current-balance">
-                      {formatCurrency(currentBalance)}
+                    {formatOptionalCurrency(currentBalance)}
                     </span>
                   </div>
                   
@@ -928,7 +966,7 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                         {usesPaymentTracking ? 'Total Payments:' : 'Total Paid Down:'}
                       </span>
                       <span className="loan-summary-value loan-paid-down">
-                        {formatCurrency(totalPaidDown)}
+                        {formatOptionalCurrency(totalPaidDown)}
                         {usesPaymentTracking && paymentCount > 0 && (
                           <span className="payment-count-badge">
                             ({paymentCount} payment{paymentCount !== 1 ? 's' : ''})
@@ -994,14 +1032,16 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                 {loanData.loan_type !== 'line_of_credit' && loanData.loan_type !== 'mortgage' && (
                   <div className="loan-progress-section">
                     <div className="loan-progress-label">
-                      Paydown Progress: {paydownPercentage.toFixed(1)}%
+                      Paydown Progress: {paydownPercentage == null ? '—' : `${paydownPercentage.toFixed(1)}%`}
                     </div>
-                    <div className="loan-progress-bar">
-                      <div 
-                        className="loan-progress-fill" 
-                        style={{ width: `${Math.min(paydownPercentage, 100)}%` }}
-                      />
-                    </div>
+                    {paydownPercentage != null && (
+                      <div className="loan-progress-bar">
+                        <div
+                          className="loan-progress-fill"
+                          style={{ width: `${Math.min(paydownPercentage, 100)}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1276,13 +1316,13 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                 <div className="payment-summary-item">
                   <span className="payment-summary-label">Total Payments:</span>
                   <span className="payment-summary-value positive">
-                    {formatCurrency(totalPayments)}
+                    {formatOptionalCurrency(totalPayments)}
                   </span>
                 </div>
                 <div className="payment-summary-item">
                   <span className="payment-summary-label">Current Balance:</span>
                   <span className="payment-summary-value">
-                    {formatCurrency(currentBalance)}
+                    {formatOptionalCurrency(currentBalance)}
                   </span>
                 </div>
                 {/* Interest accrued for mortgages with interest-aware calculation */}
@@ -1345,11 +1385,13 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                 disabled={loading || loadingPayments}
                 serverHistory={paymentBalanceHistory}
                 totalPayments={totalPayments}
-                currentBalance={calculatedBalanceData?.currentBalance}
+                currentBalance={calculatedBalanceData ? calculatedBalanceData.currentBalance : null}
+                hideRunningBalanceRows={paymentBalanceHistory === null}
               />
 
               {/* Payment Balance Chart - Requirements 7.1, 7.2, 7.3 */}
-              {payments.length > 0 && (
+              {payments.length > 0 && !hasInvalidPaymentAmounts &&
+                (calculatedBalanceData || paymentBalanceHistory?.length > 0) && (
                 <PaymentBalanceChart
                   payments={payments}
                   initialBalance={
@@ -1656,7 +1698,9 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
                             </>
                           ) : (
                             <>
-                              <td>{formatCurrency(entry.remaining_balance)}</td>
+                              <td>{entry.hasNonFiniteBalance
+                                ? 'Invalid amount'
+                                : formatCurrency(entry.remaining_balance)}</td>
                               <td>{entry.rate}%</td>
                               <td>
                                 {entry.balanceChange !== null && entry.balanceChange !== undefined ? (

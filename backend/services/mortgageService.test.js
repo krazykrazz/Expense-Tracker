@@ -1,4 +1,6 @@
 const mortgageService = require('./mortgageService');
+const { calculateMonthlyInterest } = require('../utils/interestCalculation');
+const { subtractMoneyExact } = require('../utils/money');
 
 describe('mortgageService.getRemainingAmortizationMonths', () => {
   const asOf = new Date(2026, 10, 12); // 2026-11-12 local
@@ -66,6 +68,31 @@ describe('mortgageService.calculatePaymentAmount', () => {
     expect(schedule.at(-1)).toMatchObject({ payment: 99.98, remainingBalance: 0 });
     expect(schedule.reduce((total, entry) => total + entry.payment, 0)).toBe(600.03);
   });
+
+  it('rounds zero-rate accelerated biweekly half-cent quotes upward to cents', () => {
+    expect(mortgageService.calculatePaymentAmountRounded({
+      balance: '600.03',
+      rate: 0,
+      remainingMonths: 3,
+      paymentFrequency: 'accelerated_bi-weekly'
+    })).toBe(100.01);
+  });
+});
+
+describe('mortgageService.calculateEquity', () => {
+  it.each([null, undefined, Infinity, NaN])('returns unavailable equity for invalid balance %s', balance => {
+    expect(mortgageService.calculateEquity(500, balance)).toBeNull();
+  });
+
+  it('retains a valid zero balance and exact fractional-cent inputs', () => {
+    expect(mortgageService.calculateEquity(500, 0)).toMatchObject({
+      equityAmount: 500,
+      equityPercentage: 100
+    });
+    const equity = mortgageService.calculateEquity('500', '99.875');
+    expect(equity.equityAmount).toBe(400.13);
+    expect(equity.equityPercentage).toBeCloseTo(80.025, 8);
+  });
 });
 
 describe('mortgageService.generateAmortizationSchedule', () => {
@@ -94,6 +121,102 @@ describe('mortgageService.generateAmortizationSchedule', () => {
       payment: 1.33,
       remainingBalance: 0
     });
+  });
+
+  it('settles a positive balance when every regular installment rounds to zero', () => {
+    const schedule = mortgageService.generateAmortizationSchedule({
+      balance: 1,
+      rate: 0,
+      remainingMonths: 360,
+      paymentFrequency: 'monthly'
+    });
+
+    expect(schedule).toHaveLength(360);
+    expect(schedule.slice(0, -1).every(payment => payment.payment === 0)).toBe(true);
+    expect(schedule.at(-1)).toMatchObject({
+      payment: 1,
+      principal: 1,
+      interest: 0,
+      remainingBalance: 0
+    });
+  });
+
+  it('keeps long schedule interest precision bounded without rounding the opening balance to cents', () => {
+    const schedule = mortgageService.generateAmortizationSchedule({
+      balance: '300000.005',
+      rate: 5,
+      remainingMonths: 360,
+      paymentFrequency: 'monthly',
+      rateType: 'fixed'
+    });
+
+    expect(schedule).toHaveLength(360);
+    expect(schedule[0].remainingBalance).toBeLessThan(300000.005);
+    expect(schedule.at(-1)).toMatchObject({ remainingBalance: 0 });
+    expect(schedule.every(entry =>
+      Number.isFinite(entry.payment) &&
+      Number.isFinite(entry.interest) &&
+      Number.isFinite(entry.remainingBalance)
+    )).toBe(true);
+  });
+
+  it('does not round exact interest up at a sub-cent boundary before final display rounding', () => {
+    const balance = '100.4999999999999';
+    const schedule = mortgageService.generateAmortizationSchedule({
+      balance,
+      rate: 12,
+      remainingMonths: 1,
+      paymentFrequency: 'monthly',
+      rateType: 'variable'
+    });
+
+    expect(schedule[0].interest).toBe(calculateMonthlyInterest(Number(balance), 12, 'variable'));
+    expect(schedule[0].interest).toBe(1);
+  });
+
+  it('uses the exact nominal rate ratio for a half-cent monthly interest amount', () => {
+    const [payment] = mortgageService.generateAmortizationSchedule({
+      balance: 12,
+      rate: 2.5,
+      remainingMonths: 1,
+      paymentFrequency: 'monthly',
+      rateType: 'variable'
+    });
+
+    expect(payment.interest).toBe(0.03);
+    expect(payment.remainingBalance).toBe(0);
+  });
+
+  it('rounds displayed interest from the exact ratio before bounding carry precision', () => {
+    const balance = subtractMoneyExact('100.5', '1e-39');
+    const [payment] = mortgageService.generateAmortizationSchedule({
+      balance,
+      rate: 12,
+      remainingMonths: 1,
+      paymentFrequency: 'monthly',
+      rateType: 'variable'
+    });
+
+    expect(payment.interest).toBe(1);
+    expect(payment.cumulativeInterest).toBe(1);
+  });
+
+  it('keeps long biweekly amortization calculations at bounded precision', () => {
+    const schedule = mortgageService.generateAmortizationSchedule({
+      balance: '300000.005',
+      rate: 5,
+      amortizationYears: 40,
+      paymentFrequency: 'bi-weekly',
+      rateType: 'fixed'
+    });
+
+    expect(schedule).toHaveLength(1040);
+    expect(schedule.at(-1).remainingBalance).toBe(0);
+    expect(schedule.every(entry =>
+      Number.isFinite(entry.payment) &&
+      Number.isFinite(entry.interest) &&
+      Number.isFinite(entry.remainingBalance)
+    )).toBe(true);
   });
 });
 

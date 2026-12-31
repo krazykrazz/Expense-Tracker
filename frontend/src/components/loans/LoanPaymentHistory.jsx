@@ -23,9 +23,10 @@ const LoanPaymentHistory = ({
   onDelete = () => {},
   disabled = false,
   hideRunningBalance = false,
+  hideRunningBalanceRows = false,
   serverHistory = null,
   totalPayments: totalPaymentsOverride = null,
-  currentBalance: currentBalanceOverride = null
+  currentBalance: currentBalanceOverride
 }) => {
   const [deletingId, setDeletingId] = useState(null);
 
@@ -49,11 +50,23 @@ const LoanPaymentHistory = ({
         const entry = byId.get(payment.id);
         return {
           ...payment,
-          runningBalance: entry ? entry.runningBalance : null,
-          interestAccrued: entry ? entry.interestAccrued : null,
-          principalPaid: entry ? entry.principalPaid : null
+          runningBalance: !payment.hasNonFinitePaymentAmount && entry ? entry.runningBalance : null,
+          interestAccrued: !payment.hasNonFinitePaymentAmount && entry ? entry.interestAccrued : null,
+          principalPaid: !payment.hasNonFinitePaymentAmount && entry ? entry.principalPaid : null
         };
       });
+    }
+
+    if (payments.some(payment =>
+      payment.hasNonFinitePaymentAmount ||
+      payment.amount == null ||
+      !Number.isFinite(Number(payment.amount))
+    )) {
+      return payments.map(payment => ({ ...payment, runningBalance: null }));
+    }
+
+    if (hideRunningBalanceRows) {
+      return payments.map(payment => ({ ...payment, runningBalance: null }));
     }
 
     // Reverse to chronological order for calculation
@@ -104,13 +117,20 @@ const LoanPaymentHistory = ({
   };
 
   // Calculate totals
-  const totalPayments = totalPaymentsOverride ?? payments.reduce((sum, p) => sum + (p.amount || 0), 0);
-  const currentBalance = currentBalanceOverride != null
+  const hasInvalidPaymentAmount = payments.some(payment =>
+    payment.hasNonFinitePaymentAmount ||
+    payment.amount == null ||
+    !Number.isFinite(Number(payment.amount))
+  );
+  const totalPayments = totalPaymentsOverride ??
+    (hasInvalidPaymentAmount ? null : payments.reduce((sum, p) => sum + Number(p.amount), 0));
+  const currentBalance = currentBalanceOverride !== undefined
     ? currentBalanceOverride
-    : Math.max(0, initialBalance - totalPayments);
+    : hasInvalidPaymentAmount ? null : Math.max(0, initialBalance - totalPayments);
   const showSplit = !!serverHistory?.some(entry =>
     entry.interestAccrued != null && entry.principalPaid != null
-  ) && !hideRunningBalance;
+  ) && !hideRunningBalance && !hideRunningBalanceRows;
+  const showRunningBalanceColumn = !hideRunningBalance && !hideRunningBalanceRows;
   const formatOptional = (value) => (value == null ? '—' : formatCurrency(value));
 
   if (loading && payments.length === 0) {
@@ -130,12 +150,12 @@ const LoanPaymentHistory = ({
         <div className="loan-payment-history-summary">
           <span className="summary-item">
             <span className="summary-label">Total Payments:</span>
-            <span className="summary-value positive">{formatCurrency(totalPayments)}</span>
+            <span className="summary-value positive">{formatOptional(totalPayments)}</span>
           </span>
           {!hideRunningBalance && (
           <span className="summary-item">
             <span className="summary-label">Current Balance:</span>
-            <span className="summary-value">{formatCurrency(currentBalance)}</span>
+            <span className="summary-value">{formatOptional(currentBalance)}</span>
           </span>
           )}
         </div>
@@ -155,7 +175,7 @@ const LoanPaymentHistory = ({
                 <th className="amount-col">Amount</th>
                 {showSplit && <th className="amount-col">Interest</th>}
                 {showSplit && <th className="amount-col">Principal</th>}
-                {!hideRunningBalance && <th className="balance-col">Balance After</th>}
+                {showRunningBalanceColumn && <th className="balance-col">Balance After</th>}
                 <th className="notes-col">Notes</th>
                 <th className="actions-col">Actions</th>
               </tr>
@@ -186,7 +206,7 @@ const LoanPaymentHistory = ({
                     {showSplit && (
                     <td className="amount-cell">{formatOptional(payment.principalPaid)}</td>
                     )}
-                    {!hideRunningBalance && (
+                    {showRunningBalanceColumn && (
                     <td className="balance-cell">
                       <span className="running-balance">
                         {formatOptional(payment.runningBalance)}

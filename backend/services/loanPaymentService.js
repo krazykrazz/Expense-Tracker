@@ -72,6 +72,20 @@ class LoanPaymentService {
     }
   }
 
+  validateBalanceOverride(balanceOverride) {
+    if (balanceOverride === undefined || balanceOverride === null) return;
+    if ((typeof balanceOverride !== 'number' && typeof balanceOverride !== 'string') ||
+        String(balanceOverride).trim() === '' ||
+        !Number.isFinite(Number(balanceOverride)) ||
+        Number(balanceOverride) < 0) {
+      throw fail('Balance override must be a non-negative number', 400);
+    }
+    if (!hasCanonicalCents(balanceOverride)) {
+      throw fail('Balance override must have at most two decimal places', 400);
+    }
+    return Number(balanceOverride);
+  }
+
   /**
    * Verify loan exists and is eligible for payment tracking
    * @param {number} loanId - Loan ID
@@ -179,14 +193,7 @@ class LoanPaymentService {
     // Validate payment data
     this.validatePayment(paymentData);
 
-    // Validate balance override if provided
-    if (paymentData.balanceOverride !== undefined && paymentData.balanceOverride !== null) {
-      if (typeof paymentData.balanceOverride !== 'number' ||
-          !Number.isFinite(paymentData.balanceOverride) ||
-          paymentData.balanceOverride < 0) {
-        throw new Error('Balance override must be a non-negative number');
-      }
-    }
+    const balanceOverride = this.validateBalanceOverride(paymentData.balanceOverride);
     
     // Create the payment
     const payment = await loanPaymentRepository.create({
@@ -196,8 +203,8 @@ class LoanPaymentService {
       notes: paymentData.notes || null
     });
 
-    if (loan.loan_type === 'mortgage' && paymentData.balanceOverride != null) {
-      await this.applyBalanceOverride(loan, paymentData.payment_date, paymentData.balanceOverride);
+    if (loan.loan_type === 'mortgage' && balanceOverride != null) {
+      await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
     } else {
       await this.recomputeMortgageBalances(loan, paymentData.payment_date);
     }
@@ -255,14 +262,7 @@ class LoanPaymentService {
       allowLegacySubCent: paymentData.amount === existingPayment.amount
     });
 
-    // Validate balance override if provided
-    if (paymentData.balanceOverride !== undefined && paymentData.balanceOverride !== null) {
-      if (typeof paymentData.balanceOverride !== 'number' ||
-          !Number.isFinite(paymentData.balanceOverride) ||
-          paymentData.balanceOverride < 0) {
-        throw new Error('Balance override must be a non-negative number');
-      }
-    }
+    const balanceOverride = this.validateBalanceOverride(paymentData.balanceOverride);
     
     // Update the payment
     const updatedPayment = await loanPaymentRepository.update(paymentId, {
@@ -276,8 +276,8 @@ class LoanPaymentService {
       ? existingPayment.payment_date
       : paymentData.payment_date;
     await this.recomputeMortgageBalances(loan, earliestDate);
-    if (loan.loan_type === 'mortgage' && paymentData.balanceOverride != null) {
-      await this.applyBalanceOverride(loan, paymentData.payment_date, paymentData.balanceOverride);
+    if (loan.loan_type === 'mortgage' && balanceOverride != null) {
+      await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
     }
     
     // Build change description

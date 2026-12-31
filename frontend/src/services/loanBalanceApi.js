@@ -81,7 +81,7 @@ export const deleteBalance = async (id) => {
 
 /**
  * Get total debt over time across all active loans
- * @returns {Promise<Array>} Array of {year, month, total_debt, loan_count} objects
+ * @returns {Promise<Array>} Monthly totals; total_debt and loan_count can be null when a balance is unavailable
  */
 export const getTotalDebtOverTime = async () => {
   try {

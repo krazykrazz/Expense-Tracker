@@ -147,8 +147,42 @@ describe('loan balance aggregate characterization', () => {
 
     for (const rows of [await loanRepository.getAllWithCurrentBalances(), await loanRepository.getLoansForMonth(2024, 2)]) {
       expect(rows.find(row => row.id === id)).toMatchObject({
-        currentBalance: 0,
+        currentBalance: null,
         hasNonFinitePaymentAmount: true
+      });
+      expect(rows.find(row => row.id === healthyId)).toMatchObject({ currentBalance: 70 });
+    }
+  });
+
+  test('keeps malformed legacy text payments unavailable instead of coercing them to zero', async () => {
+    const id = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
+      ['Synthetic malformed legacy payment', 100, '2024-01-01']);
+    ids.push(id);
+    await run(db, 'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+      [id, 'unknown', '2024-02-01']);
+
+    for (const rows of [await loanRepository.getAllWithCurrentBalances(), await loanRepository.getLoansForMonth(2024, 2)]) {
+      expect(rows.find(row => row.id === id)).toMatchObject({
+        currentBalance: null,
+        hasNonFinitePaymentAmount: true
+      });
+    }
+  });
+
+  test('isolates a non-finite legacy opening balance from healthy loans', async () => {
+    const invalidId = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
+      ['Synthetic non-finite legacy opening balance', Infinity, '2024-01-01']);
+    ids.push(invalidId);
+    const healthyId = await run(db, 'INSERT INTO loans (name, initial_balance, start_date) VALUES (?, ?, ?)',
+      ['Synthetic healthy loan beside invalid opening balance', 80, '2024-01-01']);
+    ids.push(healthyId);
+    await run(db, 'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+      [healthyId, 10, '2024-02-01']);
+
+    for (const rows of [await loanRepository.getAllWithCurrentBalances(), await loanRepository.getLoansForMonth(2024, 2)]) {
+      expect(rows.find(row => row.id === invalidId)).toMatchObject({
+        currentBalance: null,
+        hasNonFiniteStartingBalance: true
       });
       expect(rows.find(row => row.id === healthyId)).toMatchObject({ currentBalance: 70 });
     }

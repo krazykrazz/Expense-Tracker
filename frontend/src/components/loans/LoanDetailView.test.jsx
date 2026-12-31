@@ -7,6 +7,7 @@ import {
   getCalculatedBalance,
   getPayments
 } from '../../services/loanPaymentApi';
+import * as loanBalanceApi from '../../services/loanBalanceApi';
 
 vi.mock('../../services/loanApi', () => ({ updateLoan: vi.fn(), markPaidOff: vi.fn() }));
 vi.mock('../../services/loanBalanceApi', () => ({ getBalanceHistory: vi.fn().mockResolvedValue([]), createOrUpdateBalance: vi.fn(), deleteBalance: vi.fn() }));
@@ -14,15 +15,18 @@ vi.mock('../../services/loanPaymentApi', () => ({ getPayments: vi.fn().mockResol
 vi.mock('../../services/fixedExpenseApi', () => ({ getFixedExpensesByLoan: vi.fn().mockResolvedValue([]) }));
 vi.mock('../../utils/fetchProvider', () => ({ authAwareFetch: vi.fn().mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue({ currentStatus: {}, projections: {}, dataStatus: {} }) }) }));
 vi.mock('../../config', () => ({ API_ENDPOINTS: { LOAN_INSIGHTS: (id) => `/api/loans/${id}/insights`, LOAN_PAYMENT: (id, pid) => `/api/loans/${id}/payments/${pid}`, LOAN_RATE: (id) => `/api/loans/${id}/rate`, LOAN_SCENARIO: (id) => `/api/loans/${id}/insights/scenario` } }));
-vi.mock('./MortgageKpiStrip', () => ({ default: () => <div data-testid="mortgage-kpi-strip" /> }));
+vi.mock('./MortgageKpiStrip', () => ({
+  default: ({ currentRate }) => <div data-testid="mortgage-kpi-strip" data-current-rate={currentRate} />
+}));
 vi.mock('./MortgageTabbedContent', () => ({ default: () => <div data-testid="mortgage-tabbed-content" /> }));
 vi.mock('./LoanPaymentForm', () => ({ default: () => <div data-testid="loan-payment-form" /> }));
 vi.mock('./LoanPaymentHistory', () => ({
-  default: ({ serverHistory, currentBalance }) => (
+  default: ({ serverHistory, currentBalance, hideRunningBalanceRows }) => (
     <div
       data-testid="loan-payment-history"
       data-history-count={serverHistory?.length ?? 'none'}
       data-current-balance={currentBalance ?? 'none'}
+      data-hide-running-balance={String(hideRunningBalanceRows)}
     />
   )
 }));
@@ -31,6 +35,9 @@ vi.mock('./MigrationUtility', () => ({ default: () => <div data-testid="migratio
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getPayments.mockResolvedValue([]);
+  getCalculatedBalance.mockResolvedValue(null);
+  getPaymentBalanceHistory.mockResolvedValue([]);
 });
 
 const makeMortgageLoan = (overrides = {}) => ({
@@ -70,6 +77,33 @@ const makeLoan = (overrides = {}) => ({
 });
 
 describe('LoanDetailView integration tests', () => {
+  it('hides inferred running balances when only payment-history retrieval fails', async () => {
+    getCalculatedBalance.mockResolvedValue({
+      currentBalance: 100,
+      totalPayments: 10,
+      paymentCount: 1
+    });
+    getPaymentBalanceHistory.mockRejectedValue(new Error('synthetic history unavailable'));
+
+    render(
+      <LoanDetailView
+        loan={makeLoan()}
+        isOpen={true}
+        onClose={() => {}}
+        onUpdate={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('loan-payment-history')).toHaveAttribute(
+        'data-hide-running-balance', 'true'
+      );
+      expect(screen.getByTestId('loan-payment-history')).toHaveAttribute(
+        'data-current-balance', '100'
+      );
+    });
+  });
+
   it('getMortgageInsights is fetched on mount for mortgage-type loans', async () => {
     render(
       <LoanDetailView
@@ -107,6 +141,28 @@ describe('LoanDetailView integration tests', () => {
     await waitFor(() => {
       expect(screen.getByTestId('mortgage-kpi-strip')).toBeInTheDocument();
       expect(screen.getByTestId('mortgage-tabbed-content')).toBeInTheDocument();
+    });
+  });
+
+  it('uses the latest mortgage snapshot no later than the current month', async () => {
+    const now = new Date();
+    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    loanBalanceApi.getBalanceHistory.mockResolvedValue([
+      { year: nextMonth.getFullYear(), month: nextMonth.getMonth() + 1, rate: 7.25 },
+      { year: now.getFullYear(), month: now.getMonth() + 1, rate: 5.5 }
+    ]);
+
+    render(
+      <LoanDetailView
+        loan={makeMortgageLoan({ currentRate: 4.5 })}
+        isOpen={true}
+        onClose={() => {}}
+        onUpdate={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mortgage-kpi-strip')).toHaveAttribute('data-current-rate', '5.5');
     });
   });
 

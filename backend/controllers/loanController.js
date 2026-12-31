@@ -38,6 +38,15 @@ async function getAllLoans(req, res) {
 }
 
 /**
+ * Get the current active-loan debt total, rounded after summing exact balances.
+ * GET /api/loans/current-debt-total
+ */
+async function getCurrentDebtTotal(req, res) {
+  const totalOutstandingDebt = await loanService.getCurrentDebtTotal();
+  res.status(200).json({ totalOutstandingDebt });
+}
+
+/**
  * Create a new loan
  * POST /api/loans
  * Body: { name, initial_balance, start_date, notes, loan_type, ...mortgageFields }
@@ -218,7 +227,7 @@ async function getAmortizationSchedule(req, res) {
       amortizationPeriod: loan.amortization_period,
       remainingAmortizationMonths: remainingMonths,
       paymentFrequency: loan.payment_frequency,
-      paymentAmount: round2(paymentAmount),
+      paymentAmount: currentBalanceExact == null ? null : round2(paymentAmount),
       schedule
     });
   } catch (error) {
@@ -287,7 +296,7 @@ async function getEquityHistory(req, res) {
       return {
         year: entry.year,
         month: entry.month,
-        balance: round2(balance),
+        balance: balance == null ? null : round2(balance),
         estimatedPropertyValue: loan.estimated_property_value,
         equityAmount: equity ? round2(equity.equityAmount) : null,
         equityPercentage: equity ? equity.equityPercentage : null
@@ -419,10 +428,17 @@ async function calculateScenario(req, res) {
     
     // Get current insights to get balance, rate, and current payment
     const insights = await mortgageInsightsService.getMortgageInsights(id);
+    const balanceData = await balanceCalculationService.calculateBalance(
+      id, { includeExactBalance: true }
+    );
+    const scenarioBalance = balanceData.currentBalanceExact ?? balanceData.currentBalance;
+    if (scenarioBalance == null || !Number.isFinite(Number(scenarioBalance))) {
+      return res.status(409).json({ error: 'Mortgage balance is unavailable; cannot calculate a payment scenario' });
+    }
     
     // Calculate scenario with extra payment
     const scenario = mortgageInsightsService.calculateExtraPaymentScenario({
-      balance: insights.currentStatus.balance,
+      balance: scenarioBalance,
       rate: insights.currentStatus.rate,
       currentPayment: insights.currentStatus.currentPayment,
       extraPayment: extra_payment,
@@ -487,12 +503,16 @@ async function updateCurrentRate(req, res) {
       currentStatus: insights.currentStatus
     });
   } catch (error) {
+    if (error.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     sendServerError(req, res, error);
   }
 }
 
 module.exports = {
   getAllLoans,
+  getCurrentDebtTotal,
   createLoan,
   updateLoan,
   deleteLoan,

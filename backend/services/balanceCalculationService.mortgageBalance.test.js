@@ -9,10 +9,12 @@
  */
 
 const balanceCalculationService = require('./balanceCalculationService');
+const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 
 // Mock the repositories
+jest.mock('../repositories/loanRepository');
 jest.mock('../repositories/loanBalanceRepository');
 jest.mock('../repositories/loanPaymentRepository');
 
@@ -49,6 +51,122 @@ describe('BalanceCalculationService.calculateMortgageBalance', () => {
     // The start month through June accrues interest on 500000 at 5%.
     expect(result.currentBalance).toBeGreaterThan(500000);
     expect(result.totalInterestAccrued).toBeGreaterThan(0);
+  });
+
+  test('does not backfill the first recorded rate before its effective month', async () => {
+    const loan = {
+      id: 1,
+      initial_balance: 1000,
+      loan_type: 'mortgage',
+      start_date: '2025-01-01',
+      fixed_interest_rate: null,
+      rate_type: 'variable'
+    };
+
+    loanBalanceRepository.getBalanceHistory.mockResolvedValue([
+      { year: 2025, month: 6, remaining_balance: 1000, rate: 5, source: 'auto' }
+    ]);
+    loanPaymentRepository.findByLoanOrdered.mockResolvedValue([]);
+
+    const result = await balanceCalculationService.calculateMortgageBalance(loan);
+
+    expect(result.interestAware).toBe(true);
+    expect(result.totalInterestAccrued).toBe(4.17);
+    expect(result.currentBalance).toBe(1004.17);
+  });
+
+  test('treats a corrupt auto snapshot as unavailable until a later manual anchor', async () => {
+    const loan = {
+      id: 1,
+      initial_balance: 1000,
+      loan_type: 'mortgage',
+      start_date: '2025-01-01',
+      fixed_interest_rate: null,
+      rate_type: 'variable'
+    };
+    const snapshots = [
+      { year: 2025, month: 1, remaining_balance: 1000, rate: 5, source: 'manual' },
+      { year: 2025, month: 2, remaining_balance: Infinity, rate: 5, source: 'auto' }
+    ];
+    loanBalanceRepository.getBalanceHistory.mockResolvedValue(snapshots);
+    loanPaymentRepository.findByLoanOrdered.mockResolvedValue([]);
+
+    const unavailable = await balanceCalculationService.calculateMortgageBalance(loan);
+    expect(unavailable.currentBalance).toBeNull();
+
+    snapshots.push({ year: 2025, month: 6, remaining_balance: 800, rate: 5, source: 'manual' });
+    const recovered = await balanceCalculationService.calculateMortgageBalance(loan);
+    expect(recovered.currentBalance).toBe(800);
+  });
+
+  test('recovers mortgage payment history after a valid later manual snapshot', async () => {
+    const loan = {
+      id: 1,
+      initial_balance: 1000,
+      loan_type: 'mortgage',
+      start_date: '2025-03-01',
+      fixed_interest_rate: 0,
+      rate_type: 'variable'
+    };
+    loanRepository.findById.mockResolvedValue(loan);
+    loanBalanceRepository.getBalanceHistory.mockResolvedValue([
+      { year: 2025, month: 3, remaining_balance: 800, rate: 0, source: 'manual' }
+    ]);
+    loanPaymentRepository.findByLoanOrdered.mockResolvedValue([
+      { id: 4, amount: 100, payment_date: '2025-04-15', notes: null },
+      { id: 3, amount: 50, payment_date: '2025-02-20', notes: null },
+      { id: 1, amount: Infinity, payment_date: '2025-02-15', notes: null }
+    ]);
+
+    const history = await balanceCalculationService.getBalanceHistory(1);
+
+    expect(history).toEqual([
+      expect.objectContaining({ id: 4, runningBalance: 700, payment: 100 }),
+      expect.objectContaining({
+        id: 3,
+        runningBalance: null,
+        interestAccrued: null,
+        principalPaid: null,
+        payment: 50
+      }),
+      expect.objectContaining({
+        id: 1,
+        runningBalance: null,
+        interestAccrued: null,
+        principalPaid: null,
+        payment: null,
+        hasNonFinitePaymentAmount: true
+      })
+    ]);
+  });
+
+  test('recovers ordinary-loan payment history after a valid later manual snapshot', async () => {
+    const loan = {
+      id: 2,
+      initial_balance: 100,
+      loan_type: 'loan'
+    };
+    loanRepository.findById.mockResolvedValue(loan);
+    loanBalanceRepository.getBalanceHistory.mockResolvedValue([
+      { year: 2025, month: 1, remaining_balance: 100, source: 'manual' },
+      { year: 2025, month: 3, remaining_balance: 70, source: 'manual' }
+    ]);
+    loanPaymentRepository.findByLoanOrdered.mockResolvedValue([
+      { id: 4, amount: 10, payment_date: '2025-04-15', notes: null },
+      { id: 3, amount: Infinity, payment_date: '2025-02-15', notes: null }
+    ]);
+
+    const history = await balanceCalculationService.getBalanceHistory(2);
+
+    expect(history).toEqual([
+      expect.objectContaining({ id: 4, runningBalance: 60, payment: 10 }),
+      expect.objectContaining({
+        id: 3,
+        runningBalance: null,
+        payment: null,
+        hasNonFinitePaymentAmount: true
+      })
+    ]);
   });
 
   test('uses most recent snapshot as anchor when snapshots exist', async () => {
@@ -153,7 +271,80 @@ describe('BalanceCalculationService.calculateMortgageBalance', () => {
       }]
     });
 
-    expect(timeline.get(2025 * 12 + 1)).toBe('0');
+    expect(timeline.get(2025 * 12 + 1)).toBeNull();
+  });
+
+  test('marks invalid legacy payment months unknown in timelines loaded from repositories', async () => {
+    const loan = {
+      id: 1,
+      initial_balance: 1000,
+      loan_type: 'mortgage',
+      start_date: '2025-01-01',
+      rate_type: 'variable',
+      fixed_interest_rate: 0
+    };
+    loanBalanceRepository.getBalanceHistory.mockResolvedValue([
+      { year: 2025, month: 1, remaining_balance: 1000, rate: 0, source: 'manual' },
+      { year: 2025, month: 3, remaining_balance: 900, rate: 0, source: 'manual' }
+    ]);
+    loanPaymentRepository.findByLoanOrdered.mockResolvedValue([
+      { id: 1, amount: Infinity, payment_date: '2025-02-15' }
+    ]);
+
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(1, 2025, 3, { loan });
+
+    expect(timeline.get(2025 * 12)).toBe(1000);
+    expect(timeline.get(2025 * 12 + 1)).toBeNull();
+    expect(timeline.get(2025 * 12 + 2)).toBe(900);
+  });
+
+  test('does not trust stale auto snapshots after a non-finite auto snapshot', async () => {
+    const loan = {
+      id: 1,
+      initial_balance: 1000,
+      loan_type: 'mortgage',
+      start_date: '2025-01-01',
+      rate_type: 'variable',
+      fixed_interest_rate: 0
+    };
+    loanBalanceRepository.getBalanceHistory.mockResolvedValue([
+      { year: 2025, month: 1, remaining_balance: 1000, rate: 0, source: 'manual' },
+      { year: 2025, month: 2, remaining_balance: Infinity, rate: 0, source: 'auto' },
+      { year: 2025, month: 3, remaining_balance: 800, exact_remaining_balance: '800', rate: 0, source: 'auto' },
+      { year: 2025, month: 4, remaining_balance: 700, rate: 0, source: 'manual' }
+    ]);
+    loanPaymentRepository.findByLoanOrdered.mockResolvedValue([]);
+
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(1, 2025, 4, { loan });
+
+    expect(timeline.get(2025 * 12)).toBe(1000);
+    expect(timeline.get(2025 * 12 + 1)).toBeNull();
+    expect(timeline.get(2025 * 12 + 2)).toBeNull();
+    expect(timeline.get(2025 * 12 + 3)).toBe(700);
+  });
+
+  test('target-only timelines skip exact auto anchors made stale by invalid history', async () => {
+    const loan = {
+      id: 1,
+      initial_balance: 1000,
+      loan_type: 'mortgage',
+      start_date: '2025-01-01',
+      rate_type: 'variable',
+      fixed_interest_rate: 0
+    };
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(1, 2025, 3, {
+      loan,
+      targetOnly: true,
+      snapshots: [
+        { year: 2025, month: 1, remaining_balance: 1000, rate: 0, source: 'manual' },
+        { year: 2025, month: 2, remaining_balance: null, exact_remaining_balance: null, hasNonFiniteBalance: true, rate: 0, source: 'auto' },
+        { year: 2025, month: 3, remaining_balance: 800, exact_remaining_balance: '800', rate: 0, source: 'auto' },
+      ],
+      monthlyPayments: []
+    });
+
+    expect(timeline.get(2025 * 12 + 1)).toBeNull();
+    expect(timeline.get(2025 * 12 + 2)).toBeNull();
   });
 
   test('falls back to naive calculation when no rate is available', async () => {

@@ -76,6 +76,17 @@ describe('server.js wiring', () => {
       expect(res.body.passwordRequired).toBe(true);
       await request(app).post('/api/auth/login').send({ password: 'wrong-password' }).expect(401);
     });
+
+    test('password changes require the current password even without a bearer token', async () => {
+      await request(app).put('/api/auth/password')
+        .send({ currentPassword: 'wrong-password', newPassword: 'synthetic-replacement' })
+        .expect(401, { error: 'Current password is incorrect' });
+      await request(app).delete('/api/auth/password')
+        .send({ currentPassword: 'wrong-password' })
+        .expect(401, { error: 'Current password is incorrect' });
+      await request(app).get('/api/expenses?year=2026&month=1')
+        .set('Authorization', `Bearer ${accessToken}`).expect(200);
+    });
   });
 
   describe('cross-site guard', () => {

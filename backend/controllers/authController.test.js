@@ -5,6 +5,7 @@ const authService = require('../services/authService');
 const activityLogService = require('../services/activityLogService');
 const logger = require('../config/logger');
 const authRoutes = require('../routes/authRoutes');
+const { errorHandler } = require('../middleware/errorHandler');
 
 jest.mock('../services/authService');
 jest.mock('../services/activityLogService');
@@ -158,5 +159,104 @@ describe('Auth HTTP contract', () => {
       'Auth: Status error',
       expect.objectContaining({ error: 'database secret' })
     );
+  });
+
+  test.each([
+    ['login', () => request(app).post('/api/auth/login').send({ password: 'synthetic-password' }), 'login'],
+    ['refresh', () => request(app).post('/api/auth/refresh').set('Cookie', 'refreshToken=synthetic'), 'refreshAccessToken'],
+    ['password update', () => request(app).put('/api/auth/password').send({ newPassword: 'synthetic-password' }), 'setPassword'],
+    ['password removal', () => request(app).delete('/api/auth/password').send({ currentPassword: 'synthetic-password' }), 'removePassword']
+  ])('preserves explicit server-error responses for %s', async (_name, makeRequest, serviceMethod) => {
+    authService[serviceMethod].mockRejectedValue(
+      Object.assign(new Error('Admin user not found'), { statusCode: 500 })
+    );
+
+    await makeRequest().expect(500, { error: 'Admin user not found' });
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['login', () => request(app).post('/api/auth/login').send({ password: 'synthetic-password' }), 'login', 'Login'],
+    ['refresh', () => request(app).post('/api/auth/refresh').set('Cookie', 'refreshToken=synthetic'), 'refreshAccessToken', 'Refresh'],
+    ['password update', () => request(app).put('/api/auth/password').send({ newPassword: 'synthetic-password' }), 'setPassword', 'Set password'],
+    ['password removal', () => request(app).delete('/api/auth/password').send({ currentPassword: 'synthetic-password' }), 'removePassword', 'Remove password']
+  ])('does not disclose unexpected %s errors', async (_name, makeRequest, serviceMethod, operation) => {
+    authService[serviceMethod].mockRejectedValue(new Error('synthetic internal detail'));
+
+    await makeRequest().expect(500, { error: 'Internal server error' });
+    expect(logger.error).toHaveBeenCalledWith(`Auth: ${operation} error`, { error: 'synthetic internal detail' });
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  test('status ignores explicit status codes and logs unexpected errors', async () => {
+    authService.getAuthStatus.mockRejectedValue(Object.assign(new Error('synthetic internal detail'), { statusCode: 401 }));
+
+    await request(app).get('/api/auth/status').expect(500, { error: 'Internal server error' });
+    expect(logger.error).toHaveBeenCalledWith('Auth: Status error', { error: 'synthetic internal detail' });
+  });
+
+  test('logout ignores explicit status codes and logs unexpected response errors', async () => {
+    const failingApp = express();
+    failingApp.use((_req, res, next) => {
+      res.clearCookie = () => { throw Object.assign(new Error('synthetic internal detail'), { statusCode: 401 }); };
+      next();
+    });
+    failingApp.use('/api/auth', authRoutes);
+
+    await request(failingApp).post('/api/auth/logout').expect(500, { error: 'Internal server error' });
+    expect(logger.error).toHaveBeenCalledWith('Auth: Logout error', { error: 'synthetic internal detail' });
+  });
+
+  test('unexpected errors remain generic in development', async () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    authService.getAuthStatus.mockRejectedValue(new Error('synthetic internal detail'));
+    try {
+      await request(app).get('/api/auth/status').expect(500, { error: 'Internal server error' });
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
+
+  test('logout still clears the cookie if refresh-token revocation fails', async () => {
+    authService.revokeRefreshToken.mockRejectedValue(new Error('synthetic revocation failure'));
+
+    const response = await request(app)
+      .post('/api/auth/logout')
+      .set('Cookie', 'refreshToken=synthetic')
+      .expect(200, { message: 'Logged out' });
+
+    expect(response.headers['set-cookie'][0]).toMatch(/^refreshToken=; Path=\/; Expires=/);
+    expect(logger.error).toHaveBeenCalledWith(
+      'Auth: Failed to revoke refresh token on logout',
+      { error: 'synthetic revocation failure' }
+    );
+    expect(activityLogService.logEvent).toHaveBeenCalledTimes(1);
+  });
+
+  test('a response failure after headers are sent propagates when the error response also fails', async () => {
+    authService.login.mockResolvedValue({ accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh' });
+    const responseError = new Error('synthetic response failure');
+    const headersError = new Error('headers already sent');
+    const postHeadersApp = express();
+    const stderr = jest.spyOn(console, 'error').mockImplementation(() => {});
+    postHeadersApp.use(express.json(), cookieParser(), (_req, res, next) => {
+      res.json = jest.fn().mockImplementation(() => { throw headersError; }).mockImplementationOnce(() => {
+        res.writeHead(200);
+        throw responseError;
+      });
+      next();
+    });
+    postHeadersApp.use('/api/auth', authRoutes);
+    postHeadersApp.use(errorHandler);
+
+    try {
+      await expect(request(postHeadersApp).post('/api/auth/login').send({ password: 'synthetic-password' }))
+        .rejects.toThrow();
+      expect(logger.error).toHaveBeenCalledWith('Auth: Login error', { error: responseError.message });
+      expect(logger.error).toHaveBeenCalledWith('Error occurred:', expect.objectContaining({ message: headersError.message }));
+    } finally {
+      stderr.mockRestore();
+    }
   });
 });

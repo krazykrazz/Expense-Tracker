@@ -34,24 +34,16 @@ const cookieOptions = (req) => ({
  * Requirements: 4.1, 4.2
  */
 async function login(req, res) {
-  try {
-    const { password } = req.body;
+  const { password } = req.body;
 
-    if (!password || typeof password !== 'string') {
-      return res.status(400).json({ error: 'Password is required' });
-    }
-
-    const { accessToken, refreshToken } = await authService.login(password);
-
-    res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, cookieOptions(req));
-    res.json({ accessToken });
-  } catch (error) {
-    if (error.statusCode) {
-      return res.status(error.statusCode).json({ error: error.message });
-    }
-    logger.error('Auth: Login error', { error: error.message });
-    res.status(500).json({ error: 'Internal server error' });
+  if (!password || typeof password !== 'string') {
+    return res.status(400).json({ error: 'Password is required' });
   }
+
+  const { accessToken, refreshToken } = await authService.login(password);
+
+  res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, cookieOptions(req));
+  res.json({ accessToken });
 }
 
 
@@ -65,24 +57,16 @@ async function login(req, res) {
  * Requirements: 4.4, 4.5
  */
 async function refresh(req, res) {
-  try {
-    const token = req.cookies && req.cookies[REFRESH_TOKEN_COOKIE];
+  const token = req.cookies && req.cookies[REFRESH_TOKEN_COOKIE];
 
-    if (!token) {
-      return res.status(401).json({ error: 'Invalid refresh token' });
-    }
-
-    const { accessToken, refreshToken } = await authService.refreshAccessToken(token);
-
-    res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, cookieOptions(req));
-    res.json({ accessToken });
-  } catch (error) {
-    if (error.statusCode) {
-      return res.status(error.statusCode).json({ error: error.message });
-    }
-    logger.error('Auth: Refresh error', { error: error.message });
-    res.status(500).json({ error: 'Internal server error' });
+  if (!token) {
+    return res.status(401).json({ error: 'Invalid refresh token' });
   }
+
+  const { accessToken, refreshToken } = await authService.refreshAccessToken(token);
+
+  res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, cookieOptions(req));
+  res.json({ accessToken });
 }
 
 /**
@@ -92,33 +76,28 @@ async function refresh(req, res) {
  * Requirements: 4.6, 4.10
  */
 async function logout(req, res) {
+  // Stop this session's refresh token from being used again, then clear the cookie
   try {
-    // Stop this session's refresh token from being used again, then clear the cookie
-    try {
-      await authService.revokeRefreshToken(req.cookies && req.cookies[REFRESH_TOKEN_COOKIE]);
-    } catch (revokeError) {
-      logger.error('Auth: Failed to revoke refresh token on logout', { error: revokeError.message });
-    }
-    res.clearCookie(REFRESH_TOKEN_COOKIE, { path: '/' });
-
-    // Log logout event (fire-and-forget)
-    try {
-      activityLogService.logEvent(
-        'auth_logout',
-        'auth',
-        null,
-        "User 'admin' logged out",
-        { username: 'admin' }
-      );
-    } catch (logError) {
-      logger.error('Auth: Failed to log logout event', logError);
-    }
-
-    res.json({ message: 'Logged out' });
-  } catch (error) {
-    logger.error('Auth: Logout error', { error: error.message });
-    res.status(500).json({ error: 'Internal server error' });
+    await authService.revokeRefreshToken(req.cookies && req.cookies[REFRESH_TOKEN_COOKIE]);
+  } catch (revokeError) {
+    logger.error('Auth: Failed to revoke refresh token on logout', { error: revokeError.message });
   }
+  res.clearCookie(REFRESH_TOKEN_COOKIE, { path: '/' });
+
+  // Log logout event (fire-and-forget)
+  try {
+    activityLogService.logEvent(
+      'auth_logout',
+      'auth',
+      null,
+      "User 'admin' logged out",
+      { username: 'admin' }
+    );
+  } catch (logError) {
+    logger.error('Auth: Failed to log logout event', logError);
+  }
+
+  res.json({ message: 'Logged out' });
 }
 
 /**
@@ -129,13 +108,8 @@ async function logout(req, res) {
  * Requirements: 4.3
  */
 async function getStatus(req, res) {
-  try {
-    const status = await authService.getAuthStatus();
-    res.json(status);
-  } catch (error) {
-    logger.error('Auth: Status error', { error: error.message });
-    res.status(500).json({ error: 'Internal server error' });
-  }
+  const status = await authService.getAuthStatus();
+  res.json(status);
 }
 
 /**
@@ -146,22 +120,14 @@ async function getStatus(req, res) {
  * Requirements: 4.1 (via authService)
  */
 async function setPassword(req, res) {
-  try {
-    const { currentPassword, newPassword } = req.body;
+  const { currentPassword, newPassword } = req.body;
 
-    if (!newPassword || typeof newPassword !== 'string') {
-      return res.status(400).json({ error: 'New password is required' });
-    }
-
-    await authService.setPassword(currentPassword || null, newPassword);
-    res.json({ message: 'Password updated' });
-  } catch (error) {
-    if (error.statusCode) {
-      return res.status(error.statusCode).json({ error: error.message });
-    }
-    logger.error('Auth: Set password error', { error: error.message });
-    res.status(500).json({ error: 'Internal server error' });
+  if (!newPassword || typeof newPassword !== 'string') {
+    return res.status(400).json({ error: 'New password is required' });
   }
+
+  await authService.setPassword(currentPassword || null, newPassword);
+  res.json({ message: 'Password updated' });
 }
 
 /**
@@ -172,22 +138,14 @@ async function setPassword(req, res) {
  * Requirements: 4.1 (via authService)
  */
 async function removePassword(req, res) {
-  try {
-    const { currentPassword } = req.body;
+  const { currentPassword } = req.body;
 
-    if (!currentPassword || typeof currentPassword !== 'string') {
-      return res.status(400).json({ error: 'Current password is required' });
-    }
-
-    await authService.removePassword(currentPassword);
-    res.json({ message: 'Password removed' });
-  } catch (error) {
-    if (error.statusCode) {
-      return res.status(error.statusCode).json({ error: error.message });
-    }
-    logger.error('Auth: Remove password error', { error: error.message });
-    res.status(500).json({ error: 'Internal server error' });
+  if (!currentPassword || typeof currentPassword !== 'string') {
+    return res.status(400).json({ error: 'Current password is required' });
   }
+
+  await authService.removePassword(currentPassword);
+  res.json({ message: 'Password removed' });
 }
 
 module.exports = {

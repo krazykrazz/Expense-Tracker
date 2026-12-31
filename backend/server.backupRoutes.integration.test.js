@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const { once } = require('events');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 
@@ -32,6 +33,7 @@ const supertest = require('supertest');
 const app = require('./server');
 const authService = require('./services/authService');
 const backupService = require('./services/backupService');
+const backupFileService = require('./services/backupFileService');
 const archiveUtils = require('./utils/archiveUtils');
 const { getBackupConfigPath, getBackupPath, getInvoicesPath } = require('./config/paths');
 const { initializeDatabase, getDatabase, closeDatabase, DB_PATH } = require('./database/db');
@@ -61,6 +63,14 @@ const readBinary = (res, callback) => {
 const tempFiles = () => fs.readdirSync(isolatedTempDir, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile())
   .map((entry) => entry.name);
+
+/** Directories downloads are built in. They are removed just after the response ends, so wait for that. */
+const downloadDirs = () => fs.readdirSync(isolatedTempDir).filter((name) => name.startsWith('expense-tracker-download'));
+const expectNoDownloadLeft = async () => {
+  for (let i = 0; i < 50 && downloadDirs().length > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(downloadDirs()).toEqual([]);
+  expect(tempFiles()).toEqual([]);
+};
 
 beforeAll(async () => {
   await initializeDatabase();
@@ -99,6 +109,7 @@ describe('backup settings', () => {
 
   test.each([
     ['no body', undefined, 'Backup settings are required'],
+    ['an empty object', {}, 'Backup settings are required'],
     ['a cleared time', { enabled: true, time: '' }, 'Backup time must be a 24-hour time such as 02:00'],
     ['an impossible time', { enabled: true, time: '25:00' }, 'Backup time must be a 24-hour time such as 02:00'],
     ['a folder that is not text', { targetPath: 42 }, 'Backup folder must be a path']
@@ -173,11 +184,44 @@ describe('GET /api/backup', () => {
 
     expect(res.headers['content-type']).toBe('application/gzip');
     expect(res.headers['content-disposition']).toMatch(/^attachment; filename="expense-tracker-backup-v[^"]+\.tar\.gz"$/);
+    expect(res.headers['content-length']).toBe(String(res.body.length));
     const archive = path.join(workDir, 'downloaded.tar.gz');
     fs.writeFileSync(archive, res.body);
     const names = (await archiveUtils.listArchiveContents(archive)).map((entry) => entry.name);
     expect(names).toContain('database/expenses.db');
-    expect(tempFiles()).toEqual([]);
+    await expectNoDownloadLeft();
+  });
+
+  test.each([['If-None-Match', '*'], ['If-Match', '"other"'], ['Range', 'bytes=0-9']])(
+    'sends the complete archive whatever %s asks for', async (header, value) => {
+      const res = await send('get', '/api/backup').set(header, value).buffer(true).parse(readBinary).expect(200);
+
+      expect(res.body.length).toBeGreaterThan(10);
+      expect(res.headers['content-length']).toBe(String(res.body.length));
+    }
+  );
+
+  test('leaves nothing behind when the backup fails', async () => {
+    jest.spyOn(backupService, 'performBackup').mockRejectedValue(new Error('internal detail'));
+
+    await send('get', '/api/backup').expect(500);
+
+    await expectNoDownloadLeft();
+  });
+
+  test('downloads a stopped server left behind are removed at startup, and nothing else is', async () => {
+    const abandoned = [path.join(isolatedTempDir, 'expense-tracker-download'), path.join(isolatedTempDir, 'expense-tracker-download-a1b2c3')];
+    const unrelated = path.join(isolatedTempDir, 'unrelated');
+    for (const dir of [...abandoned, unrelated]) {
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, 'file'), 'content');
+    }
+
+    await backupFileService.removeAbandonedDownloads();
+
+    expect(downloadDirs()).toEqual([]);
+    expect(fs.existsSync(path.join(unrelated, 'file'))).toBe(true);
+    fs.rmSync(unrelated, { recursive: true });
   });
 
   test('two downloads at the same moment each get a complete archive', async () => {
@@ -190,7 +234,7 @@ describe('GET /api/backup', () => {
       fs.writeFileSync(archive, res.body);
       expect(await archiveUtils.verifyArchive(archive)).toMatchObject({ valid: true });
     }
-    expect(tempFiles()).toEqual([]);
+    await expectNoDownloadLeft();
   });
 
   test('answers 500 without a server path when the archive cannot be read', async () => {
@@ -198,7 +242,8 @@ describe('GET /api/backup', () => {
 
     const res = await send('get', '/api/backup').expect(500);
 
-    expect(res.body).toEqual({ error: 'Failed to download backup' });
+    expect(res.body).toEqual({ error: 'Internal server error' });
+    await expectNoDownloadLeft();
   });
 
   describe('interrupted partway', () => {
@@ -224,18 +269,30 @@ describe('GET /api/backup', () => {
       res.on('error', () => {});
       return res;
     };
-    const waitForNoTempFiles = async () => {
-      for (let i = 0; i < 50 && tempFiles().length > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(tempFiles()).toEqual([]);
-    };
-
     test('by the client leaves no temporary file', async () => {
       const res = await startDownload();
       expect(tempFiles()).toHaveLength(1);
 
       res.destroy();
 
-      await waitForNoTempFiles();
+      await expectNoDownloadLeft();
+    });
+
+    test('by the client while queued behind another download leaves no temporary file', async () => {
+      const socket = net.connect(server.address().port, '127.0.0.1');
+      socket.on('error', () => {});
+      const request = 'GET /api/backup HTTP/1.1\r\nHost: localhost\r\n\r\n';
+      socket.write(request + request);
+      // Never read, so the first response stays in progress and the second one waits for its turn
+      socket.pause();
+      const built = () => downloadDirs().filter((dir) => fs.readdirSync(path.join(isolatedTempDir, dir)).some((name) => name.endsWith('.tar.gz')));
+      for (let i = 0; i < 100 && built().length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(built()).toHaveLength(2);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+
+      socket.destroy();
+
+      await expectNoDownloadLeft();
     });
 
     test('by a read error closes the connection, so the browser does not keep a truncated backup', async () => {
@@ -257,7 +314,7 @@ describe('GET /api/backup', () => {
       await new Promise((resolve) => res.once('close', resolve));
 
       expect(res.complete).toBe(false);
-      await waitForNoTempFiles();
+      await expectNoDownloadLeft();
     });
   });
 });

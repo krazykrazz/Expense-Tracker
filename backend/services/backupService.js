@@ -104,7 +104,8 @@ class BackupService {
    * @throws {Error} 400 when the settings can't be used; nothing is saved then
    */
   updateConfig(newConfig) {
-    if (!newConfig) {
+    // A request without a body can arrive as an empty object
+    if (!newConfig || Object.keys(newConfig).length === 0) {
       throw fail('Backup settings are required', 400);
     }
     if (newConfig.time !== undefined && !isValidTime(newConfig.time)) {

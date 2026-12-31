@@ -1,3 +1,6 @@
+const fs = require('fs');
+const path = require('path');
+const { pipeline } = require('stream');
 const backupService = require('../services/backupService');
 const backupFileService = require('../services/backupFileService');
 const logger = require('../config/logger');
@@ -35,30 +38,25 @@ const performManualBackup = asyncHandler(async (req, res) => {
 });
 
 /** Settles once the archive no longer needs to exist: it was sent, or the client went away. */
-const sendArchive = (res, { directory, filename }) =>
-  new Promise((resolve, reject) => {
-    const options = {
-      root: directory,
-      headers: {
-        'Content-Type': 'application/gzip',
-        'Content-Disposition': `attachment; filename="${filename}"`
-      },
-      // Each download is a newly built archive: there is nothing to cache, revalidate or resume
-      acceptRanges: false,
-      cacheControl: false,
-      etag: false,
-      lastModified: false
-    };
-    res.sendFile(filename, options, (error) => {
+const sendArchive = async (res, { directory, filename }) => {
+  const archivePath = path.join(directory, filename);
+  // Also reports a missing archive while an error response is still possible
+  const { size } = await fs.promises.stat(archivePath);
+  res.setHeader('Content-Type', 'application/gzip');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Content-Length', size);
+
+  // Not res.sendFile: it answers conditional requests with 304 or 412, and never settles for a pipelined request
+  // cancelled before its turn, which would leave the archive behind
+  await new Promise((resolve, reject) => {
+    pipeline(fs.createReadStream(archivePath), res, (error) => {
       if (!error) return resolve();
-      if (error.code === 'ECONNABORTED') {
-        logger.info('Backup download was cancelled');
-        return resolve();
-      }
-      logger.error('Error sending backup file:', error);
-      return reject(fail('Failed to download backup', 500));
+      if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') return reject(error);
+      logger.info('Backup download was cancelled');
+      return resolve();
     });
   });
+};
 
 /**
  * Download comprehensive backup archive (tar.gz with database, invoices, config)

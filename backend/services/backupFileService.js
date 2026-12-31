@@ -15,6 +15,8 @@ const backupService = require('./backupService');
  * restore starts from. Making the backup and restoring it are backupService's work.
  */
 
+const DOWNLOAD_DIR_PREFIX = 'expense-tracker-download';
+
 /** A leftover temporary file is worth a warning, but must not turn a finished download or restore into an error. */
 const removeTemporary = (target) =>
   fs.promises.rm(target, { recursive: true, force: true, maxRetries: 3 }).catch((error) => {
@@ -29,13 +31,23 @@ const removeTemporary = (target) =>
  * @returns {Promise<T>}
  */
 async function withTemporaryBackup(use) {
-  const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'expense-tracker-download-'));
+  const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), `${DOWNLOAD_DIR_PREFIX}-`));
   try {
     const { filename } = await backupService.performBackup(directory);
     return await use({ directory, filename });
   } finally {
     await removeTemporary(directory);
   }
+}
+
+/**
+ * Remove downloads the previous run was stopped in the middle of: each is a full copy of the user's data. Call it at
+ * startup only, because it would remove a download in progress too.
+ */
+async function removeAbandonedDownloads() {
+  const names = await fs.promises.readdir(os.tmpdir());
+  const abandoned = names.filter((name) => name.startsWith(DOWNLOAD_DIR_PREFIX));
+  await Promise.all(abandoned.map((name) => removeTemporary(path.join(os.tmpdir(), name))));
 }
 
 async function restoreUploadedArchive(uploadedPath) {
@@ -124,4 +136,4 @@ async function restoreStoredBackup(filename) {
   return backupService.restoreBackup(archivePath);
 }
 
-module.exports = { withTemporaryBackup, restoreUploadedBackup, restoreStoredBackup };
+module.exports = { withTemporaryBackup, removeAbandonedDownloads, restoreUploadedBackup, restoreStoredBackup };

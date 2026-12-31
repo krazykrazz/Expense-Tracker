@@ -281,13 +281,23 @@ Past confirmed-true patterns on THIS repo:
   a keepalive `write()` returning `false` removes the client from the broadcast registry but does not close its
   response. Backpressure is not itself a closed connection; check that a removed client reconnects. A failed
   initial write also occurs after registration but before cleanup listeners are attached → P2.2.
+- **`setTimeout` with a computed `NaN` delay runs at once** (found 2026-12, P1-E backup): a cleared backup time was saved
+  as `''`, the next run became an invalid date, and a scheduler that re-arms itself then looped about 90 times a second.
+  Validate a stored time or interval both when it is saved and when it is loaded.
+- **Streaming a temporary file with `pipe`** (found 2026-12, P1-E backup): cleanup on the read stream's `end` never runs
+  when the client disconnects, and its `error` handler answered with `res.status(500)` after the headers were sent, an
+  uncaught `ERR_HTTP_HEADERS_SENT`. Use `stream.pipeline` and remove the file in `finally`. `res.sendFile` is not a
+  substitute: it honours conditional headers even with `etag: false`, and its callback never runs for a pipelined
+  request cancelled before its turn. Test with a file larger than the socket buffers, or the transfer finishes before
+  the disconnect.
 Past confirmed-false patterns (subagent hallucinations on THIS repo):
 - "`findCreditCards().connected` counts a file-only card as bank-connected" — TRUE but harmless: `connected`
   only drives a hint ("its credit links when it arrives"), and the credit does arrive via the file import
   and `autoLink`. Check what a flag drives before calling it a bug.
 - Backend test failures in `backupService.activityLog.integration.test.js` when run with
   `npm test -- --testPathPatterns ...`: environmental, they fail on a clean tree too. Backup suites need
-  `npm run test:backup:ci` (SKIP_TEST_DB); `test:unit:parallel` excludes them. Compare against `git stash` first.
+  `npm run test:backup:ci` (SKIP_TEST_DB). `test:unit:parallel` runs them against one shared database file, so a
+  different few fail each time. Compare against `git stash` first.
 - "Duplicate `findById()` in `loanPaymentRepository.js`" — FALSE, there is only
   one `findById()` (line 98). The two methods at lines 47/68 are `findByLoan` and
   `findByLoanOrdered` (different methods). Always verify method names.

@@ -38,6 +38,7 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const { logPlaidStatus } = require('./config/plaid');
 const plaidSettingsService = require('./services/plaidSettingsService');
 const backupService = require('./services/backupService');
+const backupFileService = require('./services/backupFileService');
 const authService = require('./services/authService');
 const activityLogService = require('./services/activityLogService');
 const sseService = require('./services/sseService');
@@ -341,6 +342,12 @@ if (shouldStartRuntime) {
       await plaidSettingsService.load();
     } catch (error) {
       logger.error('Loading Plaid settings failed during startup (non-blocking):', error);
+    }
+
+    try {
+      await backupFileService.removeAbandonedDownloads();
+    } catch (error) {
+      logger.error('Removing abandoned backup downloads failed during startup (non-blocking):', error);
     }
 
     httpServer = app.listen(PORT, '0.0.0.0', () => {

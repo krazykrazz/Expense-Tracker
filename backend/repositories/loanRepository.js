@@ -3,8 +3,9 @@ const {
   maxZeroMoneyExact, subtractMoneyExact, sumMoneyExact, isFiniteMoneyAmount
 } = require('../utils/money');
 const {
-  invalidMortgageSnapshotSql, latestValidManualJoinSql, settledPaymentSql, validExactBalanceSql
+  invalidMortgageSnapshotSql, latestValidManualJoinSql, validExactBalanceSql
 } = require('./loanRepositoryHistorySql');
+const { parsePaymentRecords, paymentRecordsSql } = require('./loanRepositoryPaymentRecords');
 
 class LoanRepository {
   /**
@@ -335,61 +336,17 @@ class LoanRepository {
       }
       const loanData = loans.get(loan.id);
       if (paymentRecordsText != null) {
-        const [paymentCount, ...records] = paymentRecordsText.split(',');
-        const parseRecords = (anchorYear, anchorMonth, cutoffDate = null) => {
-          const anchorDate = anchorYear == null
-            ? null
-            : `${anchorYear}-${String(anchorMonth).padStart(2, '0')}-31`;
-          const latestValidManualIndex = latestValidManualIndices.get(loan.id);
-          const manualAnchorDate = latestValidManualIndex == null ? null :
-            `${Math.floor(latestValidManualIndex / 12)}-${String((latestValidManualIndex % 12) + 1).padStart(2, '0')}-31`;
-          const amounts = [];
-          const monthlyAmounts = new Map();
-          let hasInvalidAmount = records.length !== Number(paymentCount);
-          let hasInvalidSinceManualAnchor = records.length !== Number(paymentCount);
-          for (const record of records) {
-            const separator = record.indexOf(':');
-            if (separator < 0) {
-              hasInvalidAmount = true;
-              hasInvalidSinceManualAnchor = true;
-              break;
-            }
-            const recordDate = record.slice(0, separator);
-            if (cutoffDate && recordDate > cutoffDate) continue;
-            const amountText = record.slice(separator + 1);
-            const numericAmount = isFiniteMoneyAmount(amountText) ? Number(amountText) : NaN;
-            if (!Number.isFinite(numericAmount)) {
-              if (!manualAnchorDate || recordDate > manualAnchorDate) {
-                hasInvalidSinceManualAnchor = true;
-              }
-              if (anchorDate && recordDate <= anchorDate) continue;
-              hasInvalidAmount = true;
-              continue;
-            }
-            if (anchorDate && recordDate <= anchorDate) continue;
-            const amount = String(numericAmount);
-            amounts.push(amount);
-            const paymentMonth = recordDate.slice(0, 7);
-            if (!monthlyAmounts.has(paymentMonth)) monthlyAmounts.set(paymentMonth, []);
-            monthlyAmounts.get(paymentMonth).push(amount);
-          }
-          return {
-            hasInvalidAmount,
-            hasInvalidSinceManualAnchor,
-            amounts,
-            payments: [...monthlyAmounts].map(([paymentMonth, monthlyAmountsForLoan]) => ({
-              amount: sumMoneyExact(monthlyAmountsForLoan),
-              payment_date: `${paymentMonth}-01`
-            }))
-          };
-        };
-        const parsedPayments = parseRecords(loan.anchorYear, loan.anchorMonth);
+        const latestManualIndex = latestValidManualIndices.get(loan.id);
+        const parsedPayments = parsePaymentRecords(paymentRecordsText, {
+          anchorYear: loan.anchorYear, anchorMonth: loan.anchorMonth, latestManualIndex
+        });
         const calculationPayments = calculationDate
-          ? parseRecords(
-            loanData.calculationAnchorYear,
-            loanData.calculationAnchorMonth,
-            calculationDate
-          )
+          ? parsePaymentRecords(paymentRecordsText, {
+            anchorYear: loanData.calculationAnchorYear,
+            anchorMonth: loanData.calculationAnchorMonth,
+            latestManualIndex,
+            cutoffDate: calculationDate
+          })
           : parsedPayments;
         if (parsedPayments.hasInvalidAmount) {
           loanData.hasNonFinitePaymentAmount = true;
@@ -713,15 +670,7 @@ class LoanRepository {
           lb.year as anchorYear,
           lb.month as anchorMonth,
           ${calculationAnchorColumns}
-          (
-            SELECT COUNT(*) || ',' || GROUP_CONCAT(lp.payment_date || ':' ||
-              CASE WHEN typeof(lp.amount) IN ('integer', 'real')
-                THEN printf('%!.17g', lp.amount) ELSE 'INVALID' END, ',')
-            FROM loan_payments lp
-            WHERE lp.loan_id = l.id
-              AND lp.payment_date <= ?
-              AND NOT ${settledPaymentSql('lp', sameCalculationMonth ? ['lb'] : ['lb', 'calculation_lb'])}
-          ) as paymentRecordsText,
+          ${paymentRecordsSql(sameCalculationMonth ? ['lb'] : ['lb', 'calculation_lb'])} as paymentRecordsText,
           COALESCE((
             SELECT requested_rate.rate
             FROM loan_balances requested_rate

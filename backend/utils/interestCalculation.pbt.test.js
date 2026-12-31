@@ -17,7 +17,8 @@
 
 const fc = require('fast-check');
 const { pbtOptions } = require('../test/pbtArbitraries');
-const { calculateMonthlyInterest } = require('./interestCalculation');
+const { calculateMonthlyInterest, periodicRate } = require('./interestCalculation');
+const { multiplyMoneyExact, round2 } = require('./money');
 const mortgageInsightsService = require('../services/mortgageInsightsService');
 
 describe('Interest Calculation Utility Property Tests', () => {
@@ -101,5 +102,32 @@ describe('Interest Calculation Utility Property Tests', () => {
         pbtOptions()
       );
     });
+  });
+
+  test('fixed-rate interest is the exact product rounded to the cent', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 5_000_000_000 }),
+        fc.integer({ min: 1, max: 1500 }),
+        (balanceCents, rateHundredths) => {
+          const balance = balanceCents / 100;
+          const rate = rateHundredths / 100;
+          expect(calculateMonthlyInterest(balance, rate, 'fixed'))
+            .toBe(round2(multiplyMoneyExact(balance, periodicRate(rate, 12, 'fixed'))));
+        }
+      ),
+      pbtOptions()
+    );
+  });
+
+  test('nominal interest of exactly half a cent rounds up', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 5_000_000 }), (wholeCents) => {
+        // At 12% a year one month is 1% of the balance, so every odd multiple of 50 cents ends on a half cent.
+        const balance = (2 * wholeCents + 1) / 2;
+        expect(calculateMonthlyInterest(balance, 12)).toBe((wholeCents + 1) / 100);
+      }),
+      pbtOptions()
+    );
   });
 });

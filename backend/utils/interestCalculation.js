@@ -1,5 +1,21 @@
 const { multiplyMoneyExact, round2 } = require('./money');
 
+// Below this many cents the error of a few floating-point operations stays under HALF_CENT_MARGIN.
+const MAX_FAST_CENTS = 1e8;
+const HALF_CENT_MARGIN = 1e-6;
+
+/**
+ * Round an approximate cent amount when its error can't change the result.
+ * Replaying a mortgage does this for every month, and exact arithmetic is much slower.
+ * @returns {number|null} Dollars, or null when the amount is too close to a half cent (or too large) to tell
+ */
+function roundUnambiguousCents(approximateCents) {
+  const distanceFromHalf = Math.abs(approximateCents - Math.floor(approximateCents) - 0.5);
+  return approximateCents < MAX_FAST_CENTS && distanceFromHalf > HALF_CENT_MARGIN
+    ? Math.round(approximateCents) / 100
+    : null;
+}
+
 function nominalMonthlyInterest(balance, annualRate) {
   const product = multiplyMoneyExact(balance, annualRate);
   const [whole, fraction = ''] = String(product).split('.');
@@ -42,10 +58,12 @@ function calculateMonthlyInterest(balance, annualRate, rateType = null) {
   if (!balance || balance <= 0 || !annualRate || annualRate <= 0) {
     return 0;
   }
-  if (rateType !== 'fixed') {
-    return nominalMonthlyInterest(balance, annualRate);
-  }
-  return Number(round2(multiplyMoneyExact(balance, periodicRate(annualRate, 12, rateType))));
+  const monthlyRate = periodicRate(annualRate, 12, rateType);
+  const roundedInterest = roundUnambiguousCents(Number(balance) * monthlyRate * 100);
+  if (roundedInterest !== null) return roundedInterest;
+  return rateType === 'fixed'
+    ? round2(multiplyMoneyExact(balance, monthlyRate))
+    : nominalMonthlyInterest(balance, annualRate);
 }
 
 module.exports = { calculateMonthlyInterest, periodicRate };

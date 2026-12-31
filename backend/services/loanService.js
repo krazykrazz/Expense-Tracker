@@ -6,7 +6,10 @@ const { validateNumber, validateString } = require('../utils/validators');
 const activityLogService = require('./activityLogService');
 const balanceCalculationService = require('./balanceCalculationService');
 const logger = require('../config/logger');
-const { round2, sumMoneyExact } = require('../utils/money');
+const { calculateMonthlyInterest } = require('../utils/interestCalculation');
+const {
+  round2, sumMoneyExact, subtractMoneyExact, maxZeroMoneyExact
+} = require('../utils/money');
 
 class LoanService {
   /**
@@ -485,14 +488,56 @@ class LoanService {
     const targetIndex = year * 12 + month - 1;
     const now = new Date();
     const currentIndex = now.getFullYear() * 12 + now.getMonth();
+    const timelineIndex = Math.min(targetIndex, currentIndex);
+    const timelineYear = Math.floor(timelineIndex / 12);
+    const timelineMonth = (timelineIndex % 12) + 1;
     const displayLoans = activeLoans.map(loan => {
-      const { anchorSource, anchorYear, anchorMonth, ...displayLoan } = loan;
+      const {
+        anchorBalance,
+        anchorHasExactBalance,
+        anchorSource,
+        anchorYear,
+        anchorMonth,
+        paymentsAfterAnchor,
+        ...displayLoan
+      } = loan;
+      const anchorIndex = anchorYear == null ? null : anchorYear * 12 + anchorMonth - 1;
+      const anchorDistance = anchorIndex == null ? null : timelineIndex - anchorIndex;
+      const trustedAnchor = anchorSource === 'manual' || anchorHasExactBalance;
+      const futureManualAnchor = anchorSource === 'manual' &&
+        anchorYear * 12 + anchorMonth - 1 > currentIndex;
+      const canCalculateFromAnchor = loan.loan_type === 'mortgage' &&
+        !futureManualAnchor &&
+        trustedAnchor &&
+        (anchorDistance === 0 || anchorDistance === 1);
+      if (canCalculateFromAnchor) {
+        let currentBalance = anchorBalance;
+        if (anchorDistance === 1) {
+          const monthlyPayments = paymentsAfterAnchor
+            .filter(payment => payment.payment_date.slice(0, 7) ===
+              `${timelineYear}-${String(timelineMonth).padStart(2, '0')}`)
+            .map(payment => payment.amount);
+          const interest = calculateMonthlyInterest(
+            anchorBalance, loan.currentRate, loan.rate_type
+          );
+          currentBalance = maxZeroMoneyExact(subtractMoneyExact(
+            sumMoneyExact([anchorBalance, interest]),
+            sumMoneyExact(monthlyPayments)
+          ));
+        }
+        return {
+          loan: displayLoan,
+          needsMortgageTimeline: false,
+          currentBalance
+        };
+      }
       return {
         loan: displayLoan,
         needsMortgageTimeline: loan.loan_type === 'mortgage' &&
-          targetIndex <= currentIndex &&
-          !(anchorSource === 'manual' && anchorYear === year && anchorMonth === month) &&
-          (anchorSource === 'auto' || Number(loan.currentRate) > 0)
+          !futureManualAnchor &&
+          (targetIndex > currentIndex ||
+            (!(anchorSource === 'manual' && anchorYear === year && anchorMonth === month) &&
+              (anchorSource === 'auto' || Number(loan.currentRate) > 0)))
       };
     });
     const coveredMortgages = displayLoans.filter(entry => entry.needsMortgageTimeline);
@@ -501,10 +546,10 @@ class LoanService {
       const loanIds = coveredMortgages.map(({ loan }) => loan.id);
       const [snapshots, monthlyPayments] = await Promise.all([
         loanBalanceRepository.getAllSnapshotsWithLoanStatus({
-          loanIds, throughYear: year, throughMonth: month
+          loanIds, throughYear: timelineYear, throughMonth: timelineMonth
         }),
         loanPaymentRepository.getMonthlyTotalsByLoanForBalance({
-          loanIds, throughYear: year, throughMonth: month
+          loanIds, throughYear: timelineYear, throughMonth: timelineMonth
         })
       ]);
       const mortgageData = new Map(coveredMortgages.map(({ loan }) => [
@@ -520,14 +565,15 @@ class LoanService {
       const timelines = await Promise.all([...mortgageData].map(async ([loanId, data]) => [
         loanId,
         await balanceCalculationService.getMortgageBalanceTimeline(
-          loanId, year, month, data
+          loanId, timelineYear, timelineMonth, { ...data, targetOnly: true }
         )
       ]));
       for (const [loanId, timeline] of timelines) mortgageTimelines.set(loanId, timeline);
     }
 
-    return displayLoans.map(({ loan }) => {
-      const currentBalance = mortgageTimelines.get(loan.id)?.get(targetIndex) ?? loan.currentBalance;
+    return displayLoans.map(({ loan, currentBalance: calculatedBalance }) => {
+      const currentBalance = calculatedBalance ??
+        mortgageTimelines.get(loan.id)?.get(timelineIndex) ?? loan.currentBalance;
       return {
         ...loan,
         currentBalance,

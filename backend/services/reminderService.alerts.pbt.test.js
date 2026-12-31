@@ -326,6 +326,7 @@ function createLoanBalancesTable(db) {
         year INTEGER NOT NULL,
         month INTEGER NOT NULL,
         remaining_balance REAL NOT NULL CHECK(remaining_balance >= 0),
+        exact_remaining_balance TEXT,
         rate REAL DEFAULT 0 CHECK(rate >= 0),
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP,

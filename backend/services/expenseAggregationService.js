@@ -1,7 +1,10 @@
 const expenseRepository = require('../repositories/expenseRepository');
 const fixedExpenseRepository = require('../repositories/fixedExpenseRepository');
+const loanBalanceRepository = require('../repositories/loanBalanceRepository');
+const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const loanService = require('./loanService');
-const { round2 } = require('../utils/money');
+const balanceCalculationService = require('./balanceCalculationService');
+const { round2, sumMoneyExact, subtractMoneyExact } = require('../utils/money');
 const investmentService = require('./investmentService');
 const allocationService = require('./allocationService');
 const budgetService = require('./budgetService');
@@ -193,11 +196,16 @@ class ExpenseAggregationService {
 
     // Calculate net worth components
     // An RESP is money set aside for the children, so it is not part of net worth
-    const totalAssets = yearEndInvestments
+    const exactTotalAssets = sumMoneyExact(yearEndInvestments
       .filter(inv => !investmentService.EXCLUDED_FROM_NET_WORTH.includes(inv.investment_type))
-      .reduce((sum, inv) => sum + inv.value, 0);
-    const totalLiabilities = yearEndLoans.reduce((sum, loan) => sum + loan.remaining_balance, 0);
-    const netWorth = totalAssets - totalLiabilities;
+      .map(inv => inv.value));
+    const reconstructedYearEndLoans = await this._reconstructAutoMortgageBalances(yearEndLoans, year);
+    const exactTotalLiabilities = sumMoneyExact(reconstructedYearEndLoans.map(
+      loan => loan.exact_remaining_balance ?? loan.remaining_balance
+    ));
+    const totalAssets = round2(exactTotalAssets);
+    const totalLiabilities = round2(exactTotalLiabilities);
+    const netWorth = round2(subtractMoneyExact(exactTotalAssets, exactTotalLiabilities));
 
     // Build summary from fetched data
     const summary = this._buildAnnualSummary(
@@ -289,7 +297,8 @@ class ExpenseAggregationService {
     return new Promise((resolve, reject) => {
       // Try to get December balances first
       const decemberQuery = `
-        SELECT lb.*, l.name as loan_name
+        SELECT lb.*, l.name as loan_name, l.loan_type, l.initial_balance, l.start_date,
+               l.rate_type, l.fixed_interest_rate
         FROM loan_balances lb
         JOIN loans l ON lb.loan_id = l.id
         WHERE lb.year = ? AND lb.month = 12
@@ -310,7 +319,8 @@ class ExpenseAggregationService {
         
         // Otherwise, get the most recent balance for each loan in that year
         const fallbackQuery = `
-          SELECT lb.*, l.name as loan_name
+          SELECT lb.*, l.name as loan_name, l.loan_type, l.initial_balance, l.start_date,
+                 l.rate_type, l.fixed_interest_rate
           FROM loan_balances lb
           JOIN loans l ON lb.loan_id = l.id
           WHERE lb.year = ?
@@ -331,6 +341,56 @@ class ExpenseAggregationService {
           resolve(fallbackRows || []);
         });
       });
+    });
+  }
+
+  async _reconstructAutoMortgageBalances(yearEndLoans, year) {
+    const autoMortgages = yearEndLoans.filter(loan =>
+      loan.loan_type === 'mortgage' && loan.source === 'auto'
+    );
+    if (autoMortgages.length === 0) return yearEndLoans;
+
+    const loanIds = autoMortgages.map(loan => loan.loan_id);
+    const [snapshots, monthlyPayments] = await Promise.all([
+      loanBalanceRepository.getAllSnapshotsWithLoanStatus({
+        loanIds, throughYear: year, throughMonth: 12
+      }),
+      loanPaymentRepository.getMonthlyTotalsByLoanForBalance({
+        loanIds, throughYear: year, throughMonth: 12
+      })
+    ]);
+
+    const mortgageData = new Map(autoMortgages.map(loan => [loan.loan_id, {
+      loan: {
+        id: loan.loan_id,
+        loan_type: loan.loan_type,
+        initial_balance: loan.initial_balance,
+        start_date: loan.start_date,
+        rate_type: loan.rate_type,
+        fixed_interest_rate: loan.fixed_interest_rate
+      },
+      snapshots: [],
+      monthlyPayments: []
+    }]));
+    for (const snapshot of snapshots) {
+      mortgageData.get(snapshot.loan_id)?.snapshots.push(snapshot);
+    }
+    for (const payment of monthlyPayments) {
+      mortgageData.get(payment.loan_id)?.monthlyPayments.push(payment);
+    }
+
+    const timelines = new Map();
+    for (const loan of autoMortgages) {
+      const data = mortgageData.get(loan.loan_id);
+      timelines.set(loan.loan_id, await balanceCalculationService.getMortgageBalanceTimeline(
+        loan.loan_id, year, loan.month, data
+      ));
+    }
+
+    return yearEndLoans.map(loan => {
+      if (!timelines.has(loan.loan_id)) return loan;
+      const exactBalance = timelines.get(loan.loan_id).get(year * 12 + loan.month - 1);
+      return exactBalance === undefined ? loan : { ...loan, exact_remaining_balance: exactBalance };
     });
   }
 

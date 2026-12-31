@@ -128,7 +128,9 @@ class LoanPaymentService {
     let calculatedValue = null;
     if (await this.recomputeMortgageBalances(loan, paymentDate) !== null) {
       const computed = await loanBalanceRepository.findByLoanAndMonth(loan.id, year, month);
-      calculatedValue = computed ? computed.remaining_balance : null;
+      calculatedValue = computed
+        ? Number(computed.exact_remaining_balance ?? computed.remaining_balance)
+        : null;
     }
 
     const snapshots = await loanBalanceRepository.getBalanceHistory(loan.id);
@@ -263,7 +265,7 @@ class LoanPaymentService {
       amount: paymentData.amount,
       payment_date: paymentData.payment_date,
       notes: paymentData.notes || null
-    });
+    }, { preserveAmount: paymentData.amount === existingPayment.amount });
 
     // Rebuild from the earlier of the old and new dates: both months' balances change
     const earliestDate = existingPayment.payment_date < paymentData.payment_date

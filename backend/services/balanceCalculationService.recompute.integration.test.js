@@ -255,6 +255,56 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     }));
   });
 
+  test('preserves the first rate effective month when editing an earlier auto snapshot', async () => {
+    await runSql(db, 'UPDATE loan_balances SET rate = 5 WHERE loan_id = ? AND year = ? AND month = ?', [
+      loanId, ym(-6).year, ym(-6).month
+    ]);
+    for (let offset = -5; offset <= 0; offset++) {
+      const { year, month } = ym(offset);
+      await loanBalanceRepository.upsertAuto({
+        loan_id: loanId,
+        year,
+        month,
+        remaining_balance: INITIAL,
+        rate: offset >= -2 ? 6 : 5
+      });
+    }
+
+    const editedMonth = ym(-4);
+    const editedSnapshot = await snapshotAt(-4);
+    const before = await balanceCalculationService.getMortgageBalanceTimeline(
+      loanId, editedMonth.year, editedMonth.month
+    );
+    const editedBalance = round(Number(before.get(editedMonth.year * 12 + editedMonth.month - 1)));
+
+    await loanBalanceService.updateBalance(editedSnapshot.id, {
+      loan_id: loanId,
+      year: editedMonth.year,
+      month: editedMonth.month,
+      remaining_balance: editedBalance,
+      rate: 7
+    });
+
+    const through = ym(-3);
+    const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+      loanId, through.year, through.month
+    );
+    let expected = INITIAL;
+    for (let offset = -5; offset <= -3; offset++) {
+      const rate = offset === -5 ? 5 : 7;
+      expected += calculateMonthlyInterest(expected, rate, 'variable');
+    }
+    expect(Number(timeline.get(through.year * 12 + through.month - 1))).toBe(round(expected));
+
+    const actualTransitionMonth = ym(-2);
+    const afterTransition = await balanceCalculationService.getMortgageBalanceTimeline(
+      loanId, actualTransitionMonth.year, actualTransitionMonth.month
+    );
+    expected += calculateMonthlyInterest(expected, 6, 'variable');
+    expect(Number(afterTransition.get(actualTransitionMonth.year * 12 + actualTransitionMonth.month - 1)))
+      .toBe(round(expected));
+  });
+
   test('rate update without a current-month row creates it at the calculated balance; a later payment that month is subtracted', async () => {
     // Manual anchor last month, written directly so no rebuild has created the current month
     const last = ym(-1);

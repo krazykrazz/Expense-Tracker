@@ -11,7 +11,15 @@ const logger = require('../config/logger');
 
 const monthStart = (year, month) => `${year}-${String(month).padStart(2, '0')}-01`;
 const nextMonthStart = (year, month) => (month === 12 ? monthStart(year + 1, 1) : monthStart(year, month + 1));
-const roundedBalanceEntry = (entry) => entry && ({ ...entry, remaining_balance: round2(entry.remaining_balance) });
+const roundedBalanceEntry = (entry) => {
+  if (!entry) return entry;
+  const result = {
+    ...entry,
+    remaining_balance: round2(entry.exact_remaining_balance ?? entry.remaining_balance)
+  };
+  delete result.exact_remaining_balance;
+  return result;
+};
 
 class LoanBalanceService {
   /**
@@ -21,9 +29,9 @@ class LoanBalanceService {
    * @param {string} fromDate - First affected date (YYYY-MM-DD)
    * @returns {Promise<void>}
    */
-  async recomputeMortgage(loanId, fromDate) {
+  async recomputeMortgage(loanId, fromDate, rateChangeOverrides = null) {
     try {
-      await balanceCalculationService.recomputeMortgageSnapshots(loanId, fromDate);
+      await balanceCalculationService.recomputeMortgageSnapshots(loanId, fromDate, rateChangeOverrides);
     } catch (err) {
       logger.warn('Failed to recompute mortgage balances after snapshot change', { loanId, error: err.message });
     }
@@ -57,13 +65,30 @@ class LoanBalanceService {
     this.validateBalanceEntry(data);
 
     const previous = await loanBalanceRepository.findByLoanAndMonth(data.loan_id, data.year, data.month);
+    const loan = await loanRepository.findById(data.loan_id);
+    const previousHistory = loan?.loan_type === 'mortgage'
+      ? await loanBalanceRepository.getBalanceHistory(data.loan_id)
+      : null;
+    let previousBalance = previous?.exact_remaining_balance ?? previous?.remaining_balance;
+    if (preserveUnchangedBalance && previous?.source === 'auto') {
+      const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+        data.loan_id, data.year, data.month
+      );
+      previousBalance = timeline.get(data.year * 12 + data.month - 1) ?? previousBalance;
+    }
     const unchangedBalance = preserveUnchangedBalance && previous &&
-      round2(previous.remaining_balance) === data.remaining_balance;
+      round2(previousBalance) === data.remaining_balance;
+    const exactRemainingBalance = unchangedBalance
+      ? (previous.exact_remaining_balance ?? (
+        previous.source === 'auto' ? String(previousBalance) : null
+      ))
+      : null;
     const balanceData = {
       loan_id: data.loan_id,
       year: data.year,
       month: data.month,
       remaining_balance: unchangedBalance ? previous.remaining_balance : data.remaining_balance,
+      exact_remaining_balance: exactRemainingBalance,
       rate: data.rate,
       source: 'manual'
     };
@@ -72,7 +97,6 @@ class LoanBalanceService {
     
     // Activity logging (fire-and-forget)
     try {
-      const loan = await loanRepository.findById(data.loan_id);
       const loanName = loan ? loan.name : 'Unknown';
       activityLogService.logEvent(
         'loan_balance_updated',
@@ -94,7 +118,22 @@ class LoanBalanceService {
     await this.recalculateEstimatedMonths(data.loan_id);
 
     // A user-entered mortgage balance anchors the months after it
-    await this.recomputeMortgage(data.loan_id, nextMonthStart(data.year, data.month));
+    let rateChangeOverrides = null;
+    if (previousHistory) {
+      const changes = new Map(
+        balanceCalculationService.getMortgageRateChanges(previousHistory)
+          .map(({ year, month, rate }) => [`${year}-${month}`, { year, month, rate }])
+      );
+      changes.set(`${data.year}-${data.month}`, {
+        year: data.year,
+        month: data.month,
+        rate: data.rate
+      });
+      rateChangeOverrides = [...changes.values()];
+    }
+    await this.recomputeMortgage(
+      data.loan_id, nextMonthStart(data.year, data.month), rateChangeOverrides
+    );
     
     return roundedBalanceEntry(result);
   }
@@ -108,26 +147,45 @@ class LoanBalanceService {
   async updateBalance(id, data) {
     this.validateBalanceEntry(data);
     const previous = await loanBalanceRepository.findById(id);
+    const rateHistoryChanged = previous && (
+      previous.rate !== data.rate ||
+      Number(previous.year) !== Number(data.year) ||
+      Number(previous.month) !== Number(data.month)
+    );
+    const previousHistory = rateHistoryChanged
+      ? await loanBalanceRepository.getBalanceHistory(previous.loan_id)
+      : null;
 
     const sameMonth = previous &&
       previous.year === data.year &&
       previous.month === data.month;
-    let previousBalance = previous?.remaining_balance;
-    if (sameMonth && previous.source === 'auto') {
+    let previousBalance = previous
+      ? previous.exact_remaining_balance ?? previous.remaining_balance
+      : undefined;
+    if (previous?.source === 'auto') {
       const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
-        previous.loan_id, data.year, data.month
+        previous.loan_id, previous.year, previous.month
       );
-      previousBalance = timeline.get(data.year * 12 + data.month - 1) ?? previousBalance;
+      previousBalance = timeline.get(previous.year * 12 + previous.month - 1) ?? previousBalance;
     }
 
-    const unchangedBalance = sameMonth && round2(previousBalance) === data.remaining_balance;
+    const unchangedBalance = previous && round2(previousBalance) === data.remaining_balance;
     const remainingBalance = unchangedBalance ? previousBalance : data.remaining_balance;
+    const rateOnlyAutoEdit = unchangedBalance &&
+      previous.source === 'auto' &&
+      previous.rate !== data.rate;
+    const exactRemainingBalance = unchangedBalance
+      ? (previous.exact_remaining_balance ?? (
+        previous.source === 'auto' && !rateOnlyAutoEdit ? String(previousBalance) : null
+      ))
+      : null;
     const balanceData = {
       year: data.year,
       month: data.month,
       remaining_balance: remainingBalance,
+      exact_remaining_balance: exactRemainingBalance,
       rate: data.rate,
-      source: unchangedBalance && previous.source === 'auto' ? 'auto' : 'manual'
+      source: rateOnlyAutoEdit ? 'auto' : 'manual'
     };
 
     const result = await loanBalanceRepository.update(id, balanceData);
@@ -149,15 +207,28 @@ class LoanBalanceService {
       // earlier month, since the old month lost its anchor.
       const newIndex = data.year * 12 + data.month;
       const oldIndex = previous ? previous.year * 12 + previous.month : newIndex;
-      const rateOnlyAutoEdit = unchangedBalance &&
-        previous.source === 'auto' &&
-        previous.rate !== data.rate;
       const fromDate = oldIndex === newIndex
         ? (rateOnlyAutoEdit ? monthStart(data.year, data.month) : nextMonthStart(data.year, data.month))
         : (oldIndex < newIndex ? monthStart(previous.year, previous.month) : monthStart(data.year, data.month));
-      await this.recomputeMortgage(data.loan_id, fromDate);
+      let rateChangeOverrides = null;
+      if (previousHistory && previous.loan_id === data.loan_id) {
+        const changes = new Map(
+          balanceCalculationService.getMortgageRateChanges(previousHistory)
+            .map(({ year, month, rate }) => [`${year}-${month}`, { year, month, rate }])
+        );
+        if (oldIndex !== newIndex) {
+          changes.delete(`${previous.year}-${previous.month}`);
+        }
+        changes.set(`${data.year}-${data.month}`, {
+          year: data.year,
+          month: data.month,
+          rate: data.rate
+        });
+        rateChangeOverrides = [...changes.values()];
+      }
+      await this.recomputeMortgage(data.loan_id, fromDate, rateChangeOverrides);
 
-      if (balanceData.source === 'auto' && previous.source === 'auto' && sameMonth) {
+      if (previous.source === 'auto' && unchangedBalance && sameMonth) {
         const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
           data.loan_id, data.year, data.month
         );
@@ -223,6 +294,10 @@ class LoanBalanceService {
    */
   async getBalanceHistory(loanId) {
     let balances = await loanBalanceRepository.getBalanceHistory(loanId);
+    balances = balances.map(balance => ({
+      ...balance,
+      remaining_balance: balance.exact_remaining_balance ?? balance.remaining_balance
+    }));
     const loan = balances.some(balance => balance.source === 'auto')
       ? await loanRepository.findById(loanId)
       : null;
@@ -271,8 +346,10 @@ class LoanBalanceService {
         rateChange = this.calculateRateChange(balance.rate, previousBalance.rate);
       }
       
+      const visibleBalance = { ...balance };
+      delete visibleBalance.exact_remaining_balance;
       return {
-        ...balance,
+        ...visibleBalance,
         remaining_balance: round2(balance.remaining_balance),
         balanceChange: balanceChange === null ? null : round2(balanceChange),
         rateChange
@@ -553,6 +630,7 @@ class LoanBalanceService {
         year: existingEntry.year,
         month: existingEntry.month,
         remaining_balance: existingEntry.remaining_balance,
+        exact_remaining_balance: existingEntry.exact_remaining_balance ?? null,
         rate: newRate,
         source: existingEntry.source
       });
@@ -591,7 +669,15 @@ class LoanBalanceService {
       { loanId, newRate, previousRate }
     );
 
-    return roundedBalanceEntry(await loanBalanceRepository.findByLoanAndMonth(loanId, currentYear, currentMonth));
+    const updatedEntry = await loanBalanceRepository.findByLoanAndMonth(loanId, currentYear, currentMonth);
+    if (updatedEntry?.source === 'auto') {
+      const timeline = await balanceCalculationService.getMortgageBalanceTimeline(
+        loanId, currentYear, currentMonth
+      );
+      const exactBalance = timeline.get(currentYear * 12 + currentMonth - 1);
+      if (exactBalance !== undefined) updatedEntry.remaining_balance = exactBalance;
+    }
+    return roundedBalanceEntry(updatedEntry);
   }
 }
 

@@ -85,6 +85,7 @@ function createTestDatabase() {
                 year INTEGER NOT NULL,
                 month INTEGER NOT NULL,
                 remaining_balance REAL NOT NULL CHECK(remaining_balance >= 0),
+                exact_remaining_balance TEXT,
                 interest_rate REAL CHECK(interest_rate >= 0),
                 notes TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,

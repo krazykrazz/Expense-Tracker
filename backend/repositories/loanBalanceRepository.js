@@ -32,8 +32,10 @@ class LoanBalanceRepository {
     
     return new Promise((resolve, reject) => {
       const sql = `
-        INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO loan_balances (
+          loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `;
       
       const params = [
@@ -41,6 +43,7 @@ class LoanBalanceRepository {
         balanceEntry.year,
         balanceEntry.month,
         balanceEntry.remaining_balance,
+        balanceEntry.exact_remaining_balance ?? null,
         balanceEntry.rate,
         balanceEntry.source || 'manual'
       ];
@@ -123,7 +126,8 @@ class LoanBalanceRepository {
     return new Promise((resolve, reject) => {
       const sql = `
         UPDATE loan_balances 
-        SET year = ?, month = ?, remaining_balance = ?, rate = ?, source = ?, updated_at = CURRENT_TIMESTAMP
+        SET year = ?, month = ?, remaining_balance = ?, exact_remaining_balance = ?,
+            rate = ?, source = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
       `;
       
@@ -131,6 +135,7 @@ class LoanBalanceRepository {
         balanceEntry.year,
         balanceEntry.month,
         balanceEntry.remaining_balance,
+        balanceEntry.exact_remaining_balance ?? null,
         balanceEntry.rate,
         balanceEntry.source || 'manual',
         id
@@ -188,11 +193,14 @@ class LoanBalanceRepository {
     
     return new Promise((resolve, reject) => {
       const sql = `
-        INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO loan_balances (
+          loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(loan_id, year, month) 
         DO UPDATE SET 
           remaining_balance = excluded.remaining_balance,
+          exact_remaining_balance = excluded.exact_remaining_balance,
           rate = excluded.rate,
           source = excluded.source,
           updated_at = CURRENT_TIMESTAMP
@@ -203,6 +211,7 @@ class LoanBalanceRepository {
         balanceEntry.year,
         balanceEntry.month,
         balanceEntry.remaining_balance,
+        balanceEntry.exact_remaining_balance ?? null,
         balanceEntry.rate,
         balanceEntry.source || 'manual'
       ];
@@ -278,6 +287,7 @@ class LoanBalanceRepository {
           lb.year,
           lb.month,
           lb.remaining_balance,
+          lb.exact_remaining_balance,
           lb.rate,
           lb.source
         FROM loan_balances lb
@@ -298,7 +308,7 @@ class LoanBalanceRepository {
 
   /**
    * Write a generated ('auto') snapshot. Never overwrites a user-entered ('manual') snapshot.
-   * @param {Object} entry - { loan_id, year, month, remaining_balance, rate }
+   * @param {Object} entry - { loan_id, year, month, remaining_balance, exact_remaining_balance, rate }
    * @returns {Promise<void>}
    */
   async upsertAuto(entry) {
@@ -306,19 +316,30 @@ class LoanBalanceRepository {
 
     return new Promise((resolve, reject) => {
       const sql = `
-        INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source)
-        VALUES (?, ?, ?, ?, ?, 'auto')
+        INSERT INTO loan_balances (
+          loan_id, year, month, remaining_balance, exact_remaining_balance, rate, source
+        )
+        VALUES (?, ?, ?, ?, ?, ?, 'auto')
         ON CONFLICT(loan_id, year, month)
         DO UPDATE SET
           remaining_balance = excluded.remaining_balance,
+          exact_remaining_balance = excluded.exact_remaining_balance,
           rate = excluded.rate,
           updated_at = CURRENT_TIMESTAMP
         WHERE loan_balances.source = 'auto'
           AND (loan_balances.remaining_balance != excluded.remaining_balance
+            OR loan_balances.exact_remaining_balance IS NOT excluded.exact_remaining_balance
             OR loan_balances.rate != excluded.rate)
       `;
 
-      db.run(sql, [entry.loan_id, entry.year, entry.month, entry.remaining_balance, entry.rate], (err) => {
+      db.run(sql, [
+        entry.loan_id,
+        entry.year,
+        entry.month,
+        entry.remaining_balance,
+        entry.exact_remaining_balance ?? null,
+        entry.rate
+      ], (err) => {
         if (err) {
           reject(err);
           return;

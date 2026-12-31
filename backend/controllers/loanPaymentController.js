@@ -310,6 +310,9 @@ async function previewMigration(req, res) {
     if (error.message === 'Migration is only available for loans and mortgages') {
       return res.status(400).json({ error: error.message });
     }
+    if (error.statusCode && error.expose) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     sendServerError(req, res, error);
   }
 }
@@ -336,6 +339,9 @@ async function migrateBalances(req, res) {
     }
     if (error.message === 'Migration is only available for loans and mortgages') {
       return res.status(400).json({ error: error.message });
+    }
+    if (error.statusCode && error.expose) {
+      return res.status(error.statusCode).json({ error: error.message });
     }
     sendServerError(req, res, error);
   }

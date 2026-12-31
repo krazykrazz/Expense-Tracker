@@ -34,7 +34,8 @@ const { dbPbtOptions, safeString, safeAmount } = require('../test/pbtArbitraries
 let mockDb = null;
 
 jest.mock('../database/db', () => ({
-  getDatabase: jest.fn(() => Promise.resolve(mockDb))
+  getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+  withTransaction: jest.fn((db, operation) => operation(db))
 }));
 
 // Helper function to create an in-memory test database
@@ -80,6 +81,7 @@ function createTestDatabase() {
               year INTEGER NOT NULL,
               month INTEGER NOT NULL,
               remaining_balance REAL NOT NULL,
+              exact_remaining_balance TEXT,
               rate REAL,
               created_at TEXT DEFAULT CURRENT_TIMESTAMP,
               updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -201,6 +203,16 @@ function getBalanceEntries(db, loanId) {
       }
       resolve(rows || []);
     });
+  });
+}
+
+function getPaymentEntries(db, loanId) {
+  return new Promise((resolve, reject) => {
+    db.all(
+      'SELECT * FROM loan_payments WHERE loan_id = ? ORDER BY payment_date ASC, id ASC',
+      [loanId],
+      (err, rows) => err ? reject(err) : resolve(rows || [])
+    );
   });
 }
 
@@ -395,7 +407,8 @@ test('Migration skips entries where balance increased', async () => {
             // Re-require the service to use the new mock
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withTransaction: jest.fn((db, operation) => operation(db))
             }));
             
             const migrationService = require('./migrationService');
@@ -464,7 +477,8 @@ test('Migration skips entries where balance increased', async () => {
             // Re-require the service to use the new mock
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withTransaction: jest.fn((db, operation) => operation(db))
             }));
             
             const migrationService = require('./migrationService');
@@ -523,7 +537,8 @@ test('Migration skips entries where balance increased', async () => {
             // Re-require the service to use the new mock
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withTransaction: jest.fn((db, operation) => operation(db))
             }));
             
             const migrationService = require('./migrationService');
@@ -585,7 +600,8 @@ test('Migration skips entries where balance increased', async () => {
             // Re-require the service to use the new mock
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withTransaction: jest.fn((db, operation) => operation(db))
             }));
             
             const migrationService = require('./migrationService');
@@ -650,7 +666,8 @@ test('Migration does not delete or modify original balance entries', async () =>
             // Re-require the service to use the new mock
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withTransaction: jest.fn((db, operation) => operation(db))
             }));
             
             const migrationService = require('./migrationService');
@@ -725,7 +742,8 @@ test('Migration does not delete or modify original balance entries', async () =>
             // Re-require the service to use the new mock
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withTransaction: jest.fn((db, operation) => operation(db))
             }));
             
             const migrationService = require('./migrationService');
@@ -788,7 +806,8 @@ test('Migration does not delete or modify original balance entries', async () =>
             // Re-require the service to use the new mock
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withTransaction: jest.fn((db, operation) => operation(db))
             }));
             
             const migrationService = require('./migrationService');
@@ -810,10 +829,15 @@ test('Migration does not delete or modify original balance entries', async () =>
             // Get balance entries before any migration
             const entriesBefore = await getBalanceEntries(mockDb, createdLoan.id);
 
-            // Run migration multiple times
+            // A migration that creates payments cannot safely be retried.
             await migrationService.migrateBalanceEntries(createdLoan.id);
-            await migrationService.migrateBalanceEntries(createdLoan.id);
-            await migrationService.migrateBalanceEntries(createdLoan.id);
+            const paymentsAfterMigration = await getPaymentEntries(mockDb, createdLoan.id);
+            if (paymentsAfterMigration.length > 0) {
+              await expect(migrationService.migrateBalanceEntries(createdLoan.id))
+                .rejects.toMatchObject({ statusCode: 409 });
+            } else {
+              await migrationService.migrateBalanceEntries(createdLoan.id);
+            }
 
             // Get balance entries after multiple migrations
             const entriesAfter = await getBalanceEntries(mockDb, createdLoan.id);
@@ -825,6 +849,7 @@ test('Migration does not delete or modify original balance entries', async () =>
               expect(entriesAfter[i].id).toBe(entriesBefore[i].id);
               expect(entriesAfter[i].remaining_balance).toBeCloseTo(entriesBefore[i].remaining_balance, 2);
             }
+            expect(await getPaymentEntries(mockDb, createdLoan.id)).toEqual(paymentsAfterMigration);
 
             // Clean up
             await closeDatabase(mockDb);

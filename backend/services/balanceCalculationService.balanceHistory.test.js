@@ -20,6 +20,7 @@ jest.mock('../repositories/loanPaymentRepository');
 describe('BalanceCalculationService.getBalanceHistory', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    loanBalanceRepository.getBalanceHistory.mockResolvedValue([]);
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2025-06-15T12:00:00Z'));
   });

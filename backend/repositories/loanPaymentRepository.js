@@ -118,22 +118,24 @@ class LoanPaymentRepository {
    * @param {Object} payment - Updated payment data { amount, payment_date, notes }
    * @returns {Promise<Object|null>} Updated payment or null if not found
    */
-  async update(id, payment) {
+  async update(id, payment, { preserveAmount = false } = {}) {
     const db = await getDatabase();
     
     return new Promise((resolve, reject) => {
-      const sql = `
-        UPDATE loan_payments 
-        SET amount = ?, payment_date = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `;
-      
-      const params = [
-        payment.amount,
-        payment.payment_date,
-        payment.notes || null,
-        id
-      ];
+      const sql = preserveAmount
+        ? `
+          UPDATE loan_payments
+          SET payment_date = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `
+        : `
+          UPDATE loan_payments
+          SET amount = ?, payment_date = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `;
+      const params = preserveAmount
+        ? [payment.payment_date, payment.notes || null, id]
+        : [payment.amount, payment.payment_date, payment.notes || null, id];
       
       db.run(sql, params, function(err) {
         if (err) {
@@ -145,13 +147,23 @@ class LoanPaymentRepository {
           resolve(null);
           return;
         }
-        
-        resolve({
-          id: id,
-          amount: payment.amount,
-          payment_date: payment.payment_date,
-          notes: payment.notes || null
-        });
+
+        if (preserveAmount) {
+          db.get('SELECT * FROM loan_payments WHERE id = ?', [id], (readError, row) => {
+            if (readError) {
+              reject(readError);
+              return;
+            }
+            resolve(row || null);
+          });
+        } else {
+          resolve({
+            id,
+            amount: payment.amount,
+            payment_date: payment.payment_date,
+            notes: payment.notes || null
+          });
+        }
       });
     });
   }

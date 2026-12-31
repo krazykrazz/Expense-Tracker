@@ -286,7 +286,7 @@ async function getEquityHistory(req, res) {
       const index = entry.year * 12 + entry.month - 1;
       const balance = entry.source === 'auto' && mortgageTimeline.has(index)
         ? mortgageTimeline.get(index)
-        : entry.remaining_balance;
+        : (entry.exact_remaining_balance ?? entry.remaining_balance);
       const equity = mortgageService.calculateEquity(
         loan.estimated_property_value,
         balance

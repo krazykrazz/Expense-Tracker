@@ -283,19 +283,33 @@ class LoanRepository {
     });
   }
 
-  _mapCurrentBalanceRows(rows) {
+  _mapCurrentBalanceRows(rows, includeBalanceDetails = false) {
     const loans = new Map();
     for (const row of rows || []) {
-      const { anchorBalance, paymentAmount, ...loan } = row;
+      const { anchorBalance, anchorHasExactBalance, paymentAmount, paymentDate, ...loan } = row;
       if (!loans.has(loan.id)) {
-        loans.set(loan.id, { ...loan, anchorBalance, paymentAmounts: [] });
+        loans.set(loan.id, {
+          ...loan,
+          anchorBalance,
+          anchorHasExactBalance,
+          paymentAmounts: [],
+          paymentsAfterAnchor: []
+        });
       }
       if (paymentAmount != null) {
         loans.get(loan.id).paymentAmounts.push(String(paymentAmount));
+        if (includeBalanceDetails) {
+          loans.get(loan.id).paymentsAfterAnchor.push({
+            amount: String(paymentAmount),
+            payment_date: paymentDate
+          });
+        }
       }
     }
 
-    return [...loans.values()].map(({ anchorBalance, paymentAmounts, ...loan }) => {
+    return [...loans.values()].map(({
+      anchorBalance, anchorHasExactBalance, paymentAmounts, paymentsAfterAnchor, ...loan
+    }) => {
       const startingBalance = anchorBalance == null ? loan.initial_balance : anchorBalance;
       const exactBalance = maxZeroMoneyExact(subtractMoneyExact(
         startingBalance, sumMoneyExact(paymentAmounts)
@@ -303,7 +317,12 @@ class LoanRepository {
       const numericBalance = Number(exactBalance);
       return {
         ...loan,
-        currentBalance: String(numericBalance) === exactBalance ? numericBalance : exactBalance
+        currentBalance: String(numericBalance) === exactBalance ? numericBalance : exactBalance,
+        ...(includeBalanceDetails ? {
+          anchorBalance,
+          anchorHasExactBalance,
+          paymentsAfterAnchor
+        } : {})
       };
     });
   }
@@ -414,7 +433,7 @@ class LoanRepository {
             l.fixed_interest_rate,
             l.created_at,
             l.updated_at,
-            lb.remaining_balance as anchorBalance,
+            COALESCE(lb.exact_remaining_balance, lb.remaining_balance) as anchorBalance,
             lp.amount as paymentAmount,
             COALESCE(lb.rate, l.fixed_interest_rate, 0) as currentRate
           FROM loans l
@@ -422,6 +441,7 @@ class LoanRepository {
             SELECT 
               loan_id,
               remaining_balance,
+              exact_remaining_balance,
               rate,
               year,
               month,
@@ -488,28 +508,23 @@ class LoanRepository {
           l.fixed_interest_rate,
           l.created_at,
           l.updated_at,
-          lb.remaining_balance as anchorBalance,
+          COALESCE(lb.exact_remaining_balance, lb.remaining_balance) as anchorBalance,
+          lb.exact_remaining_balance IS NOT NULL as anchorHasExactBalance,
           lb.source as anchorSource,
           lb.year as anchorYear,
           lb.month as anchorMonth,
           lp.amount as paymentAmount,
+          lp.payment_date as paymentDate,
           COALESCE(lb.rate, l.fixed_interest_rate, 0) as currentRate
         FROM loans l
-        LEFT JOIN (
-          SELECT 
-            loan_id,
-            remaining_balance,
-            rate,
-            source,
-            year,
-            month,
-            ROW_NUMBER() OVER (
-              PARTITION BY loan_id 
-              ORDER BY year DESC, month DESC
-            ) as rn
-          FROM loan_balances
-          WHERE (year < ? OR (year = ? AND month <= ?))
-        ) lb ON l.id = lb.loan_id AND lb.rn = 1
+        LEFT JOIN loan_balances lb ON lb.id = (
+          SELECT candidate.id
+          FROM loan_balances candidate
+          WHERE candidate.loan_id = l.id
+            AND (candidate.year < ? OR (candidate.year = ? AND candidate.month <= ?))
+          ORDER BY candidate.year DESC, candidate.month DESC
+          LIMIT 1
+        )
         LEFT JOIN loan_payments lp ON lp.loan_id = l.id
           AND (lb.loan_id IS NULL
             OR lp.payment_date > (lb.year || '-' || SUBSTR('0' || lb.month, -2) || '-31'))
@@ -524,7 +539,7 @@ class LoanRepository {
           return;
         }
         try {
-          resolve(this._mapCurrentBalanceRows(rows));
+          resolve(this._mapCurrentBalanceRows(rows, true));
         } catch (mappingError) {
           reject(mappingError);
         }

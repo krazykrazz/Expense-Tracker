@@ -573,6 +573,17 @@ const MIGRATIONS = [
         if (!err.message.includes('duplicate column name')) throw err;
       }
     }
+  },
+  {
+    // Preserve the exact decimal balance when a user confirms a generated mortgage snapshot as a manual anchor.
+    name: 'loan_balances_exact_remaining_balance_v1',
+    async apply(db) {
+      try {
+        await runSql(db, 'ALTER TABLE loan_balances ADD COLUMN exact_remaining_balance TEXT');
+      } catch (err) {
+        if (!err.message.includes('duplicate column name')) throw err;
+      }
+    }
   }
 ];
 

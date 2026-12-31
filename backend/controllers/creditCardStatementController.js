@@ -54,6 +54,8 @@ function streamStatement(req, res, filePath, logContext) {
 
   fileStream.on('error', (error) => {
     logger.error('Error streaming statement file:', { ...logContext, error });
+    // Everything was read, so only closing failed; the connection may already be serving another request
+    if (fileStream.readableEnded) return;
     if (res.headersSent) {
       req.socket.destroy();
       return;

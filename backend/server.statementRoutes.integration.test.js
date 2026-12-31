@@ -58,6 +58,18 @@ let card;
 let otherCard;
 let cash;
 
+/** Runs against a listening server, for what supertest hides: the connection. */
+async function withServer(run) {
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    await run(`http://127.0.0.1:${server.address().port}`, server);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
 const createStatement = async (filePath, paymentMethodId = card.id) => statementRepository.create({
   payment_method_id: paymentMethodId,
   statement_date: '2025-06-14',
@@ -339,16 +351,41 @@ describe('GET /api/payment-methods/:id/statements/:statementId', () => {
       stream.push(PDF.subarray(0, 10));
       return stream;
     });
-    const server = app.listen(0, '127.0.0.1');
-    await once(server, 'listening');
 
-    const request = http.get(`http://127.0.0.1:${server.address().port}${base(card.id)}/${statement.id}`);
-    const [response] = await once(request, 'response');
-    await once(response, 'data');
-    request.destroy();
+    await withServer(async (origin) => {
+      const request = http.get(`${origin}${base(card.id)}/${statement.id}`);
+      const [response] = await once(request, 'response');
+      await once(response, 'data');
+      request.destroy();
 
-    await once(stream, 'close');
-    await new Promise((resolve) => server.close(resolve));
+      await once(stream, 'close', { signal: AbortSignal.timeout(5000) });
+    });
+  });
+
+  it('keeps the connection when only closing the file fails', async () => {
+    const statement = await createStoredStatement();
+    let stream;
+    jest.spyOn(fs, 'createReadStream').mockImplementation(() => {
+      stream = new Readable({
+        read() {},
+        destroy: (_error, done) => done(systemError('EIO', 'i/o error, close'))
+      });
+      stream.push(PDF);
+      stream.push(null);
+      return stream;
+    });
+
+    await withServer(async (origin, server) => {
+      const connected = once(server, 'connection');
+      const request = http.get(`${origin}${base(card.id)}/${statement.id}`, { agent: new http.Agent({ keepAlive: true }) });
+      const [response] = await once(request, 'response');
+      response.resume();
+      await once(response, 'end');
+      const [socket] = await connected;
+
+      expect(stream.errored).toMatchObject({ code: 'EIO' });
+      expect(socket.destroyed).toBe(false);
+    });
   });
 });
 

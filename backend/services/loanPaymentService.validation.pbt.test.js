@@ -20,7 +20,9 @@ const { dbPbtOptions, safeString, safeAmount } = require('../test/pbtArbitraries
 let mockDb = null;
 
 jest.mock('../database/db', () => ({
-  getDatabase: jest.fn(() => Promise.resolve(mockDb))
+  getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+  withSharedDatabaseTransaction: (operation) => jest.requireActual('../database/db')
+    .withSharedDatabaseTransaction(operation, () => Promise.resolve(mockDb))
 }));
 
 // Helper function to create an in-memory test database
@@ -242,9 +244,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -275,9 +274,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -307,9 +303,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -339,9 +332,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -372,9 +362,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -405,9 +392,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -456,9 +440,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -489,9 +470,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -521,9 +499,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -553,9 +528,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -586,9 +558,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -618,9 +587,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);
@@ -651,9 +617,6 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             mockDb = await createTestDatabase();
             
             jest.resetModules();
-            jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
-            }));
             
             const loanPaymentService = require('./loanPaymentService');
             const createdLoan = await insertLoan(mockDb, loan);

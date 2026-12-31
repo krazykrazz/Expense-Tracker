@@ -22,7 +22,9 @@ const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 let mockDb = null;
 
 jest.mock('../database/db', () => ({
-  getDatabase: jest.fn(() => Promise.resolve(mockDb))
+  getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+  withSharedDatabaseTransaction: (operation) => jest.requireActual('../database/db')
+    .withSharedDatabaseTransaction(operation, () => Promise.resolve(mockDb))
 }));
 
 function createTestDatabase() {
@@ -142,11 +144,6 @@ describe('Balance Override End-to-End Integration', () => {
   beforeEach(async () => {
     jest.resetModules();
     mockDb = await createTestDatabase();
-
-    // Re-mock after resetModules
-    jest.mock('../database/db', () => ({
-      getDatabase: jest.fn(() => Promise.resolve(mockDb))
-    }));
 
     // Freeze time so payment date validation passes
     jest.useFakeTimers();

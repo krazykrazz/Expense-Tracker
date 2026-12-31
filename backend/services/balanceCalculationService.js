@@ -12,6 +12,7 @@
  * Requirements: 2.1, 2.2, 2.4
  */
 
+const { withSharedDatabaseTransaction } = require('../database/db');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
@@ -272,12 +273,22 @@ class BalanceCalculationService {
    * changes are kept. Auto snapshots past the end of the walk are removed.
    *
    * Call after any change to a mortgage's payments, rate or balance snapshots.
+   * The loan, its history and the snapshots are read and written in one transaction, so an
+   * overlapping rebuild cannot overwrite newer snapshots with ones built from older payments.
    * @param {Object|number} loanOrId - Loan record or ID (no-op for non-mortgages)
    * @param {string} fromDate - First affected date (YYYY-MM-DD); only its month matters
    * @returns {Promise<number|null>} Balance at the end of the walk, or null when skipped
    */
   async recomputeMortgageSnapshots(loanOrId, fromDate, rateChangeOverrides = null) {
-    const loan = typeof loanOrId === 'object' ? loanOrId : await loanRepository.findById(loanOrId);
+    const loanId = loanOrId?.id ?? loanOrId;
+    return withSharedDatabaseTransaction(
+      () => this._rebuildMortgageSnapshots(loanId, fromDate, rateChangeOverrides)
+    );
+  }
+
+  async _rebuildMortgageSnapshots(loanId, fromDate, rateChangeOverrides) {
+    // Read again here: a caller's loan record may predate the transaction
+    const loan = await loanRepository.findById(loanId);
     if (!loan || loan.loan_type !== 'mortgage') {
       return null;
     }

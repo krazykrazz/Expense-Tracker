@@ -1,65 +1,74 @@
 const creditCardStatementService = require('../services/creditCardStatementService');
 const paymentMethodService = require('../services/paymentMethodService');
 const logger = require('../config/logger');
+const { asyncHandler } = require('../middleware/errorHandler');
+const { fail } = require('../utils/httpError');
 const fs = require('fs');
+
+/**
+ * These routes answer errors as `{ success: false, error }`, with a fixed message per action for unexpected failures.
+ * The central errorHandler produces neither, so the handlers answer their own errors here.
+ */
+function statementHandler(logMessage, unexpectedMessage, handler) {
+  const run = asyncHandler(handler);
+  return (req, res) => run(req, res, (error) => {
+    logger.error(logMessage, error);
+    res.status(error.expose ? error.statusCode : 500).json({
+      success: false,
+      error: error.expose ? error.message : unexpectedMessage
+    });
+  });
+}
+
+function parseId(value, name) {
+  const id = parseInt(value);
+  if (isNaN(id)) {
+    throw fail(`Invalid ${name} ID`, 400);
+  }
+  return id;
+}
+
+async function requireCreditCard(paymentMethodId, notACardMessage) {
+  const paymentMethod = await paymentMethodService.getPaymentMethodById(paymentMethodId);
+  if (!paymentMethod) {
+    throw fail('Payment method not found', 404);
+  }
+  if (paymentMethod.type !== 'credit_card') {
+    throw fail(notACardMessage, 400);
+  }
+}
 
 /**
  * Upload a credit card statement
  * POST /api/payment-methods/:id/statements
  * Body: FormData with statement file, statementDate, statementPeriodStart, statementPeriodEnd
  */
-async function uploadStatement(req, res) {
-  try {
-    const paymentMethodId = parseInt(req.params.id);
+const uploadStatement = statementHandler(
+  'Upload credit card statement API error:',
+  'Internal server error during statement upload',
+  async (req, res) => {
+    const paymentMethodId = parseId(req.params.id, 'payment method');
     // Support both snake_case (from frontend FormData) and camelCase field names
     const statementDate = req.body.statement_date || req.body.statementDate;
     const statementPeriodStart = req.body.statement_period_start || req.body.statementPeriodStart;
     const statementPeriodEnd = req.body.statement_period_end || req.body.statementPeriodEnd;
     const file = req.file;
 
-    if (isNaN(paymentMethodId)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid payment method ID'
-      });
-    }
-
     if (!file) {
-      return res.status(400).json({
-        success: false,
-        error: 'Statement file is required'
-      });
+      throw fail('Statement file is required', 400);
     }
-
     if (!statementDate) {
-      return res.status(400).json({
-        success: false,
-        error: 'Statement date is required'
-      });
+      throw fail('Statement date is required', 400);
     }
-
     if (!statementPeriodStart || !statementPeriodEnd) {
-      return res.status(400).json({
-        success: false,
-        error: 'Statement period start and end dates are required'
-      });
+      throw fail('Statement period start and end dates are required', 400);
+    }
+    // The lookup rejects 0 as a missing ID, which for an upload is the caller's mistake
+    if (paymentMethodId === 0) {
+      throw fail('Payment method ID is required', 400);
     }
 
-    // Verify payment method exists and is a credit card
-    const paymentMethod = await paymentMethodService.getPaymentMethodById(paymentMethodId);
-    if (!paymentMethod) {
-      return res.status(404).json({
-        success: false,
-        error: 'Payment method not found'
-      });
-    }
-
-    if (paymentMethod.type !== 'credit_card') {
-      return res.status(400).json({
-        success: false,
-        error: 'Statements can only be uploaded for credit card payment methods'
-      });
-    }
+    await requireCreditCard(paymentMethodId, 'Statements can only be uploaded for credit card payment methods');
 
     const statement = await creditCardStatementService.uploadStatement(
       paymentMethodId,
@@ -89,72 +98,19 @@ async function uploadStatement(req, res) {
         createdAt: statement.created_at
       }
     });
-
-  } catch (error) {
-    logger.error('Upload credit card statement API error:', error);
-
-    if (error.message.includes('not found')) {
-      return res.status(404).json({
-        success: false,
-        error: error.message
-      });
-    }
-
-    if (error.message.includes('required') ||
-        error.message.includes('format') ||
-        error.message.includes('validation failed') ||
-        error.message.includes('Invalid') ||
-        error.message.includes('only be uploaded for credit card')) {
-      return res.status(400).json({
-        success: false,
-        error: error.message
-      });
-    }
-
-    if (error.message.includes('storage') || error.message.includes('space')) {
-      return res.status(507).json({
-        success: false,
-        error: error.message
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error during statement upload'
-    });
   }
-}
+);
 
 /**
  * Get all statements for a credit card
  * GET /api/payment-methods/:id/statements
  */
-async function getStatements(req, res) {
-  try {
-    const paymentMethodId = parseInt(req.params.id);
-
-    if (isNaN(paymentMethodId)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid payment method ID'
-      });
-    }
-
-    // Verify payment method exists and is a credit card
-    const paymentMethod = await paymentMethodService.getPaymentMethodById(paymentMethodId);
-    if (!paymentMethod) {
-      return res.status(404).json({
-        success: false,
-        error: 'Payment method not found'
-      });
-    }
-
-    if (paymentMethod.type !== 'credit_card') {
-      return res.status(400).json({
-        success: false,
-        error: 'Statements are only available for credit card payment methods'
-      });
-    }
+const getStatements = statementHandler(
+  'Get credit card statements API error:',
+  'Internal server error while retrieving statements',
+  async (req, res) => {
+    const paymentMethodId = parseId(req.params.id, 'payment method');
+    await requireCreditCard(paymentMethodId, 'Statements are only available for credit card payment methods');
 
     const statements = await creditCardStatementService.getStatements(paymentMethodId);
 
@@ -173,85 +129,35 @@ async function getStatements(req, res) {
       })),
       count: statements.length
     });
-
-  } catch (error) {
-    logger.error('Get credit card statements API error:', error);
-
-    if (error.message.includes('not found')) {
-      return res.status(404).json({
-        success: false,
-        error: error.message
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error while retrieving statements'
-    });
   }
-}
+);
 
 /**
  * Download a credit card statement file
  * GET /api/payment-methods/:id/statements/:statementId
  */
-async function downloadStatement(req, res) {
-  try {
-    const paymentMethodId = parseInt(req.params.id);
-    const statementId = parseInt(req.params.statementId);
-
-    if (isNaN(paymentMethodId)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid payment method ID'
-      });
-    }
-
-    if (isNaN(statementId)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid statement ID'
-      });
-    }
-
-    // Verify payment method exists and is a credit card
-    const paymentMethod = await paymentMethodService.getPaymentMethodById(paymentMethodId);
-    if (!paymentMethod) {
-      return res.status(404).json({
-        success: false,
-        error: 'Payment method not found'
-      });
-    }
-
-    if (paymentMethod.type !== 'credit_card') {
-      return res.status(400).json({
-        success: false,
-        error: 'Statements are only available for credit card payment methods'
-      });
-    }
+const downloadStatement = statementHandler(
+  'Download credit card statement API error:',
+  'Internal server error while retrieving statement',
+  async (req, res) => {
+    const paymentMethodId = parseId(req.params.id, 'payment method');
+    const statementId = parseId(req.params.statementId, 'statement');
+    await requireCreditCard(paymentMethodId, 'Statements are only available for credit card payment methods');
 
     // Get statement with file path
     const statementData = await creditCardStatementService.downloadStatement(statementId);
 
-    // Verify statement belongs to this payment method
     if (statementData.paymentMethodId !== paymentMethodId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Statement not found for this payment method'
-      });
+      throw fail('Statement not found for this payment method', 404);
     }
 
-    // Verify file exists
     if (!fs.existsSync(statementData.fullFilePath)) {
       logger.error('Statement file not found on disk:', {
         statementId,
         paymentMethodId,
         filePath: statementData.fullFilePath
       });
-      return res.status(404).json({
-        success: false,
-        error: 'Statement file not found'
-      });
+      throw fail('Statement file not found', 404);
     }
 
     // Set appropriate headers for file download
@@ -275,93 +181,33 @@ async function downloadStatement(req, res) {
     });
 
     fileStream.pipe(res);
-
-  } catch (error) {
-    logger.error('Download credit card statement API error:', error);
-
-    if (error.message.includes('not found')) {
-      return res.status(404).json({
-        success: false,
-        error: error.message
-      });
-    }
-
-    if (error.message.includes('permission')) {
-      return res.status(403).json({
-        success: false,
-        error: 'You do not have permission to access this statement'
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error while retrieving statement'
-    });
   }
-}
+);
 
 /**
  * Delete a credit card statement
  * DELETE /api/payment-methods/:id/statements/:statementId
  */
-async function deleteStatement(req, res) {
-  try {
-    const paymentMethodId = parseInt(req.params.id);
-    const statementId = parseInt(req.params.statementId);
-
-    if (isNaN(paymentMethodId)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid payment method ID'
-      });
-    }
-
-    if (isNaN(statementId)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid statement ID'
-      });
-    }
-
-    // Verify payment method exists and is a credit card
-    const paymentMethod = await paymentMethodService.getPaymentMethodById(paymentMethodId);
-    if (!paymentMethod) {
-      return res.status(404).json({
-        success: false,
-        error: 'Payment method not found'
-      });
-    }
-
-    if (paymentMethod.type !== 'credit_card') {
-      return res.status(400).json({
-        success: false,
-        error: 'Statements can only be deleted for credit card payment methods'
-      });
-    }
+const deleteStatement = statementHandler(
+  'Delete credit card statement API error:',
+  'Internal server error while deleting statement',
+  async (req, res) => {
+    const paymentMethodId = parseId(req.params.id, 'payment method');
+    const statementId = parseId(req.params.statementId, 'statement');
+    await requireCreditCard(paymentMethodId, 'Statements can only be deleted for credit card payment methods');
 
     // Verify statement belongs to this payment method
     const statement = await creditCardStatementService.getStatementById(statementId);
     if (!statement) {
-      return res.status(404).json({
-        success: false,
-        error: 'Statement not found'
-      });
+      throw fail('Statement not found', 404);
     }
-
     if (statement.paymentMethodId !== paymentMethodId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Statement not found for this payment method'
-      });
+      throw fail('Statement not found for this payment method', 404);
     }
 
     const deleted = await creditCardStatementService.deleteStatement(statementId);
-
     if (!deleted) {
-      return res.status(404).json({
-        success: false,
-        error: 'Statement not found'
-      });
+      throw fail('Statement not found', 404);
     }
 
     logger.debug('Credit card statement deleted via API:', {
@@ -375,30 +221,8 @@ async function deleteStatement(req, res) {
       success: true,
       message: 'Statement deleted successfully'
     });
-
-  } catch (error) {
-    logger.error('Delete credit card statement API error:', error);
-
-    if (error.message.includes('not found')) {
-      return res.status(404).json({
-        success: false,
-        error: error.message
-      });
-    }
-
-    if (error.message.includes('permission')) {
-      return res.status(403).json({
-        success: false,
-        error: 'You do not have permission to delete this statement'
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error while deleting statement'
-    });
   }
-}
+);
 
 module.exports = {
   uploadStatement,

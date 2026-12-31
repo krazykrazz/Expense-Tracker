@@ -115,7 +115,9 @@ Lines of credit continue to use balance-based tracking due to their variable usa
 1. When a linked fixed expense is due, a reminder banner appears. If the fixed expense is paid from a payment method imported from the bank (Bank Import), it waits 5 days after the due date instead: confirming the bank payment in the Import Inbox records the loan payment, and the prompt only appears if that hasn't happened
 2. Click "Log Payment" on the reminder
 3. Confirm the payment details
-4. Payment is automatically created for the linked loan
+4. Payment is automatically created for the linked loan. If it can't be, the prompt stays open and says why
+
+A suggestion logs one payment per loan and month, even when two people confirm it at the same moment: the second one sees "A payment already exists for this loan this month".
 
 ## API Endpoints
 

@@ -202,17 +202,25 @@ describe('confirming a fixed expense linked to a loan', () => {
     expect(await all('SELECT id FROM loan_payments ORDER BY id')).toEqual(before);
   });
 
-  test('if naming the payment on the confirmation fails, the recorded payment and the confirmation are undone', async () => {
-    const loan = await addLoan();
+  test.each([
+    ['fails', (spy) => spy.mockRejectedValue(new Error('boom')), 'boom'],
+    ['finds no confirmation', (spy) => spy.mockResolvedValue(false), 'no longer confirmed by this bank transaction']
+  ])('if naming the payment on the confirmation %s, nothing is recorded or announced', async (_name, breakNaming, message) => {
+    const loan = await addLoan({ type: 'mortgage' });
+    await run("INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source) VALUES (?, 2026, 9, 90000, 5, 'manual')", [loan]);
     const mortgage = await addFixed({ loanId: loan });
     const id = await stage('t-bill');
-    jest.spyOn(plaidLinkRepository, 'setLoanPayment').mockRejectedValue(new Error('boom'));
+    breakNaming(jest.spyOn(plaidLinkRepository, 'setLoanPayment'));
+    const balancesOf = () => all('SELECT * FROM loan_balances WHERE loan_id = ? ORDER BY year, month', [loan]);
+    const balances = await balancesOf();
 
-    await expect(plaidReviewService.matchToFixedExpense(id, mortgage, null, { loanPayment: 'log' })).rejects.toThrow('boom');
+    await expect(plaidReviewService.matchToFixedExpense(id, mortgage, null, { loanPayment: 'log' })).rejects.toThrow(message);
 
     expect(await paymentsOf(loan)).toEqual([]);
+    expect(await balancesOf()).toEqual(balances);
     expect(await statusOf(id)).toBe('new');
     expect(await linkOf(mortgage)).toBeUndefined();
+    expect(events('loan_payment_added')).toEqual([]);
   });
 
   test('if the mortgage balances cannot be rebuilt, no payment is recorded and the confirmation is undone', async () => {

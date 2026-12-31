@@ -177,6 +177,11 @@ Past confirmed-true patterns on THIS repo:
 - Joined transactions have no savepoints: code that can run inside one must not log and swallow a database error,
   because the outer transaction still rolls back. Translate the error for the user inside the nested
   `withSharedDatabaseTransaction` callback; the outer one rejects with the error the nested one rejected with.
+- Undoing a step with a second write (create, then delete if linking fails) breaks once that write can be refused too.
+  Put both steps in one transaction. When a change starts refusing requests, check that every caller shows the error:
+  a handler that logs it and returns looks like success.
+- An overlap test proves nothing until it has failed on the old code. Hold the request in the actual gap: after the
+  check it relies on, not at a write that was already inside the transaction.
 - A suite that mocks `database/db` with only `getDatabase` leaves `withSharedDatabaseTransaction` undefined.
   When the caller logs and swallows the error, the tests still pass without running the code. Add the helper to
   the mock, bound to the test's database, or mock the rebuild openly when the test's hand-made schema lacks the

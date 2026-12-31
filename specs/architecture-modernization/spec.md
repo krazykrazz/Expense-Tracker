@@ -450,9 +450,6 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
   Each payment, balance and rate change now reads, writes and rebuilds in one transaction. **Decided 2026-12-31 (user):**
   a failed rebuild undoes the payment and shows an error. The accepted cost is that a mortgage whose rebuild keeps
   failing can't take payments until the cause is fixed. Balance and rate changes follow the same rule.
-- **Follow-up (found in the atomic mortgage changes slice):** `autoPaymentLoggerService.autoLogFromSuggestion` checks
-  `hasPaymentForMonth` before the transaction that logs the payment, so two overlapping requests could log the month's
-  payment twice. Move the check inside the transaction.
 - **AC:** one helper; tests that force a mid-sequence failure leave no partial rows (single expense, people allocation,
   card payment); a concurrency test shows two overlapping transactions serialize. Full backend suite runs.
 - **Isolation boundary:** `backend/database/connectionGate.js` coordinates the managed in-process connection.
@@ -866,7 +863,11 @@ automatic payment each read, write and rebuild in one transaction. With made-up 
 follow-up now store the same result as running the requests one after the other. **Behaviour change (user decision):** a
 failed rebuild undoes the change and answers 500 with a fixed message; it was logged and the change kept. Events and
 broadcasts are sent after the commit, so a change that was undone isn't announced; their number and content are otherwise
-unchanged. A refused payment also undoes the Plaid bank confirmation that asked for it. `POST` and `PUT
+unchanged. A refused payment also undoes the Plaid bank confirmation that asked for it:
+recording the payment and naming it on the confirmation is one transaction instead of a create and a compensating delete.
+The check for an existing payment moved into the automatic-payment transaction, so two overlapping requests log one
+payment, not two. The auto-log prompt and the rate editor show why a change was refused; the prompt hid it, and with
+several suggestions it could skip one or crash. `POST` and `PUT
 /api/loan-balances` no longer turn every error into a 400 with its raw text: unexpected errors are a generic 500, and
 moving a balance to a month that already has one is a 409. Exact decimals and the single final rounding from #41 are
 unchanged. Every added overlap and undo test fails on the old code. Synthetic data only (10-year mortgage, 119 payments,
@@ -874,10 +875,9 @@ unchanged. Every added overlap and undo test fails on the old code. Synthetic da
 edit of the oldest payment 90.8/91.2 → 70.9/55.6 ms (129 both), delete 85.5/71.9 → 72.2/53.5 ms (130 both), payment with
 a balance override 74.0/60.8 → 48.0/37.8 ms (29 → 27), rate update 35.0/31.0 → 27.5/22.4 ms (15 both). The runs were
 noisy, so read this as "no slower", not as a gain, and not as production latency. Controller catches 94 → 92,
-`status(400)` 179 → 177; lint warnings stay at the CI limit of 459. `security-review` was not run: no auth, upload, file,
-SQL, Plaid or backup code changed (only a Plaid test and its document). Implementation model: Claude Opus 5.6; reviewer
+`status(400)` 179 → 177; lint warnings stay at the CI limit of 459. SECURITYRESULT Implementation model: Claude Opus 5.6; reviewer
 model: GPT-6.3 Astra. REVIEWRESULT The affected suites ran locally and the full suites in CI, as the user asked.
-**Found, not fixed:** the automatic-payment duplicate check (P1-T follow-up); `loanBalanceRepository.upsert` returns a
+**Found, not fixed:** `loanBalanceRepository.upsert` returns a
 stale `id` when the month already exists, `loanBalanceController.deleteBalance` never recalculates later estimated
 months, and `preserveAmount` in `loanPaymentRepository.update` now only decides the shape of the result (TECH-DEBT).
 

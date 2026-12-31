@@ -1,3 +1,4 @@
+const { withSharedDatabaseTransaction } = require('../database/db');
 const plaidLinkRepository = require('../repositories/plaidLinkRepository');
 const loanRepository = require('../repositories/loanRepository');
 const loanPaymentService = require('./loanPaymentService');
@@ -5,7 +6,7 @@ const { shiftDate, dayDiff } = require('../utils/plaidMatching');
 const { LOAN_PAYMENT_WINDOW_DAYS, pickExistingPayment } = require('../utils/loanPaymentOffer');
 const { hasCanonicalCents } = require('../utils/money');
 const { fail, round2 } = require('./plaidInboxSupport');
-const logger = require('../config/logger');
+const activityLogService = require('./activityLogService');
 
 /**
  * Loan payments from bank payments (spec 3.5). A bank payment that confirms a fixed expense linked to a loan can
@@ -81,33 +82,31 @@ class PlaidLoanPaymentService {
   /**
    * Do what `plan` returned, once the bank payment confirms the fixed expense: record the payment at the bank's
    * date and amount (through loanPaymentService, so validation, a mortgage's balances and the log apply) or link
-   * the logged one, then name it on the confirmation. Nothing is left behind when naming it fails.
+   * the logged one, and name it on the confirmation. One transaction: nothing is left behind when a step fails.
    * @returns {Promise<{id: number, loanId: number, loanName: string, amount: number, date: string, created: boolean}>}
    */
   async apply(txn, fixed, plan) {
-    let payment = plan.payment;
     const created = plan.mode === 'log';
-    if (created) {
-      payment = await loanPaymentService.createPayment(plan.loan.id, {
-        amount: round2(txn.amount),
-        payment_date: txn.date,
-        notes: `Recorded from bank: ${fixed.name}`.slice(0, 500)
-      });
-    }
-    try {
-      await plaidLinkRepository.setLoanPayment(txn.id, payment.id);
-    } catch (err) {
-      if (created) {
-        // Never mask the original error; but a payment left behind must be findable in the log
-        await loanPaymentService.deletePayment(payment.id).catch((undoErr) => logger.warn(
-          'Removing the loan payment recorded for a failed bank confirmation failed: delete it by hand',
-          { loanPaymentId: payment.id, loanId: plan.loan.id, error: undoErr.message }
-        ));
+    const { payment, events } = await withSharedDatabaseTransaction(async () => {
+      const recorded = created
+        ? await loanPaymentService.recordPayment(plan.loan.id, {
+          amount: round2(txn.amount),
+          payment_date: txn.date,
+          notes: `Recorded from bank: ${fixed.name}`.slice(0, 500)
+        })
+        : { payment: plan.payment, events: [] };
+      if (!(await plaidLinkRepository.setLoanPayment(txn.id, recorded.payment.id))) {
+        throw fail('That fixed expense is no longer confirmed by this bank transaction', 409);
       }
+      return recorded;
+    }).catch((err) => {
       if (err.message && err.message.includes('UNIQUE constraint failed')) {
         throw fail('That loan payment is already confirmed by another bank payment', 409);
       }
       throw err;
+    });
+    for (const event of events) {
+      await activityLogService.logEvent(...event);
     }
     return {
       id: payment.id, loanId: plan.loan.id, loanName: plan.loan.name, amount: payment.amount, date: payment.payment_date, created

@@ -43,15 +43,28 @@ const addDays = (dateStr, days) => {
 /** The day the prompt (and the unconfirmed-payment notification) stops waiting for the bank. */
 const bankWaitEnds = (dueDate) => addDays(dueDate, BANK_WAIT_DAYS);
 
+/** Call once the payment is committed */
+const announceAutoPayment = async (payment, event) => {
+  logger.info('Auto-logged loan payment from fixed expense:', {
+    paymentId: payment.id,
+    loanId: payment.loan_id,
+    amount: payment.amount,
+    paymentDate: payment.payment_date
+  });
+  await activityLogService.logEvent(...event);
+};
+
 class AutoPaymentLoggerService {
   /**
-   * Create a loan payment entry from a linked fixed expense
+   * Save the loan payment of a linked fixed expense and rebuild a mortgage's balances. Call inside a
+   * transaction and log the returned event after it commits.
    * @param {Object} fixedExpense - Fixed expense object with linked_loan_id and amount
    * @param {string} paymentDate - Payment date in YYYY-MM-DD format
-   * @returns {Promise<Object>} Created loan payment entry
+   * @param {number|null} [expectedLoanId] - Refuse a fixed expense linked to any other loan
+   * @returns {Promise<{payment: Object, event: Array}>} The saved payment and its activityLogService.logEvent arguments
    * _Requirements: 4.2, 4.3, 4.4, 4.6_
    */
-  async createPaymentFromFixedExpense(fixedExpense, paymentDate, expectedLoanId = null) {
+  async recordPaymentFromFixedExpense(fixedExpense, paymentDate, expectedLoanId = null) {
     // Validate fixed expense has required fields
     if (!fixedExpense) {
       throw new Error('Fixed expense is required');
@@ -85,49 +98,50 @@ class AutoPaymentLoggerService {
     const fixedExpenseName = fixedExpense.name || fixedExpense.fixed_expense_name || 'Unknown';
     const note = `${AUTO_LOG_NOTE_PREFIX}: ${fixedExpenseName}`;
     
-    // The payment is only kept if the mortgage balances can be rebuilt with it, as for a
-    // manually logged payment (loanPaymentService.createPayment)
-    // _Requirements: 4.2, 4.3, 4.4_
-    const payment = await withSharedDatabaseTransaction(async () => {
-      const loan = await loanRepository.findById(fixedExpense.linked_loan_id);
-      if (!loan) {
-        throw new Error('Linked loan not found');
-      }
-      const created = await loanPaymentRepository.create({
-        loan_id: fixedExpense.linked_loan_id,
-        amount: fixedExpense.amount,
-        payment_date: paymentDate,
-        notes: note
-      });
-      if (loan.loan_type === 'mortgage') {
-        await balanceCalculationService.recomputeMortgageSnapshots(loan, paymentDate);
-      }
-      return created;
-    });
-
-    logger.info('Auto-logged loan payment from fixed expense:', {
-      paymentId: payment.id,
-      loanId: fixedExpense.linked_loan_id,
+    const loan = await loanRepository.findById(fixedExpense.linked_loan_id);
+    if (!loan) {
+      throw new Error('Linked loan not found');
+    }
+    const payment = await loanPaymentRepository.create({
+      loan_id: fixedExpense.linked_loan_id,
       amount: fixedExpense.amount,
-      paymentDate: paymentDate,
-      fixedExpenseName: fixedExpenseName
+      payment_date: paymentDate,
+      notes: note
     });
+    if (loan.loan_type === 'mortgage') {
+      await balanceCalculationService.recomputeMortgageSnapshots(loan, paymentDate);
+    }
 
-    // Log activity event for auto-payment.
     // Include fixedExpenseId only when the caller supplies it (e.g. the
     // suggestion flow) so the metadata identifies the source fixed expense.
     const eventMetadata = { loanId: fixedExpense.linked_loan_id, amount: fixedExpense.amount, fixedExpenseName, paymentDate };
     if (fixedExpense.fixed_expense_id !== undefined && fixedExpense.fixed_expense_id !== null) {
       eventMetadata.fixedExpenseId = fixedExpense.fixed_expense_id;
     }
-    await activityLogService.logEvent(
-      'auto_payment_logged',
-      'loan_payment',
-      payment.id,
-      `Auto-logged payment of $${fixedExpense.amount.toFixed(2)} for ${fixedExpenseName}`,
-      eventMetadata
+    return {
+      payment,
+      event: [
+        'auto_payment_logged',
+        'loan_payment',
+        payment.id,
+        `Auto-logged payment of $${fixedExpense.amount.toFixed(2)} for ${fixedExpenseName}`,
+        eventMetadata
+      ]
+    };
+  }
+
+  /**
+   * Create a loan payment entry from a linked fixed expense
+   * @param {Object} fixedExpense - Fixed expense object with linked_loan_id and amount
+   * @param {string} paymentDate - Payment date in YYYY-MM-DD format
+   * @param {number|null} [expectedLoanId] - Refuse a fixed expense linked to any other loan
+   * @returns {Promise<Object>} Created loan payment entry
+   */
+  async createPaymentFromFixedExpense(fixedExpense, paymentDate, expectedLoanId = null) {
+    const { payment, event } = await withSharedDatabaseTransaction(
+      () => this.recordPaymentFromFixedExpense(fixedExpense, paymentDate, expectedLoanId)
     );
-    
+    await announceAutoPayment(payment, event);
     return payment;
   }
 
@@ -250,49 +264,51 @@ class AutoPaymentLoggerService {
    * @returns {Promise<Object>} Created loan payment entry
    */
   async autoLogFromSuggestion(fixedExpenseId, year, month, expectedLoanId = null) {
-    // Get the linked fixed expenses for the month
-    const linkedExpenses = await fixedExpenseRepository.getLinkedFixedExpensesForMonth(year, month);
-    
-    // Find the specific expense
-    const expense = linkedExpenses.find(e => e.fixed_expense_id === fixedExpenseId);
-    
-    if (!expense) {
-      throw new Error('Fixed expense not found or not linked to a loan');
-    }
-    if (expectedLoanId != null && Number(expense.loan_id) !== Number(expectedLoanId)) {
-      throw fail('Fixed expense is not linked to this loan', 400);
-    }
-    
-    if (expense.is_paid_off === 1) {
-      throw new Error('Cannot auto-log payment for a paid-off loan');
-    }
-    
-    // Check if payment already exists
-    const hasPayment = await loanPaymentRepository.hasPaymentForMonth(
-      expense.loan_id,
-      year,
-      month
-    );
-    
-    if (hasPayment) {
-      throw new Error('A payment already exists for this loan this month');
-    }
-    
-    // Calculate the payment date, clamped to last day of month
-    const monthStr = String(month).padStart(2, '0');
-    const lastDay = new Date(year, month, 0).getDate();
-    const clampedDay = Math.min(expense.payment_due_day, lastDay);
-    const dayStr = String(clampedDay).padStart(2, '0');
-    const paymentDate = `${year}-${monthStr}-${dayStr}`;
-    
-    // Create the payment (createPaymentFromFixedExpense already logs the activity event)
-    const payment = await this.createPaymentFromFixedExpense({
-      linked_loan_id: expense.loan_id,
-      amount: expense.amount,
-      name: expense.fixed_expense_name,
-      fixed_expense_id: fixedExpenseId
-    }, paymentDate, expectedLoanId);
+    // One transaction with the check for an existing payment, so two requests can't both log this month's
+    const { payment, event } = await withSharedDatabaseTransaction(async () => {
+      // Get the linked fixed expenses for the month
+      const linkedExpenses = await fixedExpenseRepository.getLinkedFixedExpensesForMonth(year, month);
 
+      // Find the specific expense
+      const expense = linkedExpenses.find(e => e.fixed_expense_id === fixedExpenseId);
+
+      if (!expense) {
+        throw new Error('Fixed expense not found or not linked to a loan');
+      }
+      if (expectedLoanId != null && Number(expense.loan_id) !== Number(expectedLoanId)) {
+        throw fail('Fixed expense is not linked to this loan', 400);
+      }
+
+      if (expense.is_paid_off === 1) {
+        throw new Error('Cannot auto-log payment for a paid-off loan');
+      }
+
+      // Check if payment already exists
+      const hasPayment = await loanPaymentRepository.hasPaymentForMonth(
+        expense.loan_id,
+        year,
+        month
+      );
+
+      if (hasPayment) {
+        throw new Error('A payment already exists for this loan this month');
+      }
+
+      // Calculate the payment date, clamped to last day of month
+      const monthStr = String(month).padStart(2, '0');
+      const lastDay = new Date(year, month, 0).getDate();
+      const clampedDay = Math.min(expense.payment_due_day, lastDay);
+      const dayStr = String(clampedDay).padStart(2, '0');
+      const paymentDate = `${year}-${monthStr}-${dayStr}`;
+
+      return this.recordPaymentFromFixedExpense({
+        linked_loan_id: expense.loan_id,
+        amount: expense.amount,
+        name: expense.fixed_expense_name,
+        fixed_expense_id: fixedExpenseId
+      }, paymentDate, expectedLoanId);
+    });
+    await announceAutoPayment(payment, event);
     return payment;
   }
 }

@@ -117,31 +117,33 @@ describe('Mortgage snapshot rebuild - Integration', () => {
   }
 
   /**
-   * Start `first`, hold it just before its write through `repository[method]`, start `second`, then let `first` finish.
-   * If the second change can overtake the first, it does.
+   * Start `first`, hold it at `repository[method]`, start `second`, then let `first` finish.
+   * If the second change can overtake the first, it does. `hold: 'after'` holds a read once it has its answer;
+   * by default the call itself, usually the write, has to wait.
    */
-  async function overlap(repository, method, first, second) {
-    const write = repository[method].bind(repository);
+  async function overlap(repository, method, first, second, { hold = 'before' } = {}) {
+    const call = repository[method].bind(repository);
     let release;
     const released = new Promise(resolve => { release = resolve; });
-    let reachedWrite;
-    const firstAtWrite = new Promise(resolve => { reachedWrite = resolve; });
-    const heldWrite = jest.spyOn(repository, method).mockImplementationOnce(async (...args) => {
-      reachedWrite();
+    let reachedCall;
+    const firstAtCall = new Promise(resolve => { reachedCall = resolve; });
+    const heldCall = jest.spyOn(repository, method).mockImplementationOnce(async (...args) => {
+      const answer = hold === 'after' ? await call(...args) : undefined;
+      reachedCall();
       await released;
-      return write(...args);
+      return hold === 'after' ? answer : call(...args);
     });
 
     try {
       const firstChange = first();
-      await firstAtWrite;
+      await firstAtCall;
       const secondChange = second();
       await Promise.race([secondChange, new Promise(resolve => setTimeout(resolve, 250))]);
       release();
       await Promise.all([firstChange, secondChange]);
     } finally {
       release();
-      heldWrite.mockRestore();
+      heldCall.mockRestore();
     }
   }
 
@@ -611,6 +613,19 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     ]);
   });
 
+  test('deleting or editing a payment whose stored amount is unreadable succeeds', async () => {
+    const addUnreadable = async () => (await runSql(db,
+      "INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, 'synthetic text', ?)", [loanId, dateAt(-2)])).lastID;
+    const [edited, deleted] = [await addUnreadable(), await addUnreadable()];
+
+    const deletion = await request(app).delete(`/api/loans/${loanId}/loan-payments/${deleted}`);
+    const edit = await request(app).put(`/api/loans/${loanId}/loan-payments/${edited}`)
+      .send({ amount: PAYMENT, payment_date: dateAt(-2) });
+
+    expect([deletion.status, edit.status]).toEqual([200, 200]);
+    expect((await snapshotAt(0)).remaining_balance).toBeCloseTo(expectedWalk({ '-2': PAYMENT })[0], 8);
+  });
+
   test('the balance endpoints explain invalid input', async () => {
     const { year, month } = ym(-1);
     const entry = { loan_id: loanId, year, month, remaining_balance: 90000, rate: RATE };
@@ -619,11 +634,15 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     const badBalance = await request(app).post('/api/loan-balances').send({ ...entry, remaining_balance: -1 });
     const badRate = await request(app).put(`/api/loan-balances/${id}`).send({ ...entry, rate: 101 });
     const otherLoan = await request(app).put(`/api/loan-balances/${id}`).send({ ...entry, loan_id: loanId + 1 });
+    const emptySave = await request(app).post('/api/loan-balances');
+    const emptyEdit = await request(app).put(`/api/loan-balances/${id}`);
 
-    expect([badBalance, badRate, otherLoan].map(({ status, body }) => [status, body])).toEqual([
+    expect([badBalance, badRate, otherLoan, emptySave, emptyEdit].map(({ status, body }) => [status, body])).toEqual([
       [400, { error: 'Remaining balance must be at least 0' }],
       [400, { error: 'Interest rate must be at most 100' }],
-      [400, { error: 'Loan ID cannot be changed' }]
+      [400, { error: 'Loan ID cannot be changed' }],
+      [400, { error: 'loan_id, year, month, and remaining_balance are required' }],
+      [400, { error: 'remaining_balance and rate are required' }]
     ]);
   });
 
@@ -716,6 +735,29 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     const expected = expectedWalk({ '-5': PAYMENT });
     for (let offset = -5; offset <= 0; offset++) {
       expect((await snapshotAt(offset)).remaining_balance).toBeCloseTo(expected[offset], 8);
+    }
+  });
+
+  test('two overlapping requests to log one suggested payment log it once', async () => {
+    const { year, month } = ym(-1);
+    const { lastID: fixedExpenseId } = await runSql(db,
+      `INSERT INTO fixed_expenses (year, month, name, amount, category, payment_type, payment_due_day, linked_loan_id)
+       VALUES (?, ?, 'Synthetic mortgage payment', ?, 'Housing', 'Debit', 15, ?)`, [year, month, PAYMENT, loanId]);
+    const logSuggestion = () => autoPaymentLoggerService.autoLogFromSuggestion(fixedExpenseId, year, month, loanId);
+    let second;
+
+    try {
+      const { events } = await effectsOf(() => overlap(loanPaymentRepository, 'hasPaymentForMonth',
+        logSuggestion,
+        () => { second = Promise.allSettled([logSuggestion()]); return second; },
+        { hold: 'after' }));
+
+      const [{ reason }] = await second;
+      expect(reason?.message).toBe('A payment already exists for this loan this month');
+      expect(await loanPaymentRepository.findByLoanOrdered(loanId)).toHaveLength(1);
+      expect(events).toEqual(['auto_payment_logged']);
+    } finally {
+      await runSql(db, 'DELETE FROM fixed_expenses WHERE id = ?', [fixedExpenseId]);
     }
   });
 

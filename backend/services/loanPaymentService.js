@@ -22,6 +22,10 @@ const balanceCalculationService = require('./balanceCalculationService');
 const { hasCanonicalCents } = require('../utils/money');
 const { fail } = require('../utils/httpError');
 
+/** A legacy row can hold text; describing it must not fail a change that is already saved. */
+const describeStoredAmount = (amount) =>
+  typeof amount === 'number' ? `$${amount.toFixed(2)}` : 'an unreadable amount';
+
 class LoanPaymentService {
   /**
    * Validate payment data
@@ -162,48 +166,60 @@ class LoanPaymentService {
   }
 
   /**
+   * Save a payment and rebuild a mortgage's balances. Call inside a transaction and log the
+   * returned events after it commits.
+   * @param {number} loanId - Loan ID
+   * @param {Object} paymentData - { amount, payment_date, notes, balanceOverride }
+   * @returns {Promise<{payment: Object, events: Array<Array>}>} The saved payment and activityLogService.logEvent arguments
+   */
+  async recordPayment(loanId, paymentData) {
+    const loan = await this.verifyLoanEligibility(loanId);
+    this.validatePayment(paymentData);
+    const balanceOverride = this.validateBalanceOverride(loan, paymentData.balanceOverride);
+
+    const payment = await loanPaymentRepository.create({
+      loan_id: loanId,
+      amount: paymentData.amount,
+      payment_date: paymentData.payment_date,
+      notes: paymentData.notes || null
+    });
+
+    let overrideEvents = [];
+    if (loan.loan_type === 'mortgage' && balanceOverride != null) {
+      overrideEvents = await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
+    } else if (loan.loan_type === 'mortgage') {
+      await balanceCalculationService.recomputeMortgageSnapshots(loan, paymentData.payment_date);
+    }
+
+    return {
+      payment,
+      events: [...overrideEvents, [
+        'loan_payment_added',
+        'loan_payment',
+        payment.id,
+        `Added loan payment: ${loan.name} - $${paymentData.amount.toFixed(2)}`,
+        {
+          loanName: loan.name,
+          amount: paymentData.amount,
+          paymentDate: paymentData.payment_date
+        }
+      ]]
+    };
+  }
+
+  /**
    * Create a new payment entry (Requirement 1.1)
    * @param {number} loanId - Loan ID
-   * @param {Object} paymentData - { amount, payment_date, notes }
+   * @param {Object} paymentData - { amount, payment_date, notes, balanceOverride }
    * @returns {Promise<Object>} Created payment entry
    */
   async createPayment(loanId, paymentData) {
-    const { loan, payment, overrideEvents } = await withSharedDatabaseTransaction(async () => {
-      const loan = await this.verifyLoanEligibility(loanId);
-      this.validatePayment(paymentData);
-      const balanceOverride = this.validateBalanceOverride(loan, paymentData.balanceOverride);
-
-      const payment = await loanPaymentRepository.create({
-        loan_id: loanId,
-        amount: paymentData.amount,
-        payment_date: paymentData.payment_date,
-        notes: paymentData.notes || null
-      });
-
-      let overrideEvents = [];
-      if (loan.loan_type === 'mortgage' && balanceOverride != null) {
-        overrideEvents = await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
-      } else if (loan.loan_type === 'mortgage') {
-        await balanceCalculationService.recomputeMortgageSnapshots(loan, paymentData.payment_date);
-      }
-      return { loan, payment, overrideEvents };
-    });
-
-    for (const event of overrideEvents) {
+    const { payment, events } = await withSharedDatabaseTransaction(
+      () => this.recordPayment(loanId, paymentData)
+    );
+    for (const event of events) {
       await activityLogService.logEvent(...event);
     }
-    await activityLogService.logEvent(
-      'loan_payment_added',
-      'loan_payment',
-      payment.id,
-      `Added loan payment: ${loan.name} - $${paymentData.amount.toFixed(2)}`,
-      {
-        loanName: loan.name,
-        amount: paymentData.amount,
-        paymentDate: paymentData.payment_date
-      }
-    );
-    
     return payment;
   }
 
@@ -264,7 +280,7 @@ class LoanPaymentService {
     // Build change description
     const changes = [];
     if (existingPayment.amount !== paymentData.amount) {
-      changes.push(`amount: $${existingPayment.amount.toFixed(2)} → $${paymentData.amount.toFixed(2)}`);
+      changes.push(`amount: ${describeStoredAmount(existingPayment.amount)} → $${paymentData.amount.toFixed(2)}`);
     }
     if (existingPayment.payment_date !== paymentData.payment_date) {
       changes.push(`date: ${existingPayment.payment_date} → ${paymentData.payment_date}`);
@@ -317,7 +333,7 @@ class LoanPaymentService {
       'loan_payment_deleted',
       'loan_payment',
       paymentId,
-      `Deleted loan payment: ${loan.name} - $${existingPayment.amount.toFixed(2)}`,
+      `Deleted loan payment: ${loan.name} - ${describeStoredAmount(existingPayment.amount)}`,
       {
         loanName: loan.name,
         amount: existingPayment.amount,

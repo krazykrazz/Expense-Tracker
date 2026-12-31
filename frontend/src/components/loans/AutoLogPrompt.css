@@ -167,6 +167,16 @@
   flex-shrink: 0;
 }
 
+.auto-log-prompt-error {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--color-negative-light);
+  border-radius: 6px;
+  color: var(--color-negative-text);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
 /* Actions */
 .auto-log-prompt-actions {
   display: flex;

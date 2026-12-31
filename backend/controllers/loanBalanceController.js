@@ -66,7 +66,7 @@ async function getBalanceForMonth(req, res) {
  *   - rate is required
  */
 async function createOrUpdateBalance(req, res) {
-  const balanceData = req.body;
+  const balanceData = req.body ?? {};
   
   // Validate required fields (rate may be optional for fixed-rate loans)
   if (!balanceData.loan_id || !balanceData.year || !balanceData.month || 
@@ -120,7 +120,7 @@ async function updateBalance(req, res) {
     return res.status(400).json({ error: 'Invalid balance entry ID' });
   }
   
-  const balanceData = req.body;
+  const balanceData = req.body ?? {};
   
   if (balanceData.remaining_balance === undefined || balanceData.rate === undefined) {
     return res.status(400).json({ error: 'remaining_balance and rate are required' });

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Property-Based Tests for Tax Settings Storage
  * Tests localStorage persistence for tax credit calculator settings

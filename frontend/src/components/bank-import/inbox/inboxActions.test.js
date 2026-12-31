@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as plaidApi from '../../../services/plaidApi';
 import { INBOX_ACTIONS } from './inboxActions';

@@ -27,7 +27,7 @@ const MAX_BADGE_COUNT = 99;
  *   on Connections. Other components open it with `openBankImport(tab, { inboxView })`.
  */
 const BankImportButton = () => {
-  const [status, setStatus, reloadStatus] = usePlaidStatus();
+  const [status, reloadStatus] = usePlaidStatus();
   const [openTab, setOpenTab] = useState(null);
   const [inboxView, setInboxView] = useState(null);
   const { refreshExpenses, refreshTrigger, currentMonthExpenseCount } = useExpenseContext();
@@ -114,7 +114,7 @@ const BankImportButton = () => {
               status={status}
               initialTab={openTab}
               initialInboxView={inboxView}
-              onStatusChange={setStatus}
+              onStatusChange={reloadStatus}
               onExpensesChanged={refreshExpenses}
               onInboxChanged={reloadStatus}
               onClose={() => { setOpenTab(null); reloadStatus(); }}

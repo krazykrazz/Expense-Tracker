@@ -8,7 +8,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 
 // Mock config
 vi.mock('../../config', () => ({

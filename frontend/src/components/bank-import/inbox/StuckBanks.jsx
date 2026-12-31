@@ -1,5 +1,4 @@
 import { useState, useCallback } from 'react';
-import { getPlaidStatus } from '../../../services/plaidApi';
 import { usePlaidLinkFlow } from '../connections/usePlaidLinkFlow';
 import { formatBankTime } from '../bankBalanceUtils';
 
@@ -18,13 +17,7 @@ const StuckBanksStrip = ({ status, onStatusChange, onReload, onOpenConnections }
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
 
-  const refreshStatus = useCallback(async () => {
-    try {
-      onStatusChange?.(await getPlaidStatus());
-    } catch {
-      // The strip just stays until the next status refresh
-    }
-  }, [onStatusChange]);
+  const refreshStatus = useCallback(() => onStatusChange?.(), [onStatusChange]);
   const reload = useCallback(() => onReload(), [onReload]);
   const { reconnect, loginAgain } = usePlaidLinkFlow({ trial: null, setBusy, setError, setMessage, reload, refreshStatus });
 

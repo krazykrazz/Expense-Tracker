@@ -296,8 +296,9 @@ Past confirmed-true patterns on THIS repo:
     end date. With a user-entered (actual) statement, earlier entries can't cause a difference,
     so listing them as causes was wrong (fixed in the same PR). Check any new "why does X
     differ" logic against how X is actually computed.
-  - Status is fetched by several hooks (`usePlaidStatus` ×2, `useBankAccountLinks`,
-    `useCardBalanceChecks`), each re-requesting `/api/plaid/status` on every `plaid` event.
+  - Plaid status is one cached query (`usePlaidStatus`), refreshed by one subscriber in `QueryProvider`
+    (fixed 2026-12, P2.1). Never add a per-hook event listener that invalidates a shared key (one request per
+    consumer), and note `invalidateQueries` joins a first load still in flight: cancel it first.
   - **Conditional state moves must be checked** (fixed 2026-11): `resolveTransaction` is
     `UPDATE … WHERE status = 'new'` and returns false if a sync changed the row meanwhile.
     `addAsExpense` ignored it (expense left with no bank row) and match/ignore reported success.

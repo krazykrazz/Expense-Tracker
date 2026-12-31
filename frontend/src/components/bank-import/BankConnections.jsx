@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getBankConnections, disconnectBank, mapBankAccount, linkBankAccountInvestment, setBankAccountShowBalance, syncBanks, getPlaidStatus, getFileAccounts } from '../../services/plaidApi';
+import { getBankConnections, disconnectBank, mapBankAccount, linkBankAccountInvestment, setBankAccountShowBalance, syncBanks, getFileAccounts } from '../../services/plaidApi';
 import { getPaymentMethods } from '../../services/paymentMethodApi';
 import { getAllInvestments } from '../../services/investmentApi';
 import { useSyncEvent } from '../../hooks/useSyncEvent';
@@ -73,15 +73,11 @@ const FileOnlyConnections = ({ onStatusChange }) => {
         paymentMethods={paymentMethods}
         mappedPaymentMethodIds={new Set()}
         fileAccounts={fileAccounts}
-        onImported={async (text) => {
+        onImported={(text) => {
           setMessage(text);
           reload();
           // The Inbox count in the header
-          try {
-            onStatusChange(await getPlaidStatus());
-          } catch {
-            // A stale count is harmless
-          }
+          onStatusChange();
         }}
       />
     </div>
@@ -137,18 +133,10 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
   // Automatic sync finished (new "Last synced" times, errors)
   useSyncEvent('plaid', () => { load(); });
 
-  const refreshStatus = useCallback(async () => {
-    try {
-      onStatusChange(await getPlaidStatus());
-    } catch {
-      // Status only feeds the Trial counter; a stale value is harmless
-    }
-  }, [onStatusChange]);
-
   const reload = useCallback(() => load(), [load]);
   const trial = status.trial;
   const { linkOpen, connect, reconnect, addAccounts, loginAgain } = usePlaidLinkFlow({
-    trial, setBusy, setError, setMessage, reload, refreshStatus
+    trial, setBusy, setError, setMessage, reload, refreshStatus: onStatusChange
   });
 
   const handleSync = async () => {
@@ -158,7 +146,8 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
       const result = await syncBanks();
       setMessage(`Sync complete: ${describeSync(result)}`);
       // A failure may have changed a bank's status (header dot, Reconnect)
-      await Promise.all([load(), refreshStatus()]);
+      onStatusChange();
+      await load();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -205,7 +194,8 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
     try {
       await disconnectBank(item.id);
       setMessage(`Disconnected ${item.institutionName}.`);
-      await Promise.all([load(), refreshStatus()]);
+      onStatusChange();
+      await load();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -271,7 +261,8 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
         onImported={(text) => {
           setMessage(text);
           // The Inbox count and, without Plaid keys, whether the header button shows at all
-          Promise.all([load(), refreshStatus()]);
+          load();
+          onStatusChange();
         }}
       />
     </div>

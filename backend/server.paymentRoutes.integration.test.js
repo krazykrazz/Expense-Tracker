@@ -24,6 +24,7 @@ const paymentMethodRepository = require('./repositories/paymentMethodRepository'
 const activityLogRepository = require('./repositories/activityLogRepository');
 const { getTabId } = require('./utils/requestContext');
 const { initializeDatabase, getDatabase, closeDatabase } = require('./database/db');
+const { sqlHelpers, insertItem } = require('./test/plaidFixtures');
 
 const PAYMENT = { amount: 125.5, payment_date: '2025-06-14', notes: '  June  ' };
 const RANGE = 'startDate=2025-06-01&endDate=2025-06-30';
@@ -37,8 +38,8 @@ const remove = (paymentMethodId, paymentId) => supertest(app).delete(`${base(pay
 const refused = (error) => ({ success: false, error });
 const expectResponse = (res, status, body) => expect([res.status, res.body]).toEqual([status, body]);
 const failed = (action) => refused(`Internal server error while ${action}`);
-/** An unexpected failure whose text the route must not repeat. */
-const boom = () => new Error('SQLITE_ERROR: no such table: credit_card_payments');
+/** An unexpected failure the route must not repeat, or take for a refusal by the words in its text. */
+const boom = () => new Error('SQLITE_ERROR: table not found; a value is required and must be in another format');
 
 const all = async (sql) => {
   const db = await getDatabase();
@@ -329,25 +330,52 @@ describe('DELETE /api/payment-methods/:id/payments/:paymentId', () => {
 
 // The bank import records through the same service and answers with the status its error carries
 describe('payment service errors seen by the bank import', () => {
-  const bankRow = () => ({
-    id: 1, paymentMethodId: card.id, amount: -10, date: '2025-06-14', name: 'Made up bank row'
+  let creditRowId;
+  let expenseId;
+
+  beforeAll(async () => {
+    const db = await getDatabase();
+    const { run } = sqlHelpers(() => db);
+    const itemId = await insertItem(run);
+    const accountId = await run(
+      "INSERT INTO plaid_accounts (plaid_item_id, account_id, name, type, payment_method_id) VALUES (?, 'acc', 'Card', 'credit', ?)",
+      [itemId, card.id]
+    );
+    creditRowId = await run(
+      "INSERT INTO plaid_transactions (transaction_id, plaid_account_id, amount, date, name) VALUES ('credit', ?, -10, '2025-06-14', 'Made up credit')",
+      [accountId]
+    );
+    expenseId = await run(
+      "INSERT INTO expenses (date, place, amount, type, week, method, payment_method_id) VALUES ('2025-06-10', 'Made Up Shop', 25, 'Other', 2, 'Credit Card', ?)",
+      [card.id]
+    );
   });
-  const refusalOf = (promise) => promise.then(
-    () => { throw new Error('expected a refusal'); },
-    (error) => ({ status: error.statusCode, message: error.message })
+
+  const notACard = 'Payments can only be recorded for credit card payment methods';
+  const recordCredit = () => supertest(app).post(`/api/plaid/inbox/${creditRowId}/card-payment`).send({});
+  const refundExpense = () => supertest(app).post(`/api/plaid/inbox/${creditRowId}/reimbursement`)
+    .send({ expenses: [{ expenseId, amount: 10 }] });
+  // The card payment import looks the card up once before the payment service does; the refund doesn't
+  const imports = [
+    ['a card payment', recordCredit, () => [card]],
+    ['a refund', refundExpense, () => []]
+  ];
+  const lookups = (results) => results.reduce(
+    (spy, result) => spy.mockResolvedValueOnce(result),
+    jest.spyOn(paymentMethodRepository, 'findById')
   );
 
-  it.each([
-    ['the card is gone', () => null, 404, 'Payment method not found'],
-    ['the payment method is not a card', () => cash, 400, 'Payments can only be recorded for credit card payment methods']
-  ])('are kept when %s by the time the payment is recorded', async (_case, found, status, message) => {
-    jest.spyOn(paymentMethodRepository, 'findById').mockResolvedValueOnce(card).mockResolvedValueOnce(found());
+  describe.each(imports)('recording %s', (_case, send, earlierLookups) => {
+    it.each([
+      ['the card is gone', () => null, 404, 'Payment method not found'],
+      ['the payment method is not a card', () => cash, 400, notACard]
+    ])('answers for itself when %s', async (_reason, found, status, error) => {
+      lookups([...earlierLookups(), found()]);
 
-    await expect(refusalOf(plaidCardPaymentService._record(bankRow(), null))).resolves.toEqual({ status, message });
-  });
+      const res = await send();
 
-  it('answers 400 for invalid payment data', async () => {
-    await expect(refusalOf(plaidCardPaymentService._record({ ...bankRow(), amount: 0 }, null)))
-      .resolves.toEqual({ status: 400, message: 'Payment amount must be greater than zero' });
+      expect([res.status, res.body.error]).toEqual([status, error]);
+      expect(await paymentCount()).toBe(0);
+    });
   });
 });

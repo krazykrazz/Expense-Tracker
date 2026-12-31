@@ -1319,15 +1319,14 @@ HTTP/1.1 201 Created
 Content-Type: application/json
 
 {
+  "success": true,
   "payment": {
     "id": 1,
     "payment_method_id": 4,
     "amount": 500.00,
     "payment_date": "2026-01-15",
-    "notes": "Monthly payment",
-    "created_at": "2026-01-15T10:30:00Z"
-  },
-  "newBalance": 750.50
+    "notes": "Monthly payment"
+  }
 }
 ```
 
@@ -1375,11 +1374,8 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 
 {
+  "success": true,
   "payments": [
-    {
-      "id": 2,
-      "payment_method_id": 4,
-      "amount": 500.00,
       "payment_date": "2026-01-15",
       "notes": "Monthly payment",
       "created_at": "2026-01-15T10:30:00Z"
@@ -1393,9 +1389,12 @@ Content-Type: application/json
       "created_at": "2025-12-15T09:00:00Z"
     }
   ],
-  "totalPayments": 800.00
+  "count": 2,
+  "total": null
 }
 ```
+
+`total` is the sum of the payments when both `startDate` and `endDate` are given, otherwise `null`.
 
 ---
 
@@ -1418,8 +1417,7 @@ Content-Type: application/json
 
 {
   "success": true,
-  "message": "Payment deleted successfully",
-  "newBalance": 1250.50
+  "message": "Payment deleted successfully"
 }
 ```
 

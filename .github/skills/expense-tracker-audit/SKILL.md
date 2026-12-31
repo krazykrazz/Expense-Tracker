@@ -288,7 +288,8 @@ Past confirmed-true patterns on THIS repo:
   when the client disconnects, and its `error` handler answered with `res.status(500)` after the headers were sent, an
   uncaught `ERR_HTTP_HEADERS_SENT`. Use `stream.pipeline` and remove the file in `finally`. `res.sendFile` is not a
   substitute: it honours conditional headers even with `etag: false`, and its callback never runs for a pipelined
-  request cancelled before its turn. Test with a file larger than the socket buffers, or the transfer finishes before
+  request cancelled before its turn. `pipeline` itself throws, and leaves the source file open, when the response is
+  already destroyed: check `res.destroyed` first. Test with a file larger than the socket buffers, or the transfer finishes before
   the disconnect.
 Past confirmed-false patterns (subagent hallucinations on THIS repo):
 - "`findCreditCards().connected` counts a file-only card as bank-connected" — TRUE but harmless: `connected`

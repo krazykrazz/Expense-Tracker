@@ -1,8 +1,10 @@
+const crypto = require('crypto');
+const { once } = require('events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { DB_PATH } = require('../database/db');
-const { getBackupPath } = require('../config/paths');
+const { getBackupPath, getConfigDir } = require('../config/paths');
 const requestLimits = require('../config/requestLimits');
 const logger = require('../config/logger');
 const archiveUtils = require('../utils/archiveUtils');
@@ -15,7 +17,11 @@ const backupService = require('./backupService');
  * restore starts from. Making the backup and restoring it are backupService's work.
  */
 
-const DOWNLOAD_DIR_PREFIX = 'expense-tracker-download';
+/** Download directories are named after the configuration directory, so cleanup can't touch another installation's. */
+const downloadDirPrefix = () => {
+  const installation = crypto.createHash('sha256').update(path.resolve(getConfigDir())).digest('hex').slice(0, 12);
+  return `expense-tracker-download-${installation}-`;
+};
 
 /** A leftover temporary file is worth a warning, but must not turn a finished download or restore into an error. */
 const removeTemporary = (target) =>
@@ -27,15 +33,23 @@ const removeTemporary = (target) =>
  * Create a backup in a directory of its own, so simultaneous downloads can't collide on the file name, and remove it
  * once `use` is done with it.
  * @template T
- * @param {(backup: { directory: string, filename: string }) => Promise<T>} use
+ * @param {(backup: { archive: import('fs').ReadStream, filename: string, size: number }) => Promise<T>} use
  * @returns {Promise<T>}
  */
 async function withTemporaryBackup(use) {
-  const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), `${DOWNLOAD_DIR_PREFIX}-`));
+  const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), downloadDirPrefix()));
+  let archive;
   try {
-    const { filename } = await backupService.performBackup(directory);
-    return await use({ directory, filename });
+    const { path: archivePath, filename, size } = await backupService.performBackup(directory);
+    archive = fs.createReadStream(archivePath);
+    // Read the start before `use` sends headers, while an unreadable archive can still get an error response
+    await once(archive, 'readable').catch((error) => {
+      logger.error('Could not read the backup made for a download:', error.message);
+      throw fail('Failed to download backup', 500);
+    });
+    return await use({ archive, filename, size });
   } finally {
+    archive?.destroy();
     await removeTemporary(directory);
   }
 }
@@ -45,8 +59,8 @@ async function withTemporaryBackup(use) {
  * startup only, because it would remove a download in progress too.
  */
 async function removeAbandonedDownloads() {
-  const names = await fs.promises.readdir(os.tmpdir());
-  const abandoned = names.filter((name) => name.startsWith(DOWNLOAD_DIR_PREFIX));
+  const prefix = downloadDirPrefix();
+  const abandoned = (await fs.promises.readdir(os.tmpdir())).filter((name) => name.startsWith(prefix));
   await Promise.all(abandoned.map((name) => removeTemporary(path.join(os.tmpdir(), name))));
 }
 

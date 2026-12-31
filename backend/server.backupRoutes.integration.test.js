@@ -209,19 +209,20 @@ describe('GET /api/backup', () => {
     await expectNoDownloadLeft();
   });
 
-  test('downloads a stopped server left behind are removed at startup, and nothing else is', async () => {
-    const abandoned = [path.join(isolatedTempDir, 'expense-tracker-download'), path.join(isolatedTempDir, 'expense-tracker-download-a1b2c3')];
-    const unrelated = path.join(isolatedTempDir, 'unrelated');
-    for (const dir of [...abandoned, unrelated]) {
-      fs.mkdirSync(dir);
-      fs.writeFileSync(path.join(dir, 'file'), 'content');
-    }
+  test("a download this installation was stopped in the middle of is removed at startup, another installation's is not", async () => {
+    const otherInstallation = path.join(isolatedTempDir, 'expense-tracker-download-0123456789ab-a1b2c3');
+    fs.mkdirSync(otherInstallation);
+    let stopServer;
+    const download = backupFileService.withTemporaryBackup(() => new Promise((resolve) => { stopServer = resolve; }));
+    for (let i = 0; i < 100 && !stopServer; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(downloadDirs()).toHaveLength(2);
 
     await backupFileService.removeAbandonedDownloads();
 
-    expect(downloadDirs()).toEqual([]);
-    expect(fs.existsSync(path.join(unrelated, 'file'))).toBe(true);
-    fs.rmSync(unrelated, { recursive: true });
+    expect(downloadDirs()).toEqual([path.basename(otherInstallation)]);
+    fs.rmdirSync(otherInstallation);
+    stopServer();
+    await download;
   });
 
   test('two downloads at the same moment each get a complete archive', async () => {
@@ -242,27 +243,51 @@ describe('GET /api/backup', () => {
 
     const res = await send('get', '/api/backup').expect(500);
 
-    expect(res.body).toEqual({ error: 'Internal server error' });
+    expect(res.body).toEqual({ error: 'Failed to download backup' });
     await expectNoDownloadLeft();
   });
 
   describe('interrupted partway', () => {
     const largeInvoice = path.join(getInvoicesPath(), 'large.pdf');
     let server;
+    let responses;
 
     beforeAll(async () => {
       // Random bytes do not compress, so the archive is far larger than the socket buffers
       fs.mkdirSync(path.dirname(largeInvoice), { recursive: true });
       fs.writeFileSync(largeInvoice, crypto.randomBytes(32 * 1024 * 1024));
       server = app.listen(0, '127.0.0.1');
+      server.on('request', (_req, res) => responses.push(res));
       await once(server, 'listening');
     });
+
+    beforeEach(() => { responses = []; });
 
     afterAll(async () => {
       fs.rmSync(largeInvoice);
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     });
+
+    /** Hands every archive opened for a download to the test. `beforeOpen` runs once the backup is made. */
+    const captureArchives = (onOpen = () => {}, beforeOpen = async () => {}) => {
+      const opened = [];
+      const realPerformBackup = backupService.performBackup.bind(backupService);
+      const realCreateReadStream = fs.createReadStream;
+      jest.spyOn(backupService, 'performBackup').mockImplementation(async (...args) => {
+        const backup = await realPerformBackup(...args);
+        await beforeOpen();
+        // From here on, because making the backup reads files too
+        jest.spyOn(fs, 'createReadStream').mockImplementation((...streamArgs) => {
+          const stream = realCreateReadStream(...streamArgs);
+          opened.push(stream);
+          onOpen(stream);
+          return stream;
+        });
+        return backup;
+      });
+      return opened;
+    };
 
     const startDownload = async () => {
       const [res] = await once(http.get({ port: server.address().port, path: '/api/backup' }), 'response');
@@ -285,31 +310,44 @@ describe('GET /api/backup', () => {
       socket.write(request + request);
       // Never read, so the first response stays in progress and the second one waits for its turn
       socket.pause();
-      const built = () => downloadDirs().filter((dir) => fs.readdirSync(path.join(isolatedTempDir, dir)).some((name) => name.endsWith('.tar.gz')));
-      for (let i = 0; i < 100 && built().length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(built()).toHaveLength(2);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-
+      const sending = () => responses.filter((res) => res.hasHeader('Content-Length'));
+      for (let i = 0; i < 200 && sending().length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      const queued = sending().map((res) => !res.socket);
       socket.destroy();
 
+      expect(queued).toEqual([false, true]);
+      await expectNoDownloadLeft();
+    });
+
+    test('by the client before the archive is ready closes the archive and removes it', async () => {
+      const request = http.get({ port: server.address().port, path: '/api/backup' });
+      request.on('error', () => {});
+      const opened = captureArchives(() => {}, async () => {
+        const closed = once(responses[0], 'close');
+        request.destroy();
+        await closed;
+      });
+
+      for (let i = 0; i < 200 && opened.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+
+      await expectNoDownloadLeft();
+      expect(opened.map((stream) => stream.destroyed)).toEqual([true]);
+    });
+
+    test('by a read error before anything was sent answers 500', async () => {
+      captureArchives((stream) => stream.once('open', () => stream.destroy(new Error('disk error'))));
+
+      const res = await send('get', '/api/backup').expect(500);
+
+      expect(res.body).toEqual({ error: 'Failed to download backup' });
       await expectNoDownloadLeft();
     });
 
     test('by a read error closes the connection, so the browser does not keep a truncated backup', async () => {
-      const realPerformBackup = backupService.performBackup.bind(backupService);
-      const realCreateReadStream = fs.createReadStream;
-      jest.spyOn(backupService, 'performBackup').mockImplementation(async (...args) => {
-        const backup = await realPerformBackup(...args);
-        // From here on, so the check that the archive can be read back still passes
-        jest.spyOn(fs, 'createReadStream').mockImplementation((...streamArgs) => {
-          const stream = realCreateReadStream(...streamArgs);
-          stream.once('data', () => stream.destroy(new Error('disk error')));
-          return stream;
-        });
-        return backup;
-      });
-
+      const opened = captureArchives();
       const res = await startDownload();
+
+      opened[0].destroy(new Error('disk error'));
       res.resume();
       await new Promise((resolve) => res.once('close', resolve));
 

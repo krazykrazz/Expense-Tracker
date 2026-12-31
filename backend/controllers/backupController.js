@@ -1,5 +1,3 @@
-const fs = require('fs');
-const path = require('path');
 const { pipeline } = require('stream');
 const backupService = require('../services/backupService');
 const backupFileService = require('../services/backupFileService');
@@ -38,18 +36,20 @@ const performManualBackup = asyncHandler(async (req, res) => {
 });
 
 /** Settles once the archive no longer needs to exist: it was sent, or the client went away. */
-const sendArchive = async (res, { directory, filename }) => {
-  const archivePath = path.join(directory, filename);
-  // Also reports a missing archive while an error response is still possible
-  const { size } = await fs.promises.stat(archivePath);
+const sendArchive = async (res, { archive, filename, size }) => {
+  // pipeline would throw
+  if (res.destroyed) {
+    logger.info('Backup download was cancelled before it started');
+    return;
+  }
+
   res.setHeader('Content-Type', 'application/gzip');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.setHeader('Content-Length', size);
-
   // Not res.sendFile: it answers conditional requests with 304 or 412, and never settles for a pipelined request
   // cancelled before its turn, which would leave the archive behind
   await new Promise((resolve, reject) => {
-    pipeline(fs.createReadStream(archivePath), res, (error) => {
+    pipeline(archive, res, (error) => {
       if (!error) return resolve();
       if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') return reject(error);
       logger.info('Backup download was cancelled');

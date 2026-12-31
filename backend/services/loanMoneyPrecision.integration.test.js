@@ -158,6 +158,120 @@ describe('loan money precision through SQLite and HTTP', () => {
     }
   });
 
+  test.each([
+    ['non-numeric amount', 'not-a-number', null],
+    ['non-finite amount', Infinity, null],
+    ['malformed date', 5, '2024-01-05,2024-01-06']
+  ])('monthly loans still detect a %s from before the exact anchor', async (_label, amount, paymentDate) => {
+    const start = monthAtOffset(-3);
+    const anchor = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const id = await createMortgage('Synthetic early invalid payment', 100, start.date);
+    await loanBalanceRepository.upsertAuto({
+      loan_id: id, year: anchor.year, month: anchor.month,
+      remaining_balance: 80, exact_remaining_balance: '80', rate: 0
+    });
+    const currentBalance = async () => (await loanService.getLoansForMonth(current.year, current.month))
+      .find(loan => loan.id === id).currentBalance;
+    const db = await getDatabase();
+    const addPayment = (value, date) => new Promise((resolve, reject) => db.run(
+      'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+      [id, value, date], error => (error ? reject(error) : resolve())
+    ));
+
+    await addPayment(20, start.date);
+    await addPayment(5.125, current.date);
+    expect(await currentBalance()).toBe('74.875');
+
+    await addPayment(amount, paymentDate || start.date);
+    expect(await currentBalance()).toBeNull();
+  });
+
+  test('monthly loans for a future month count payments after both balance anchors only', async () => {
+    const start = monthAtOffset(-3);
+    const anchor = monthAtOffset(-1);
+    const current = monthAtOffset(0);
+    const future = monthAtOffset(2);
+    const id = await createLoan('Synthetic future-month loan');
+    await loanBalanceRepository.create({
+      loan_id: id, year: anchor.year, month: anchor.month, remaining_balance: 80, rate: 0
+    });
+    for (const [amount, { date }] of [[20, start], [5.125, current], [3, future]]) {
+      await loanPaymentRepository.create({ loan_id: id, amount, payment_date: date });
+    }
+
+    const [loan] = (await loanRepository.getLoansForMonth(
+      future.year, future.month, current.year, current.month
+    )).filter(row => row.id === id);
+    expect(loan.currentBalance).toBe(71.875);
+    expect(loan.calculationPaymentsAfterAnchor).toEqual([{ amount: '5.125', payment_date: current.date }]);
+  });
+
+  test('payments that add up to more than a number can hold leave a zero balance on every read', async () => {
+    const current = monthAtOffset(0);
+    const loanId = await createLoan('Synthetic oversized payments');
+    const mortgageId = await createMortgage('Synthetic oversized mortgage payments');
+    for (const id of [loanId, mortgageId]) {
+      await loanPaymentRepository.create({ loan_id: id, amount: 1e308, payment_date: current.date });
+      await loanPaymentRepository.create({ loan_id: id, amount: 1e308, payment_date: current.date });
+    }
+
+    const listed = (await request(app).get('/api/loans').expect(200)).body;
+    const summary = (await request(app)
+      .get(`/api/expenses/summary?year=${current.year}&month=${current.month}`)
+      .expect(200)).body;
+    for (const id of [loanId, mortgageId]) {
+      expect(listed.find(loan => loan.id === id).currentBalance).toBe(0);
+      expect(summary.loans.find(loan => loan.id === id).currentBalance).toBe(0);
+      const detail = (await request(app).get(`/api/loans/${id}/calculated-balance`).expect(200)).body;
+      expect(detail.currentBalance).toBe(0);
+    }
+  });
+
+  test('a BLOB payment is unavailable in the monthly totals even when its bytes spell a number', async () => {
+    const id = await createLoan('Synthetic BLOB payment');
+    const db = await getDatabase();
+    await new Promise((resolve, reject) => db.run(
+      'INSERT INTO loan_payments (loan_id, amount, payment_date) VALUES (?, ?, ?)',
+      [id, Buffer.from('10.125'), '2024-02-01'], error => (error ? reject(error) : resolve())
+    ));
+
+    expect(await loanPaymentRepository.getMonthlyTotalsByLoanForBalance({ loanIds: [id] }))
+      .toEqual([expect.objectContaining({ hasNonFinitePaymentAmount: true })]);
+  });
+
+  test('stored snapshot text outside decimal notation is unavailable in detail and summary alike', async () => {
+    const current = monthAtOffset(0);
+    const id = await createMortgage('Synthetic malformed exact snapshot');
+    await loanBalanceRepository.create({
+      loan_id: id, year: current.year, month: current.month,
+      remaining_balance: 90, exact_remaining_balance: '0x50', rate: 0, source: 'manual'
+    });
+
+    const summary = (await request(app)
+      .get(`/api/expenses/summary?year=${current.year}&month=${current.month}`)
+      .expect(200)).body;
+    const detail = (await request(app).get(`/api/loans/${id}/calculated-balance`).expect(200)).body;
+    expect(summary.loans.find(loan => loan.id === id).currentBalance).toBeNull();
+    expect(detail.currentBalance).toBeNull();
+  });
+
+  test('mortgage insights show one rounded balance', async () => {
+    const id = await createMortgage('Synthetic insights rounding');
+    await loanPaymentRepository.create({ loan_id: id, amount: 98.995, payment_date: monthAtOffset(0).date });
+
+    const insights = (await request(app).get(`/api/loans/${id}/insights`).expect(200)).body;
+    expect(insights.currentStatus.balance).toBe(1.01);
+    expect(insights.currentStatus.interestBreakdown.balance).toBe(1.01);
+  });
+
+  test('the loan list does not expose balance calculation flags', async () => {
+    const id = await createLoan('Synthetic list shape loan');
+
+    const listed = (await request(app).get('/api/loans').expect(200)).body.find(loan => loan.id === id);
+    expect(Object.keys(listed).filter(key => /calculation|anchor|nonfinite/i.test(key))).toEqual([]);
+  });
+
   test('mortgage replay gives the same balances from the reduced snapshot read', async () => {
     const rows = [
       // month, balance, exact balance, rate, source; months before 2024 precede the loan start

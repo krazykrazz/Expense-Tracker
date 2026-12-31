@@ -2,14 +2,19 @@
  * Money helpers for amounts stored as floating-point dollars: compare in whole cents, store rounded to the cent.
  */
 
+// Exact totals of finite amounts can be larger than a Number holds, so plain digits are never "not finite".
+const PLAIN_DECIMAL = /^[+-]?\d+(?:\.\d+)?$/;
+// The number format SQLite's json_valid accepts, so SQL and JavaScript agree on which stored text is a balance.
+const STORED_DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
 const parseDecimal = (amount, errorMessage = 'Amount must be a finite number') => {
   if ((typeof amount !== 'number' && typeof amount !== 'string') || String(amount).trim() === '') {
     throw new TypeError(errorMessage);
   }
   const value = Number(amount);
-  if (!Number.isFinite(value)) throw new TypeError(errorMessage);
-
   const text = String(amount).trim().toLowerCase();
+  if (!Number.isFinite(value) && !PLAIN_DECIMAL.test(text)) throw new TypeError(errorMessage);
+
   const exponentIndex = text.indexOf('e');
   if (exponentIndex !== -1 && text.indexOf('e', exponentIndex + 1) !== -1) {
     if (typeof amount === 'string') return parseDecimal(value, errorMessage);
@@ -192,8 +197,7 @@ const sumMoney = (amounts) => Number(sumMoneyExact(amounts));
 /** Subtract decimal dollar amounts without losing precision before the final number conversion. */
 const subtractMoneyExact = (minuend, subtrahend) => {
   const part = parseDecimal(subtrahend);
-  const negated = `${part.negative ? '' : '-'}${part.digits}e-${part.scale}`;
-  return sumMoneyExact([minuend, negated]);
+  return sumMoneyExact([minuend, formatDecimal(part.digits, !part.negative, part.scale)]);
 };
 const subtractMoney = (minuend, subtrahend) => Number(subtractMoneyExact(minuend, subtrahend));
 
@@ -274,10 +278,9 @@ const hasAtMostTwoDecimals = (amount) => {
   return Number.isFinite(value) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 };
 
-/** Whether a stored money amount is a non-empty numeric value. */
+/** Whether a stored money amount is a finite number, or text holding one in plain decimal notation. */
 const isFiniteMoneyAmount = (amount) =>
-  (typeof amount === 'number' || typeof amount === 'string') &&
-  !(typeof amount === 'string' && amount.trim() === '') &&
+  (typeof amount === 'number' || (typeof amount === 'string' && STORED_DECIMAL.test(amount.trim()))) &&
   Number.isFinite(Number(amount));
 
 /** Whether the numeric value is already exactly a whole-cent amount. */

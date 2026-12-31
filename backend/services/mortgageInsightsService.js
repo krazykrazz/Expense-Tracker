@@ -11,6 +11,7 @@ const fixedExpenseRepository = require('../repositories/fixedExpenseRepository')
 const mortgageService = require('./mortgageService');
 const balanceCalculationService = require('./balanceCalculationService');
 const { calculateMonthlyInterest, periodicRate } = require('../utils/interestCalculation');
+const { round2 } = require('../utils/money');
 const logger = require('../config/logger');
 
 class MortgageInsightsService {
@@ -61,7 +62,7 @@ class MortgageInsightsService {
         weekly: 0,
         monthly: 0,
         annual: 0,
-        balance: Math.round(balance * 100) / 100,
+        balance: round2(balance),
         rate: 0
       };
     }
@@ -83,7 +84,7 @@ class MortgageInsightsService {
       weekly: Math.round(weekly * 100) / 100,
       monthly,
       annual: Math.round(annual * 100) / 100,
-      balance: Math.round(balance * 100) / 100,
+      balance: round2(balance),
       rate: annualRate
     };
   }

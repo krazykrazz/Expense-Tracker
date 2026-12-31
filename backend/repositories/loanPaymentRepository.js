@@ -314,7 +314,7 @@ class LoanPaymentRepository {
             if (!totals.has(key)) {
               totals.set(key, { loan_id: row.loan_id, year: row.year, month: row.month, amounts: [] });
             }
-            totals.get(key).amounts.push(String(row.amount));
+            totals.get(key).amounts.push(row.amount);
           }
           resolve([...totals.values()].map(({ amounts, ...row }) => {
             const hasNonFinitePaymentAmount = amounts.some(amount => !isFiniteMoneyAmount(amount));

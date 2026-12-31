@@ -3,7 +3,7 @@ const {
   maxZeroMoneyExact, subtractMoneyExact, sumMoneyExact, isFiniteMoneyAmount
 } = require('../utils/money');
 const {
-  invalidMortgageSnapshotSql, latestValidManualJoinSql, validExactBalanceSql
+  invalidMortgageSnapshotSql, latestValidManualJoinSql, settledPaymentSql, validExactBalanceSql
 } = require('./loanRepositoryHistorySql');
 
 class LoanRepository {
@@ -304,7 +304,6 @@ class LoanRepository {
         calculationAnchorMonth,
         paymentAmountsText,
         paymentRecordsText,
-        paymentCount,
         ...loan
       } = row;
       if (!loans.has(loan.id)) {
@@ -330,15 +329,13 @@ class LoanRepository {
           hasNonFiniteAnchorBalance: anchorBalance != null &&
             !isFiniteMoneyAmount(anchorBalance),
           calculationHasNonFiniteAnchorBalance: calculationAnchorYear != null &&
-            !isFiniteMoneyAmount(calculationAnchorBalance),
-          calculationHasNonFiniteStartingBalance: calculationAnchorYear == null &&
-            !isFiniteMoneyAmount(loan.initial_balance)
+            !isFiniteMoneyAmount(calculationAnchorBalance)
         });
         latestValidManualIndices.set(loan.id, latestValidManualIndex);
       }
       const loanData = loans.get(loan.id);
-      if (paymentCount != null) {
-        const records = paymentRecordsText == null ? [] : paymentRecordsText.split(',');
+      if (paymentRecordsText != null) {
+        const [paymentCount, ...records] = paymentRecordsText.split(',');
         const parseRecords = (anchorYear, anchorMonth, cutoffDate = null) => {
           const anchorDate = anchorYear == null
             ? null
@@ -428,6 +425,7 @@ class LoanRepository {
       calculationAnchorBalance, calculationAnchorHasExactBalance,
       calculationAnchorSource, calculationAnchorYear, calculationAnchorMonth,
       calculationPaymentsAfterAnchor,
+      calculationHasNonFinitePaymentAmount, calculationHasNonFiniteAnchorBalance,
       hasNonFinitePaymentAmount, hasNonFiniteAnchorBalance, ...loan
     }) => {
       const startingBalance = anchorBalance == null ? loan.initial_balance : anchorBalance;
@@ -462,8 +460,8 @@ class LoanRepository {
           calculationAnchorYear,
           calculationAnchorMonth,
           calculationPaymentsAfterAnchor,
-          calculationHasNonFinitePaymentAmount: loan.calculationHasNonFinitePaymentAmount,
-          calculationHasNonFiniteAnchorBalance: loan.calculationHasNonFiniteAnchorBalance,
+          calculationHasNonFinitePaymentAmount,
+          calculationHasNonFiniteAnchorBalance,
           calculationHasNonFiniteStartingBalance
         } : {})
       };
@@ -715,8 +713,15 @@ class LoanRepository {
           lb.year as anchorYear,
           lb.month as anchorMonth,
           ${calculationAnchorColumns}
-          lp.paymentRecordsText,
-          lp.paymentCount,
+          (
+            SELECT COUNT(*) || ',' || GROUP_CONCAT(lp.payment_date || ':' ||
+              CASE WHEN typeof(lp.amount) IN ('integer', 'real')
+                THEN printf('%!.17g', lp.amount) ELSE 'INVALID' END, ',')
+            FROM loan_payments lp
+            WHERE lp.loan_id = l.id
+              AND lp.payment_date <= ?
+              AND NOT ${settledPaymentSql('lp', sameCalculationMonth ? ['lb'] : ['lb', 'calculation_lb'])}
+          ) as paymentRecordsText,
           COALESCE((
             SELECT requested_rate.rate
             FROM loan_balances requested_rate
@@ -753,23 +758,12 @@ class LoanRepository {
           LIMIT 1
         )
         ${calculationAnchorJoin}
-        LEFT JOIN (
-          SELECT
-            loan_id,
-            GROUP_CONCAT(payment_date || ':' ||
-              CASE WHEN amount IS NULL OR typeof(amount) NOT IN ('integer', 'real')
-                THEN 'INVALID_NULL' ELSE printf('%!.17g', amount) END, ',')
-              as paymentRecordsText,
-            COUNT(*) as paymentCount
-          FROM loan_payments
-          WHERE payment_date <= ?
-          GROUP BY loan_id
-        ) lp ON lp.loan_id = l.id
         WHERE date(l.start_date) <= date(?)
         ORDER BY l.created_at DESC
       `;
       
       db.all(sql, [
+        selectedDate,
         year, year, month,
         ...(sameCalculationMonth ? [] : [calculationYear, calculationYear, calculationMonth]),
         calculationYear, calculationYear, calculationMonth,
@@ -777,7 +771,7 @@ class LoanRepository {
         calculationYear, calculationYear, calculationMonth,
         year, year, month,
         ...(sameCalculationMonth ? [] : [calculationYear, calculationYear, calculationMonth]),
-        selectedDate, selectedDate
+        selectedDate
       ], (err, rows) => {
         if (err) {
           reject(err);

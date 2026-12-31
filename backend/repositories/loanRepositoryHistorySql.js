@@ -50,8 +50,19 @@ const latestValidManualJoinSql = `
         )
 `;
 
+// A valid payment covered by every anchor cannot change the balance. Anything malformed must still reach the
+// invalid-history checks, and a missing anchor covers nothing.
+const settledPaymentSql = (payment, anchors) => `COALESCE(
+                typeof(${payment}.amount) IN ('integer', 'real')
+                AND ABS(${payment}.amount) <= 1.7976931348623157e308
+                AND ${payment}.payment_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+                ${anchors.map(anchor => `AND ${anchor}.year IS NOT NULL
+                AND ${payment}.payment_date <= printf('%d-%02d-31', ${anchor}.year, ${anchor}.month)`).join('\n                ')},
+              0)`;
+
 module.exports = {
   invalidMortgageSnapshotSql,
   latestValidManualJoinSql,
+  settledPaymentSql,
   validExactBalanceSql
 };

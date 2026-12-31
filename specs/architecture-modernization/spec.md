@@ -437,16 +437,18 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
   and then writes snapshots without a transaction. With made-up data ($1,000 mortgage, overlapping payments of $100 and
   $50) the stored snapshot can miss one payment: $900 instead of $850 until the next payment. Run the read and the
   writes in one transaction, and test it by holding one rebuild between them.
-- **Follow-up (found in the snapshot rebuild slice):** the steps around a mortgage rebuild still aren't atomic. Both cases
-  below were reproduced with made-up data by holding one request:
+- **Follow-up (found in the snapshot rebuild slice):** the steps around a mortgage rebuild still aren't atomic. All three
+  cases below were reproduced with made-up data by holding one request:
   - `loanBalanceService` reads the rate history before its write and passes the result to the rebuild
     (`rateChangeOverrides`). A balance edit that overlaps a rate update puts the old rate back: 12% instead of 7%.
   - `loanPaymentService.updatePayment` and `deletePayment` read the payment before writing and choose the rebuild's start
     date from that copy. A delete that overlaps a date change leaves earlier months reduced by a payment that no longer
     exists.
+  - `loanBalanceService.updateCurrentRate` writes back the balance and source it read earlier. A rate update that overlaps
+    a manual balance entry for the current month replaces the entered balance with the old generated one.
 
   Read, write and rebuild in one transaction per operation. Decide first whether a failed rebuild should then undo the
-  payment: today the payment is kept.
+  payment: today the payment is kept, and its months stay wrong until a later rebuild covers them.
 - **AC:** one helper; tests that force a mid-sequence failure leave no partial rows (single expense, people allocation,
   card payment); a concurrency test shows two overlapping transactions serialize. Full backend suite runs.
 - **Isolation boundary:** `backend/database/connectionGate.js` coordinates the managed in-process connection.
@@ -866,10 +868,11 @@ added statements are `BEGIN`, `COMMIT` and, where the caller passes a loan objec
 establish production latency. Payment create, update and delete each still write 8 rows, one activity event and one
 `loan_payment` broadcast. Architecture metrics and the 460 lint warnings are unchanged. `security-review` was not run: no
 auth, upload, file, SQL, Plaid or backup code changed. Implementation model: Claude Opus 5.6; reviewer model: GPT-6.3
-Astra. The first round found no fault in the transaction. Two Medium test findings are fixed: the overlap test relied on
-a delay, and two property suites let the rebuild fail silently because their database has no `loan_balances` table. One
-High and one Medium finding are older races in the callers, reproduced and **not fixed here** (G2: a PR is not widened);
-they are the new P1-T follow-up.
+Astra. No round found a fault in the transaction. Three Medium findings are fixed: the overlap test relied on a delay, two
+property suites let the rebuild fail silently because their database has no `loan_balances` table, and the API document
+said any later rebuild repairs a failed one. Two High and one Medium finding are older races in the callers, reproduced and
+**not fixed here** (G2: a PR is not widened); they are the new P1-T follow-up. The backend unit suite passed (247 suites,
+3,887 tests).
 
 **In review: P2.1 TanStack Query foundation (2026-12-26).** Characterization of the status hooks was committed before
 the implementation. TanStack Query v5 now sits inside `AuthGate`, so the cache lasts only as long as the signed-in

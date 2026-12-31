@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/queryWrapper';
 import LoanDetailView from './LoanDetailView';
@@ -288,5 +288,20 @@ describe('LoanDetailView integration tests', () => {
     await waitFor(() => {
       expect(screen.getByTestId('loan-payment-history')).toHaveAttribute('data-current-balance', '1.01');
     });
+  });
+});
+
+describe('LoanDetailView live refresh', () => {
+  // The loans list reloads on the sync event and passes the same loan down again
+  it('reloads when its loan arrives again, without closing the form being filled in', async () => {
+    getPaymentBalanceHistory.mockResolvedValue([{ id: 1, runningBalance: 9000 }]);
+    const { rerender } = render(<LoanDetailView loan={makeLoan()} isOpen onClose={() => {}} onUpdate={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Log Payment' }));
+
+    getPaymentBalanceHistory.mockResolvedValue([{ id: 1, runningBalance: 9000 }, { id: 2, runningBalance: 8000 }]);
+    rerender(<LoanDetailView loan={makeLoan()} isOpen onClose={() => {}} onUpdate={() => {}} />);
+
+    await waitFor(() => expect(screen.getByTestId('loan-payment-history')).toHaveAttribute('data-history-count', '2'));
+    expect(screen.getByTestId('loan-payment-form')).toBeInTheDocument();
   });
 });

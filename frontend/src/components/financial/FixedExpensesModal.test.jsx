@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { connectDataSync } from '../../test-utils/dataSync';
 import FixedExpensesModal from './FixedExpensesModal';
 import * as fixedExpenseApi from '../../services/fixedExpenseApi';
 import * as paymentMethodApi from '../../services/paymentMethodApi';
@@ -76,6 +77,43 @@ describe('FixedExpensesModal', () => {
     savePlannedSavingsFromPreviousMonth.mockResolvedValue(null);
   });
 
+  describe('Live refresh', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('shows a fixed expense added elsewhere', async () => {
+      const remoteChange = connectDataSync();
+      render(<FixedExpensesModal {...defaultProps} />);
+      await screen.findByText('Rent');
+
+      fixedExpenseApi.getMonthlyFixedExpenses.mockResolvedValue({
+        items: [...mockFixedExpenses.items, { id: 3, name: 'Water', amount: 40, category: 'Utilities', payment_type: 'Debit' }],
+        total: 1620
+      });
+      await remoteChange('fixed_expense');
+
+      expect(await screen.findByText('Water')).toBeInTheDocument();
+    });
+
+    it('does not let a background reload started before a delete bring the expense back', async () => {
+      const remoteChange = connectDataSync();
+      fixedExpenseApi.deleteFixedExpense.mockResolvedValue(undefined);
+      render(<FixedExpensesModal {...defaultProps} />);
+      await screen.findByText('Internet');
+
+      let answerStaleRequest;
+      fixedExpenseApi.getMonthlyFixedExpenses.mockReturnValueOnce(new Promise((resolve) => { answerStaleRequest = resolve; }));
+      await remoteChange('fixed_expense');
+      fixedExpenseApi.getMonthlyFixedExpenses.mockResolvedValue({ items: [mockFixedExpenses.items[0]], total: 1500 });
+
+      fireEvent.click(screen.getAllByTitle('Delete')[1]);
+      fireEvent.click(await screen.findByRole('button', { name: /^(delete|confirm)$/i }));
+      await waitFor(() => expect(screen.queryByText('Internet')).not.toBeInTheDocument());
+      await act(async () => { answerStaleRequest(mockFixedExpenses); });
+
+      expect(screen.queryByText('Internet')).not.toBeInTheDocument();
+    });
+  });
+
   describe('Rendering', () => {
     it('renders nothing when isOpen is false', () => {
       const { container } = render(
@@ -132,6 +170,11 @@ describe('FixedExpensesModal', () => {
 
       fireEvent.click(screen.getAllByTitle('Edit')[0]);
       fireEvent.change(screen.getByDisplayValue('Rent'), { target: { value: 'Rent (apt)' } });
+      // The list reloads after a save, so the server now answers with the new name
+      fixedExpenseApi.getMonthlyFixedExpenses.mockResolvedValue({
+        items: [{ ...mockFixedExpenses.items[0], name: 'Rent (apt)', payment_due_day: 1, bankConfirmation }, { ...mockFixedExpenses.items[1], bankConfirmation: null }],
+        total: 1580
+      });
       fireEvent.click(screen.getByRole('button', { name: '✓' }));
 
       await waitFor(() => expect(screen.getByText('Rent (apt)')).toBeInTheDocument());

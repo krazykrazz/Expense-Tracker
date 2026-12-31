@@ -15,6 +15,8 @@ import ConfirmDialog from '../shared/ConfirmDialog';
 import IncomeConfirmationIndicator from '../bank-import/IncomeConfirmationIndicator';
 import Icon from '../shared/Icon';
 import UnlinkFromBank from '../bank-import/UnlinkFromBank';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
 
 const logger = createLogger('IncomeManagementModal');
 
@@ -40,6 +42,8 @@ const IncomeManagementModal = ({ isOpen, onClose, year, month, onUpdate }) => {
   });
   const [confirmState, setConfirmState] = useState({ open: false, title: '', message: '', onConfirm: null, variant: 'danger' });
 
+  const trackSources = useReloadTracker();
+
   // Fetch income sources when modal opens or year/month changes
   useEffect(() => {
     if (isOpen) {
@@ -47,23 +51,33 @@ const IncomeManagementModal = ({ isOpen, onClose, year, month, onUpdate }) => {
     }
   }, [isOpen, year, month]);
 
-  const fetchIncomeSources = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchIncomeSources = async (background) => {
+    const load = trackSources(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       const data = await getMonthlyIncomeSources(year, month);
+      if (!load.isLatest()) return;
       setIncomeSources(data.sources || []);
       setTotalGross(data.total || 0);
       setByCategory(data.byCategory || null);
+      load.loaded();
     } catch (err) {
-      const errorMessage = err.message || 'Network error. Unable to load income sources. Please check your connection and try again.';
-      setError(errorMessage);
+      if (!load.isLatest()) return;
       logger.error('Error fetching income sources:', err);
+      if (!load.quiet) setError(err.message || 'Network error. Unable to load income sources. Please check your connection and try again.');
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setLoading(false);
     }
   };
+
+  // `plaid`: the list shows each source's bank confirmation
+  useSyncReload(['income', 'plaid'], () => {
+    if (isOpen) fetchIncomeSources(true);
+  });
 
   const calculateTotal = (sources) => {
     return sources.reduce((sum, source) => sum + parseFloat(source.amount || 0), 0);

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import BudgetsModal from './BudgetsModal';
-import { getBudgetHistory } from '../../services/budgetApi';
+import { getBudgets, getBudgetHistory } from '../../services/budgetApi';
+import { connectDataSync } from '../../test-utils/dataSync';
 
 // ── Mock dependencies ──────────────────────────────────────────────────────────
 
@@ -64,6 +65,21 @@ describe('BudgetsModal', () => {
     vi.clearAllMocks();
     mockActiveTab = 'manage';
     localStorage.clear();
+  });
+
+  describe('Live refresh', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('shows a budget set elsewhere on the Manage tab', async () => {
+      const remoteChange = connectDataSync();
+      render(<BudgetsModal {...defaultProps} />);
+      await screen.findByText(/Copy from Previous Month/);
+
+      getBudgets.mockResolvedValueOnce({ budgets: [{ id: 1, category: 'Gas', limit: 100, spent: 20 }] });
+      await remoteChange('budget');
+
+      expect((await screen.findAllByTestId('budget-card')).map(card => card.textContent)).toContain('Gas');
+    });
   });
 
   describe('Rendering', () => {

@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { connectDataSync } from '../../test-utils/dataSync';
 import BudgetPlanTab from './BudgetPlanTab';
 import * as budgetApi from '../../services/budgetApi';
 import { getAllInvestments } from '../../services/investmentApi';
@@ -42,6 +43,21 @@ describe('BudgetPlanTab', () => {
     vi.clearAllMocks();
     budgetApi.getBudgetPlan.mockResolvedValue(basePlan);
     getAllInvestments.mockResolvedValue([{ id: 10, name: 'My TFSA', type: 'TFSA' }]);
+  });
+
+  describe('live refresh', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('reloads the plan when income changes elsewhere', async () => {
+      const remoteChange = connectDataSync();
+      renderTab();
+      await screen.findByText('Unassigned');
+
+      budgetApi.getBudgetPlan.mockResolvedValue({ ...basePlan, income: 6000, unassigned: 3150 });
+      await remoteChange('income');
+
+      expect(await screen.findByText('$6,000.00')).toBeInTheDocument();
+    });
   });
 
   describe('plan breakdown', () => {

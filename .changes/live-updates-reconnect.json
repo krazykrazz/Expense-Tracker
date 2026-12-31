@@ -1,0 +1,1 @@
+{ "type": "fixed", "summary": "Live updates now recover from a dropped connection, reconnecting and catching up on changes made in the meantime" }

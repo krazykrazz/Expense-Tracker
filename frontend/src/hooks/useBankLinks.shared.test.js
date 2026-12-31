@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { waitFor, act } from '@testing-library/react';
-import { renderHook } from '../test-utils/queryWrapper';
+import { renderHook, announceSync } from '../test-utils/queryWrapper';
 
 vi.mock('../utils/apiClient.js', () => ({
   apiGet: vi.fn(),
@@ -46,7 +46,7 @@ describe('the Financial page\'s bank hooks together', () => {
     expect(calls(API_ENDPOINTS.PLAID_STATUS)).toBe(1);
     expect(calls(API_ENDPOINTS.PLAID_ITEMS)).toBe(1);
 
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
     await waitFor(() => expect(calls(API_ENDPOINTS.PLAID_ITEMS)).toBe(2));
     // Give any straggler a chance to show up before checking there was exactly one more
     await new Promise(resolve => setTimeout(resolve, 20));

@@ -71,7 +71,9 @@ vi.mock('../../utils/formatters', () => ({
 
 // Mock child components
 vi.mock('../loans/LoanDetailView', () => ({
-  default: ({ isOpen, onClose }) => isOpen ? <div data-testid="loan-detail-view"><button onClick={onClose}>Close</button></div> : null
+  default: ({ loan, isOpen, onClose }) => isOpen ? (
+    <div data-testid="loan-detail-view" data-balance={loan.currentBalance}><button onClick={onClose}>Close</button></div>
+  ) : null
 }));
 
 vi.mock('../loans/TotalDebtView', () => ({
@@ -79,7 +81,9 @@ vi.mock('../loans/TotalDebtView', () => ({
 }));
 
 vi.mock('../loans/InvestmentDetailView', () => ({
-  default: ({ isOpen, onClose }) => isOpen ? <div data-testid="investment-detail-view"><button onClick={onClose}>Close</button></div> : null
+  default: ({ investment, isOpen, onClose }) => isOpen ? (
+    <div data-testid="investment-detail-view" data-value={investment.currentValue}><button onClick={onClose}>Close</button></div>
+  ) : null
 }));
 
 vi.mock('../credit-cards/PaymentMethodForm', () => ({
@@ -136,6 +140,7 @@ import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
 import { useTrackedBankAccounts } from '../../hooks/useTrackedBankAccounts';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
 import FinancialOverviewModal from './FinancialOverviewModal';
+import { connectDataSync } from '../../test-utils/dataSync';
 
 const mockLoans = [
   { id: 1, name: 'Car Loan', loan_type: 'loan', currentBalance: 10000, currentRate: 5, start_date: '2022-01-01', is_paid_off: false, initial_balance: 15000 }
@@ -184,6 +189,36 @@ afterEach(() => {
 });
 
 describe('FinancialOverviewModal', () => {
+  describe('live refresh of an open detail view', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('passes the loan detail view the loan as changed elsewhere', async () => {
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} />);
+      fireEvent.click(screen.getByRole('tab', { name: /Loans/ }));
+      fireEvent.click(await screen.findByText('Car Loan'));
+      expect(screen.getByTestId('loan-detail-view')).toHaveAttribute('data-balance', '10000');
+
+      loanApi.getAllLoans.mockResolvedValue([{ ...mockLoans[0], currentBalance: 9000 }]);
+      await remoteChange('loan');
+
+      await waitFor(() => expect(screen.getByTestId('loan-detail-view')).toHaveAttribute('data-balance', '9000'));
+    });
+
+    it('passes the investment detail view the investment as changed elsewhere', async () => {
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} />);
+      fireEvent.click(screen.getByRole('tab', { name: /Investments/ }));
+      fireEvent.click(await screen.findByText('My TFSA'));
+      expect(screen.getByTestId('investment-detail-view')).toHaveAttribute('data-value', '25000');
+
+      investmentApi.getAllInvestments.mockResolvedValue([{ ...mockInvestments[0], currentValue: 26000 }]);
+      await remoteChange('investment');
+
+      await waitFor(() => expect(screen.getByTestId('investment-detail-view')).toHaveAttribute('data-value', '26000'));
+    });
+  });
+
   it('keeps the server debt total when the Loans tab reloads individually rounded balances', async () => {
     loanApi.getAllLoans.mockResolvedValue([
       { ...mockLoans[0], id: 1, currentBalance: 0.01 },
@@ -1049,6 +1084,18 @@ describe('FinancialOverviewModal', () => {
       fireEvent.click(screen.getByText('Create Investment'));
 
       expect(await screen.findByRole('tab', { name: 'Investments 2' })).toBeInTheDocument();
+    });
+
+    it('closes the open investment when it is deleted elsewhere', async () => {
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
+      const section = await screen.findByTestId('investments-section');
+      fireEvent.click(await within(section).findByTitle('View details for My TFSA'));
+      await waitFor(() => expect(screen.queryByTestId('investments-section')).not.toBeInTheDocument());
+
+      investmentApi.getAllInvestments.mockResolvedValue([]);
+      window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'investment' } }));
+
+      expect(await screen.findByTestId('investments-section')).toBeInTheDocument();
     });
 
     it('updates the net worth header from another browser tab whichever tab is showing', async () => {

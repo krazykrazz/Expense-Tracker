@@ -12,6 +12,8 @@ import { validateAmount } from '../../utils/validation';
 import { formatCAD } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
 import ConfirmDialog from '../shared/ConfirmDialog';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
 
 const logger = createLogger('BudgetPlanTab');
 
@@ -41,22 +43,30 @@ const BudgetPlanTab = ({ year, month, onBudgetUpdated, onManageBudgets }) => {
   const [formError, setFormError] = useState(null);
   const [confirmState, setConfirmState] = useState(EMPTY_CONFIRM);
 
-  const loadPlan = async () => {
+  const trackPlan = useReloadTracker();
+
+  const loadPlan = async (load = trackPlan(true)) => {
     const data = await getBudgetPlan(year, month);
-    setPlan(data);
+    if (load.isLatest()) {
+      setPlan(data);
+      load.loaded();
+    }
     return data.allocations;
   };
 
-  const fetchPlan = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchPlan = async (background) => {
+    const load = trackPlan(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
-      await loadPlan();
+      await loadPlan(load);
     } catch (err) {
-      setError(err.message || 'Network error. Unable to load the plan.');
       logger.error('Error fetching budget plan:', err);
+      if (!load.quiet && load.isLatest()) setError(err.message || 'Network error. Unable to load the plan.');
     } finally {
-      setLoading(false);
+      if (!load.quiet) setLoading(false);
     }
   };
 
@@ -64,18 +74,25 @@ const BudgetPlanTab = ({ year, month, onBudgetUpdated, onManageBudgets }) => {
     fetchPlan();
   }, [year, month]);
 
-  useEffect(() => {
+  const fetchInvestments = () => {
     getAllInvestments()
       .then(list => setInvestments(list || []))
       .catch(err => logger.error('Error fetching investments:', err));
+  };
+
+  useEffect(() => {
+    fetchInvestments();
   }, []);
+
+  useSyncReload(['budget', 'expense', 'income', 'fixed_expense', 'investment'], () => fetchPlan(true));
+  useSyncReload('investment', fetchInvestments);
 
   const { ensurePersisted } = useCarryForward({
     year,
     month,
     rows: plan?.allocations ?? [],
     copyFn: copyAllocations,
-    reload: loadPlan
+    reload: () => loadPlan()
   });
 
   const startEdit = (allocation = null) => {

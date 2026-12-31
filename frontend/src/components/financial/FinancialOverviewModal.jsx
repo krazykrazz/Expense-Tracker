@@ -8,7 +8,8 @@ import { getAllInvestments, createInvestment, updateInvestment, deleteInvestment
 import { getPaymentMethods, getPaymentMethod, setPaymentMethodActive } from '../../services/paymentMethodApi';
 import { getCurrentCycleStatus } from '../../services/creditCardApi';
 import { authAwareFetch } from '../../utils/fetchProvider';
-import { useSyncEvent } from '../../hooks/useSyncEvent';
+import { useSyncEvent, useSyncReload } from '../../hooks/useSyncEvent';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
 import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
 import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
 import { useTrackedBankAccounts } from '../../hooks/useTrackedBankAccounts';
@@ -439,7 +440,10 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
   const [validationErrors, setValidationErrors] = useState({});
   const [originalRenewalDate, setOriginalRenewalDate] = useState('');
 
+  const trackLoanList = useReloadTracker();
+
   const fetchLoans = useCallback(async () => {
+    const load = trackLoanList();
     setLoading(true);
     setError(null);
     try {
@@ -450,6 +454,8 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
           return null;
         })
       ]);
+      // An older response must not put stale records back into the open detail view
+      if (!load.isLatest()) return;
       const loanList = data || [];
       setLoans(loanList);
       // Badge counts fill in when they arrive; the list and totals don't wait on one request per loan
@@ -458,12 +464,13 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
       if (onTotalPropertyValueChange) onTotalPropertyValueChange(sumActivePropertyValue(loanList));
       if (onLoansChange) onLoansChange(loanList);
     } catch (err) {
+      if (!load.isLatest()) return;
       setError(err.message || 'Unable to load loans.');
       logger.error('Error fetching loans:', err);
     } finally {
-      setLoading(false);
+      if (load.isLatest()) setLoading(false);
     }
-  }, [onTotalDebtChange, onTotalPropertyValueChange, onLoansChange]);
+  }, [onTotalDebtChange, onTotalPropertyValueChange, onLoansChange, trackLoanList]);
 
   const fetchFixedExpenseCounts = async (loansList) => {
     const counts = {};
@@ -488,7 +495,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
   }, [openItemId, loans, onOpenItemHandled]);
 
   // Loan payments/balances and linked fixed expenses changed in another tab
-  useSyncEvent(['loan', 'fixed_expense'], () => fetchLoans());
+  useSyncReload(['loan', 'fixed_expense', 'plaid'], fetchLoans);
 
   const clearForm = () => {
     setFormData({
@@ -869,22 +876,27 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
   const [validationErrors, setValidationErrors] = useState({});
   const [confirmState, setConfirmState] = useState({ open: false, title: '', message: '', onConfirm: null });
 
+  const trackInvestmentList = useReloadTracker();
+
   const fetchInvestments = useCallback(async () => {
+    const load = trackInvestmentList();
     setLoading(true);
     setError(null);
     try {
       const data = await getAllInvestments();
+      if (!load.isLatest()) return;
       const list = data || [];
       setInvestments(list);
       if (onTotalInvestmentsChange) onTotalInvestmentsChange(netWorthInvestmentTotal(list));
       if (onInvestmentsChange) onInvestmentsChange(list);
     } catch (err) {
+      if (!load.isLatest()) return;
       setError(err.message || 'Unable to load investments.');
       logger.error('Error fetching investments:', err);
     } finally {
-      setLoading(false);
+      if (load.isLatest()) setLoading(false);
     }
-  }, [onTotalInvestmentsChange, onInvestmentsChange]);
+  }, [onTotalInvestmentsChange, onInvestmentsChange, trackInvestmentList]);
 
   useEffect(() => { fetchInvestments(); }, [fetchInvestments]);
 
@@ -906,7 +918,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
     form.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }, [showAddForm, editingInvestmentId]);
 
-  useSyncEvent('investment', () => fetchInvestments());
+  useSyncReload(['investment', 'plaid'], fetchInvestments);
 
   const clearForm = () => { setFormData({ name: '', type: 'TFSA', initial_value: '' }); setValidationErrors({}); };
 
@@ -1001,8 +1013,9 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
     setSelectedInvestmentId(investment.id);
   };
 
-  if (selectedInvestmentId) {
-    const selectedInvestment = investments.find(i => i.id === selectedInvestmentId);
+  // An investment deleted elsewhere drops out of the list, which closes its detail view
+  const selectedInvestment = investments.find(i => i.id === selectedInvestmentId);
+  if (selectedInvestment) {
     return (
       <InvestmentDetailView
         investment={selectedInvestment}

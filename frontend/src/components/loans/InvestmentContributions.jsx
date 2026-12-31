@@ -49,7 +49,7 @@ const InvestmentContributions = ({ investmentId }) => {
       });
     return () => { stale = true; };
   }, [investmentId]);
-  useSyncEvent('investment', load);
+  useSyncEvent(['investment', 'plaid'], load);
 
   const handleAdd = async () => {
     setBusy(true);

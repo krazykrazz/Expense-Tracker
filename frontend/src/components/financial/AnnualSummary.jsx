@@ -5,6 +5,8 @@ import { getAnnualIncomeByCategory } from '../../services/incomeApi';
 import { authAwareFetch } from '../../utils/fetchProvider';
 import { createLogger } from '../../utils/logger';
 import Icon from '../shared/Icon';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
 
 const logger = createLogger('AnnualSummary');
 
@@ -19,6 +21,7 @@ const AnnualSummary = ({ year }) => {
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [paymentMethodOpen, setPaymentMethodOpen] = useState(false);
   const [yoyOpen, setYoyOpen] = useState(true);
+  const trackSummary = useReloadTracker();
 
   useEffect(() => {
     fetchAnnualSummary();
@@ -162,9 +165,12 @@ const AnnualSummary = ({ year }) => {
     };
   }, [summary, previousYearSummary, year]);
 
-  const fetchAnnualSummary = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchAnnualSummary = async (background) => {
+    const load = trackSummary(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       // Fetch current year, previous year and income categories in parallel
@@ -183,30 +189,32 @@ const AnnualSummary = ({ year }) => {
       }
 
       const data = await currentResponse.json();
-      setSummary(data);
-
       // Previous year data is optional - don't fail if it doesn't exist
-      if (previousResponse.ok) {
-        const prevData = await previousResponse.json();
-        setPreviousYearSummary(prevData);
-      } else {
-        setPreviousYearSummary(null);
-      }
+      const prevData = previousResponse.ok ? await previousResponse.json() : null;
+      if (!load.isLatest()) return;
+
+      setSummary(data);
+      // A background reload keeps an optional section that it failed to fetch
+      if (previousResponse.ok || !load.quiet) setPreviousYearSummary(prevData);
 
       // Income by category is optional - don't fail the whole component if it fails
       if (categoryResult.categoryErr) {
         logger.error('Error fetching income by category:', categoryResult.categoryErr);
-        setIncomeByCategory(null);
+        if (!load.quiet) setIncomeByCategory(null);
       } else {
         setIncomeByCategory(categoryResult.categoryData);
       }
+      load.loaded();
     } catch (err) {
-      setError(err.message);
+      if (!load.isLatest()) return;
       logger.error('Error fetching annual summary:', err);
+      if (!load.quiet) setError(err.message);
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setLoading(false);
     }
   };
+
+  useSyncReload(['expense', 'income', 'fixed_expense', 'investment', 'loan', 'budget'], () => fetchAnnualSummary(true));
 
   if (loading) {
     return (

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { connectDataSync } from '../../test-utils/dataSync';
 
 vi.mock('../../services/analyticsApi', () => ({
   getPeriodSummary: vi.fn(),
@@ -62,6 +63,19 @@ describe('PeriodAnalyticsPanel', () => {
       expect.stringContaining('Groceries'),
       expect.stringContaining('Gas'),
     ]);
+  });
+
+  it('refetches the same period when the data changes elsewhere', async () => {
+    const remoteChange = connectDataSync();
+    render(<Harness view="spending" />);
+    await screen.findByTestId('spending-view');
+
+    getPeriodSummary.mockResolvedValue({ ...summary, totals: { ...summary.totals, expenses: 7600 } });
+    await remoteChange('expense');
+
+    expect(await screen.findByText('$7,600.00')).toBeInTheDocument();
+    expect(getPeriodSummary).toHaveBeenLastCalledWith('2026-01', '2026-09', expect.any(Object));
+    vi.unstubAllGlobals();
   });
 
   it('refetches when the preset or anchor changes', async () => {

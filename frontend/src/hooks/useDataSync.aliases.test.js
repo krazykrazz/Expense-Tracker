@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import { useDataSync, normalizeEntityType, ENTITY_TYPE_ALIASES } from './useDataSync';
 import { PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi';
 

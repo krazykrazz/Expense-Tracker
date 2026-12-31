@@ -34,7 +34,7 @@
       "target": 0
     },
     "frontend.windowCustomEvents": {
-      "max": 18,
+      "max": 17,
       "target": 0
     },
     "frontend.consoleCalls": {

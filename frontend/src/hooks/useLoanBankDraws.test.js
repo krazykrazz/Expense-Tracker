@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { waitFor, act } from '@testing-library/react';
-import { renderHook } from '../test-utils/queryWrapper';
+import { renderHook, announceSync } from '../test-utils/queryWrapper';
 import { useLoanBankDraws, groupDraws } from './useLoanBankDraws';
 import { getPlaidStatus, getLoanDraws } from '../services/plaidApi';
 
@@ -67,7 +67,7 @@ describe('useLoanBankDraws', () => {
     expect(result.current.draws.size).toBe(0);
 
     getLoanDraws.mockResolvedValue({ draws });
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
     await waitFor(() => expect(result.current.draws.size).toBe(2));
 
     getLoanDraws.mockResolvedValue({ draws: [] });

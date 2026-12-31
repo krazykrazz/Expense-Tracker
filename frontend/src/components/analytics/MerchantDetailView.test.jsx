@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { connectDataSync } from '../../test-utils/dataSync';
 
 // Mock the merchant analytics API
 vi.mock('../../services/merchantAnalyticsApi', () => ({
@@ -110,6 +111,21 @@ describe('MerchantDetailView', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  describe('Live refresh', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('reloads the merchant when expenses change elsewhere', async () => {
+      const remoteChange = connectDataSync();
+      render(<MerchantDetailView {...defaultProps} />);
+      await screen.findByText('$1250.50');
+
+      merchantAnalyticsApi.getMerchantDetails.mockResolvedValue({ ...mockMerchantDetails, totalSpend: 1300 });
+      await remoteChange('expense');
+
+      expect(await screen.findByText('$1300.00')).toBeInTheDocument();
+    });
   });
 
   describe('Rendering', () => {

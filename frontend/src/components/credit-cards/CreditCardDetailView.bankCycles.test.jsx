@@ -2,8 +2,9 @@
  * The statement bank check on a card's Billing Cycles tab appears only for cards linked to a bank account.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import { connectDataSync } from '../../test-utils/dataSync';
 
 vi.mock('../../utils/logger', () => ({
   createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() })
@@ -59,5 +60,27 @@ describe('CreditCardDetailView statement bank check', () => {
     await screen.findByTestId('unified-billing-cycle-list');
     await waitFor(() => expect(creditCardApi.getCreditCardDetail).toHaveBeenCalled());
     expect(screen.queryByTestId('card-cycle-checks')).not.toBeInTheDocument();
+  });
+});
+
+describe('CreditCardDetailView live refresh', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useCardBalanceChecks.mockReturnValue(new Map());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reloads the card when it changes elsewhere', async () => {
+    creditCardApi.getCreditCardDetail.mockResolvedValue(detail(15));
+    const remoteChange = connectDataSync();
+    renderView();
+    await screen.findByTestId('unified-billing-cycle-list');
+
+    const changed = detail(15);
+    changed.cardDetails.current_balance = 1234.56;
+    creditCardApi.getCreditCardDetail.mockResolvedValue(changed);
+    await remoteChange('credit_card');
+
+    expect((await screen.findAllByText('$1,234.56')).length).toBeGreaterThan(0);
   });
 });

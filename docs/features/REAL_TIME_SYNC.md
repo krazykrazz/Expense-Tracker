@@ -49,21 +49,32 @@ Recording a card payment from the Import Inbox logs both `credit_card_payment_ad
 
 ### Window `syncEvent` consumers
 
-A window `syncEvent` does nothing by itself; components subscribe with `useSyncEvent(entityTypes, callback)` (`frontend/src/hooks/useSyncEvent.js`). Current consumers:
+Every routed type except `settings` also invalidates the TanStack Query keys that start with that routing key (`queries/announceSyncChange.js`), so data read through a query (today `plaid.status`) refreshes without any subscription. Screens whose reads are not queries yet listen to the window `syncEvent`, which does nothing by itself: components subscribe with `useSyncEvent(entityTypes, callback)`, or `useSyncReload(entityTypes, reload)` to get one call when several types arrive together (`frontend/src/hooks/useSyncEvent.js`). Both go away as each domain's reads move to queries. Context types (`expense`, `budget`, `people`, `payment_method`, `invoice`) are announced too.
+
+Current consumers:
 
 | Component | Reacts to | Refreshes |
 |-----------|-----------|-----------|
 | `SummaryPanel` | `income`, `fixed_expense`, `loan`, `investment`, `credit_card` | Monthly Summary, reminders, auto-log suggestions, anomalies |
-| `FinancialOverviewModal` loans section | `loan`, `fixed_expense` | Loan list and linked fixed-expense counts |
-| `FinancialOverviewModal` investments section | `investment` | Investment list and totals |
+| `FinancialOverviewModal` loans section | `loan`, `fixed_expense`, `plaid` | Loan list and linked fixed-expense counts |
+| `FinancialOverviewModal` investments section | `investment`, `plaid` | Investment list and totals |
 | `FinancialOverviewModal` Overview tab | `loan`, `investment`, `credit_card` | Overview totals and items (also reloaded when the tab is selected again) |
 | `FinancialOverviewModal` payment methods / credit card summary | `credit_card` | Card balances and cycle status |
 | `ImportInbox`, `BankConnections` (Bank Import modal) | `plaid` | Inbox rows; last-synced times and bank errors |
-| `useBankAccountLinks` (Financial page payment method bank badges) | `plaid` | Which payment methods are mapped to bank accounts |
+| `CardCycleChecks` | `plaid`, `credit_card` | Bank Import statement checks |
+| `InvestmentContributions` | `investment`, `plaid` | Contribution list |
+| Loan and investment detail views | (through their list above) | Reload when the list passes the same record down again |
+| `CreditCardDetailView` | `credit_card`, `expense`, `payment_method`, `plaid` | Card, payments, statements and billing cycles |
+| `IncomeManagementModal` | `income`, `plaid` | Income sources and their bank confirmations |
+| `FixedExpensesModal` | `fixed_expense`, `plaid`, `payment_method`, `loan` | Fixed expenses and their pickers |
+| Budgets modal (`BudgetsModal`) | `budget`, `expense`; history tab also `income`, `fixed_expense` | Current budgets and history |
+| `BudgetPlanTab` | `budget`, `expense`, `income`, `fixed_expense`, `investment` | Plan and savings |
+| `AnnualSummary` | `expense`, `income`, `fixed_expense`, `investment`, `loan`, `budget` | Annual figures |
+| Analytics Hub views | `expense`, `fixed_expense`, `income`, `budget`, `payment_method`, `people` (Insights also `loan`, `investment`, `credit_card`, `invoice`, `plaid`) | The open view |
 
-Not refreshed live (they load when opened): the loan, investment and credit card detail views, the Income and Fixed Expenses editors, Budgets modal tabs, Annual Summary, and the Analytics Hub.
+A reload started by a sync event is quiet (`hooks/useReloadTracker.js`): no spinner, open forms are kept, and a failed reload leaves the data already on screen.
 
-Add a new `useSyncEvent` call to any component that holds server data for one of these entity types.
+Add a `useSyncReload` call to any new component that holds server data for one of these entity types, or read it through a query whose key starts with the routing key.
 
 ## Self-Update Suppression
 
@@ -118,26 +129,26 @@ The hook accepts an optional `onReconnect` callback that fires when the SSE conn
 | Tab State | Action |
 |-----------|--------|
 | Hidden | Close EventSource, clear all debounce and reconnect timers, set status to `disconnected` |
-| Visible (was disconnected) | Reset backoff counter, reconnect immediately, refresh all data on `onopen` |
+| Visible (was disconnected) | Reset backoff counter, reconnect immediately |
 | Visible (already connected) | No-op |
 
-When the tab becomes visible after being hidden, the hook reconnects and triggers a full data refresh (all context refreshes + all window `syncEvent` dispatches) to catch up on any changes made while the tab was hidden. No toast notifications are shown for this bulk catch-up refresh.
+Missed events are not replayed, so every reconnection (after the tab was hidden or after a dropped stream) triggers a full data refresh (all context refreshes, then query invalidation and a window `syncEvent` for every data type). No toast notifications are shown for this bulk catch-up refresh.
 
 The visibility handler is idempotent — repeated hidden/visible events in the same state are safely ignored.
 
 ## Keepalive Mechanism
 
-The server sends a keepalive comment every 25 seconds:
+The server sends a keepalive comment every 15 seconds:
 
 ```
 : keepalive
 ```
 
-This keeps the connection alive through proxies and load balancers. The 25s interval is well under Cloudflare Tunnel's 100s proxy timeout.
+This keeps the connection alive through proxies and load balancers. The 15s interval is well under Cloudflare Tunnel's 100s proxy timeout. A client whose write fails is dropped and its response ended, so the browser reconnects instead of waiting on a silent stream.
 
 ## Proxy and Cloudflare Compatibility
 
-The SSE endpoint sets `X-Accel-Buffering: no` to disable nginx response buffering. Combined with the 25s keepalive, this ensures reliable delivery through Cloudflare Tunnel and other reverse proxies.
+The SSE endpoint sets `X-Accel-Buffering: no` to disable nginx response buffering. Combined with the 15s keepalive, this ensures reliable delivery through Cloudflare Tunnel and other reverse proxies.
 
 The SSE route is registered in `server.js` **before** the `generalLimiter` middleware so persistent SSE connections are not subject to the 200 req/min rate limit.
 
@@ -163,6 +174,8 @@ Every (re)connect asks for a fresh ticket. If the ticket request fails (for exam
 | `backend/routes/syncRoutes.js` | Routes: `GET /api/sync/events`, `POST /api/sync/ticket` |
 | `frontend/src/hooks/useDataSync.js` | EventSource lifecycle, entity type aliases, routing, debounce, backoff |
 | `frontend/src/hooks/useSyncEvent.js` | Subscribe a component to window `syncEvent`s for given entity types |
+| `frontend/src/hooks/useReloadTracker.js` | Quiet, latest-wins background reloads |
+| `frontend/src/queries/announceSyncChange.js` | Invalidate queries and notify subscribers for one routing key |
 | `backend/utils/requestContext.js` | Request-scoped `X-Tab-ID` for activity-log broadcasts |
 | `frontend/src/utils/tabId.js` | Stable per-tab ID, `fetchWithTabId` wrapper |
 | `frontend/src/components/shared/SyncToast.jsx` | Toast notification component |

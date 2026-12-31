@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Run a callback when another tab/device changes one of the given entity types.
- * useDataSync dispatches these as window `syncEvent`s for entity types that have no
- * shared context (loan, income, investment, fixed_expense, credit_card).
+ * Run a callback when another tab/device changes one of the given entity types. For screens whose reads aren't
+ * queries yet; useDataSync invalidates the queries itself.
  *
  * @param {string|string[]} entityTypes - routing keys to react to
  * @param {(entityType: string) => void} callback - called with the matching entity type
@@ -26,6 +25,28 @@ export function useSyncEvent(entityTypes, callback) {
     window.addEventListener('syncEvent', handleSyncEvent);
     return () => window.removeEventListener('syncEvent', handleSyncEvent);
   }, [typesKey]);
+}
+
+/**
+ * Like useSyncEvent for a screen that reloads everything whatever changed: types that arrive together (all of them,
+ * when a hidden tab returns) end in one call.
+ *
+ * @param {string|string[]} entityTypes - routing keys to react to
+ * @param {() => void} reload
+ */
+export function useSyncReload(entityTypes, reload) {
+  const reloadRef = useRef(reload);
+  useEffect(() => {
+    reloadRef.current = reload;
+  });
+
+  const timerRef = useRef(null);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  useSyncEvent(entityTypes, () => {
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => reloadRef.current(), 0);
+  });
 }
 
 export default useSyncEvent;

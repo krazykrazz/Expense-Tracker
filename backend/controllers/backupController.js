@@ -1,306 +1,109 @@
 const backupService = require('../services/backupService');
+const backupFileService = require('../services/backupFileService');
 const logger = require('../config/logger');
-const { sendServerError } = require('../middleware/errorHandler');
-const fs = require('fs');
-const path = require('path');
-const { DB_PATH } = require('../database/db');
-const requestLimits = require('../config/requestLimits');
+const { asyncHandler } = require('../middleware/errorHandler');
+const { fail } = require('../utils/httpError');
 
-/** The first `length` bytes of a file as text, without reading the rest (a database can be large). */
-async function readFileHeader(filePath, length) {
-  const handle = await fs.promises.open(filePath, 'r');
-  try {
-    const buffer = Buffer.alloc(length);
-    const { bytesRead } = await handle.read(buffer, 0, length, 0);
-    return buffer.toString('utf8', 0, bytesRead);
-  } finally {
-    await handle.close();
-  }
-}
+const withNextBackup = (config) => ({
+  ...config,
+  nextBackup: backupService.getNextBackupTime()?.toISOString() ?? null
+});
 
 /**
  * Get backup configuration
  * GET /api/backup/config
  */
-async function getBackupConfig(req, res) {
-  try {
-    const config = backupService.getConfig();
-    const nextBackup = backupService.getNextBackupTime();
-    
-    res.status(200).json({
-      ...config,
-      nextBackup: nextBackup ? nextBackup.toISOString() : null
-    });
-  } catch (error) {
-    sendServerError(req, res, error);
-  }
-}
+const getBackupConfig = asyncHandler(async (req, res) => {
+  res.status(200).json(withNextBackup(backupService.getConfig()));
+});
 
 /**
  * Update backup configuration
  * PUT /api/backup/config
  */
-async function updateBackupConfig(req, res) {
-  try {
-    // The service validates targetPath (inside the config directory) before creating it
-    const updatedConfig = backupService.updateConfig(req.body);
-    const nextBackup = backupService.getNextBackupTime();
-    
-    res.status(200).json({
-      ...updatedConfig,
-      nextBackup: nextBackup ? nextBackup.toISOString() : null,
-      message: 'Backup configuration updated successfully'
-    });
-  } catch (error) {
-    res.status(400).json({ error: error.message });
-  }
-}
+const updateBackupConfig = asyncHandler(async (req, res) => {
+  const config = backupService.updateConfig(req.body);
+  res.status(200).json({ ...withNextBackup(config), message: 'Backup configuration updated successfully' });
+});
 
 /**
  * Perform manual backup
  * POST /api/backup/manual
  */
-async function performManualBackup(req, res) {
-  try {
-    const result = await backupService.performBackup(null, { trigger: 'manual' });
-    res.status(200).json(result);
-  } catch (error) {
-    sendServerError(req, res, error);
-  }
-}
+const performManualBackup = asyncHandler(async (req, res) => {
+  res.status(200).json(await backupService.performBackup(null, { trigger: 'manual' }));
+});
+
+/** Settles once the archive no longer needs to exist: it was sent, or the client went away. */
+const sendArchive = (res, { directory, filename }) =>
+  new Promise((resolve, reject) => {
+    const options = {
+      root: directory,
+      headers: {
+        'Content-Type': 'application/gzip',
+        'Content-Disposition': `attachment; filename="${filename}"`
+      },
+      // Each download is a newly built archive: there is nothing to cache, revalidate or resume
+      acceptRanges: false,
+      cacheControl: false,
+      etag: false,
+      lastModified: false
+    };
+    res.sendFile(filename, options, (error) => {
+      if (!error) return resolve();
+      if (error.code === 'ECONNABORTED') {
+        logger.info('Backup download was cancelled');
+        return resolve();
+      }
+      logger.error('Error sending backup file:', error);
+      return reject(fail('Failed to download backup', 500));
+    });
+  });
 
 /**
  * Download comprehensive backup archive (tar.gz with database, invoices, config)
  * GET /api/backup
  */
-async function downloadBackup(req, res) {
-  try {
-    // Create a temporary backup archive for download
-    const os = require('os');
-    const tempDir = path.join(os.tmpdir(), 'expense-tracker-download');
-    
-    // Ensure temp directory exists
-    if (!fs.existsSync(tempDir)) {
-      fs.mkdirSync(tempDir, { recursive: true });
-    }
-
-    // Create the backup archive (includes version and SHA in filename)
-    const result = await backupService.performBackup(tempDir);
-    const tempFilePath = result.path;
-    const filename = result.filename;
-
-    // Set headers for file download
-    res.setHeader('Content-Type', 'application/gzip');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-
-    // Stream the archive file
-    const fileStream = fs.createReadStream(tempFilePath);
-    
-    fileStream.on('end', () => {
-      // Clean up temp file after download
-      try {
-        fs.unlinkSync(tempFilePath);
-      } catch (cleanupError) {
-        logger.warn('Failed to clean up temp backup file:', cleanupError.message);
-      }
-    });
-
-    fileStream.on('error', (error) => {
-      logger.error('Error streaming backup file:', error);
-      res.status(500).json({ error: 'Failed to download backup' });
-    });
-
-    fileStream.pipe(res);
-  } catch (error) {
-    sendServerError(req, res, error);
-  }
-}
+const downloadBackup = asyncHandler(async (req, res) => {
+  await backupFileService.withTemporaryBackup((backup) => sendArchive(res, backup));
+});
 
 /**
  * Get list of backups
  * GET /api/backup/list
  */
-async function getBackupList(req, res) {
-  try {
-    const backups = backupService.getBackupList();
-    res.status(200).json(backups);
-  } catch (error) {
-    sendServerError(req, res, error);
-  }
-}
+const getBackupList = asyncHandler(async (req, res) => {
+  res.status(200).json(backupService.getBackupList());
+});
 
 /**
  * Get storage statistics
  * GET /api/backup/stats
  */
-async function getStorageStats(req, res) {
-  try {
-    const stats = await backupService.getStorageStats();
-    res.status(200).json(stats);
-  } catch (error) {
-    sendServerError(req, res, error);
-  }
-}
+const getStorageStats = asyncHandler(async (req, res) => {
+  res.status(200).json(await backupService.getStorageStats());
+});
 
 /**
  * Restore from existing backup archive by filename
  * POST /api/backup/restore-archive
  * Body: { filename: "expense-tracker-backup-2025-01-15_14-30-00.tar.gz" }
  */
-async function restoreFromArchive(req, res) {
-  const { filename } = req.body;
-
-  if (!filename || typeof filename !== 'string') {
-    return res.status(400).json({ error: 'Backup filename is required' });
-  }
-
-  // Reject path separators, traversal sequences, null bytes, and any character
-  // outside a strict whitelist. This is more robust than substring `..` checks,
-  // which can be bypassed via encoding or platform-specific separators.
-  if (filename.includes('\0') || !/^[A-Za-z0-9._-]+$/.test(filename)) {
-    return res.status(400).json({ error: 'Invalid backup filename' });
-  }
-
-  // Verify it's a tar.gz archive
-  if (!filename.endsWith('.tar.gz')) {
-    return res.status(400).json({ error: 'Invalid backup file format. Expected .tar.gz archive' });
-  }
-
-  try {
-    // Get the backup path from config
-    const backupPath = backupService.getConfig().targetPath || require('../config/paths').getBackupPath();
-    const resolvedBase = path.resolve(backupPath);
-    const fullPath = path.resolve(resolvedBase, filename);
-
-    // Defense in depth: ensure the resolved path stays within the backup directory.
-    if (fullPath !== resolvedBase && !fullPath.startsWith(resolvedBase + path.sep)) {
-      return res.status(400).json({ error: 'Invalid backup filename' });
-    }
-
-    // Verify the file exists
-    if (!fs.existsSync(fullPath)) {
-      return res.status(404).json({ error: 'Backup file not found' });
-    }
-
-    // Perform the restore
-    const result = await backupService.restoreBackup(fullPath);
-
-    res.status(200).json({
-      success: result.success,
-      filesRestored: result.filesRestored,
-      message: result.message
-    });
-  } catch (error) {
-    sendServerError(req, res, error);
-  }
-}
+const restoreFromArchive = asyncHandler(async (req, res) => {
+  const { success, filesRestored, message } = await backupFileService.restoreStoredBackup(req.body?.filename);
+  res.status(200).json({ success, filesRestored, message });
+});
 
 /**
  * Restore from backup file (supports both .tar.gz archives and legacy .db files)
  * POST /api/backup/restore
  */
-async function restoreBackup(req, res) {
+const restoreBackup = asyncHandler(async (req, res) => {
   if (!req.file) {
-    return res.status(400).json({ error: 'No backup file uploaded' });
+    throw fail('No backup file uploaded', 400);
   }
-
-  try {
-    const uploadedFile = req.file.path;
-    const originalName = req.file.originalname || '';
-    
-    // Determine file type
-    const isTarGz = originalName.endsWith('.tar.gz') || originalName.endsWith('.tgz');
-    const isDb = originalName.endsWith('.db');
-    
-    if (!isTarGz && !isDb) {
-      fs.unlinkSync(uploadedFile);
-      return res.status(400).json({ 
-        error: 'Invalid backup file format. Must be .tar.gz archive or .db database file.' 
-      });
-    }
-
-    if (isTarGz) {
-      // Handle .tar.gz archive restore
-      logger.info('Restoring from .tar.gz archive:', originalName);
-      
-      // Verify it's a valid gzip file
-      const archiveUtils = require('../utils/archiveUtils');
-      let contents;
-      try {
-        contents = await archiveUtils.listArchiveContents(uploadedFile);
-        logger.debug('Archive contents:', contents.map(c => c.name));
-      } catch (archiveError) {
-        fs.unlinkSync(uploadedFile);
-        return res.status(400).json({ 
-          error: 'Invalid or corrupted backup archive.' 
-        });
-      }
-
-      // A small gzip can inflate to far more than the disk holds: refuse before anything is extracted
-      const extractedBytes = contents.reduce((sum, entry) => sum + (entry.size || 0), 0);
-      if (extractedBytes > requestLimits.RESTORE_EXTRACTED_MAX_BYTES) {
-        fs.unlinkSync(uploadedFile);
-        return res.status(413).json({
-          error: `Backup archive unpacks to more than ${Math.round(requestLimits.RESTORE_EXTRACTED_MAX_BYTES / (1024 * 1024 * 1024))} GB`
-        });
-      }
-
-      // Perform the restore using backupService
-      // Skip extension check since temp file doesn't have .tar.gz extension
-      const result = await backupService.restoreBackup(uploadedFile, { skipExtensionCheck: true });
-      
-      // Clean up uploaded file
-      fs.unlinkSync(uploadedFile);
-
-      // Re-initialize database to ensure schema is up to date
-      const { initializeDatabase } = require('../database/db');
-      await initializeDatabase();
-
-      res.status(200).json({ 
-        success: true,
-        message: `Backup restored successfully. ${result.filesRestored} files restored.`,
-        filesRestored: result.filesRestored
-      });
-    } else {
-      // Handle legacy .db file restore
-      logger.info('Restoring from legacy .db file:', originalName);
-      
-      // Check if database file exists
-      if (!fs.existsSync(DB_PATH)) {
-        fs.unlinkSync(uploadedFile);
-        return res.status(404).json({ error: 'Database file not found' });
-      }
-      
-      // Validate that it's a SQLite database file
-      const header = await readFileHeader(uploadedFile, 16);
-      
-      if (!header.startsWith('SQLite format 3')) {
-        fs.unlinkSync(uploadedFile);
-        return res.status(400).json({ error: 'Invalid backup file. Must be a SQLite database.' });
-      }
-
-      // Snapshot, close, replace and re-initialize the database (with rollback) in the service
-      const { preRestoreBackup } = await backupService.restoreLegacyDatabase(uploadedFile, originalName);
-
-      // Clean up uploaded file
-      fs.unlinkSync(uploadedFile);
-
-      res.status(200).json({ 
-        success: true,
-        message: 'Database restored successfully. Schema updated to current version.',
-        preRestoreBackup,
-        note: 'Note: This was a database-only restore. Invoice files were not included.'
-      });
-    }
-  } catch (error) {
-    // Clean up uploaded file on error
-    if (req.file && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
-    }
-    
-    sendServerError(req, res, error);
-  }
-}
+  res.status(200).json(await backupFileService.restoreUploadedBackup(req.file));
+});
 
 module.exports = {
   getBackupConfig,

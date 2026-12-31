@@ -6,7 +6,10 @@
  * serially with the other backup suites.
  */
 
+const crypto = require('crypto');
+const { once } = require('events');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 
@@ -30,7 +33,7 @@ const app = require('./server');
 const authService = require('./services/authService');
 const backupService = require('./services/backupService');
 const archiveUtils = require('./utils/archiveUtils');
-const { getBackupConfigPath, getBackupPath } = require('./config/paths');
+const { getBackupConfigPath, getBackupPath, getInvoicesPath } = require('./config/paths');
 const { initializeDatabase, getDatabase, closeDatabase, DB_PATH } = require('./database/db');
 
 let clients = 0;
@@ -93,6 +96,40 @@ describe('backup settings', () => {
 
     expect(res.body.nextBackup).toBeNull();
   });
+
+  test.each([
+    ['no body', undefined, 'Backup settings are required'],
+    ['a cleared time', { enabled: true, time: '' }, 'Backup time must be a 24-hour time such as 02:00'],
+    ['an impossible time', { enabled: true, time: '25:00' }, 'Backup time must be a 24-hour time such as 02:00'],
+    ['a folder that is not text', { targetPath: 42 }, 'Backup folder must be a path']
+  ])('with %s are refused before anything is saved', async (_case, body, error) => {
+    const before = fs.readFileSync(getBackupConfigPath(), 'utf8');
+
+    const res = await send('put', '/api/backup/config').send(body).expect(400);
+
+    expect(res.body).toEqual({ error });
+    expect(fs.readFileSync(getBackupConfigPath(), 'utf8')).toBe(before);
+    expect(backupService.getConfig()).toEqual(JSON.parse(before));
+  });
+
+  test('saved with an unusable time fall back to the default time', () => {
+    const configPath = getBackupConfigPath();
+    fs.writeFileSync(configPath, JSON.stringify({ ...backupService.getConfig(), enabled: true, time: '' }));
+
+    backupService.loadConfig();
+
+    expect(backupService.getConfig()).toMatchObject({ enabled: true, time: '02:00' });
+  });
+
+  test('that cannot be written answer a generic 500 and stay as they were', async () => {
+    const before = { ...backupService.getConfig() };
+    jest.spyOn(fs, 'renameSync').mockImplementation(() => { throw new Error('internal detail'); });
+
+    const res = await send('put', '/api/backup/config').send({ keepLastN: 99 }).expect(500);
+
+    expect(res.body).toEqual({ error: 'Internal server error' });
+    expect(backupService.getConfig()).toEqual(before);
+  });
 });
 
 describe('creating and listing backups', () => {
@@ -141,6 +178,87 @@ describe('GET /api/backup', () => {
     const names = (await archiveUtils.listArchiveContents(archive)).map((entry) => entry.name);
     expect(names).toContain('database/expenses.db');
     expect(tempFiles()).toEqual([]);
+  });
+
+  test('two downloads at the same moment each get a complete archive', async () => {
+    const download = () => send('get', '/api/backup').buffer(true).parse(readBinary).expect(200);
+
+    const results = await Promise.all([download(), download()]);
+
+    for (const [index, res] of results.entries()) {
+      const archive = path.join(workDir, `concurrent-${index}.tar.gz`);
+      fs.writeFileSync(archive, res.body);
+      expect(await archiveUtils.verifyArchive(archive)).toMatchObject({ valid: true });
+    }
+    expect(tempFiles()).toEqual([]);
+  });
+
+  test('answers 500 without a server path when the archive cannot be read', async () => {
+    jest.spyOn(backupService, 'performBackup').mockResolvedValue({ path: path.join(workDir, 'gone.tar.gz'), filename: 'gone.tar.gz' });
+
+    const res = await send('get', '/api/backup').expect(500);
+
+    expect(res.body).toEqual({ error: 'Failed to download backup' });
+  });
+
+  describe('interrupted partway', () => {
+    const largeInvoice = path.join(getInvoicesPath(), 'large.pdf');
+    let server;
+
+    beforeAll(async () => {
+      // Random bytes do not compress, so the archive is far larger than the socket buffers
+      fs.mkdirSync(path.dirname(largeInvoice), { recursive: true });
+      fs.writeFileSync(largeInvoice, crypto.randomBytes(32 * 1024 * 1024));
+      server = app.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+    });
+
+    afterAll(async () => {
+      fs.rmSync(largeInvoice);
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+
+    const startDownload = async () => {
+      const [res] = await once(http.get({ port: server.address().port, path: '/api/backup' }), 'response');
+      res.on('error', () => {});
+      return res;
+    };
+    const waitForNoTempFiles = async () => {
+      for (let i = 0; i < 50 && tempFiles().length > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(tempFiles()).toEqual([]);
+    };
+
+    test('by the client leaves no temporary file', async () => {
+      const res = await startDownload();
+      expect(tempFiles()).toHaveLength(1);
+
+      res.destroy();
+
+      await waitForNoTempFiles();
+    });
+
+    test('by a read error closes the connection, so the browser does not keep a truncated backup', async () => {
+      const realPerformBackup = backupService.performBackup.bind(backupService);
+      const realCreateReadStream = fs.createReadStream;
+      jest.spyOn(backupService, 'performBackup').mockImplementation(async (...args) => {
+        const backup = await realPerformBackup(...args);
+        // From here on, so the check that the archive can be read back still passes
+        jest.spyOn(fs, 'createReadStream').mockImplementation((...streamArgs) => {
+          const stream = realCreateReadStream(...streamArgs);
+          stream.once('data', () => stream.destroy(new Error('disk error')));
+          return stream;
+        });
+        return backup;
+      });
+
+      const res = await startDownload();
+      res.resume();
+      await new Promise((resolve) => res.once('close', resolve));
+
+      expect(res.complete).toBe(false);
+      await waitForNoTempFiles();
+    });
   });
 });
 
@@ -213,6 +331,32 @@ describe('POST /api/backup/restore', () => {
   });
 });
 
+describe('restoring an archive without a database', () => {
+  const error = 'The backup archive contains no database. Your current data was not changed.';
+  const filename = 'expense-tracker-backup-without-database.tar.gz';
+  let archive;
+
+  beforeAll(async () => {
+    archive = path.join(getBackupPath(), filename);
+    const invoice = path.join(workDir, 'invoice.pdf');
+    fs.writeFileSync(invoice, 'an invoice');
+    await archiveUtils.createArchive(archive, [{ source: invoice, archivePath: 'invoices/invoice.pdf' }]);
+  });
+
+  test('is refused with 400 when uploaded', async () => {
+    const res = await upload(archive, 'backup.tar.gz').expect(400);
+
+    expect(res.body).toEqual({ error });
+    expect(tempFiles()).toEqual([]);
+  });
+
+  test('is refused with 400 when picked from the backup folder', async () => {
+    const res = await send('post', '/api/backup/restore-archive').send({ filename }).expect(400);
+
+    expect(res.body).toEqual({ error });
+  });
+});
+
 describe('POST /api/backup/restore-archive', () => {
   test('restores a backup from the backup folder and keeps the file', async () => {
     await setProbe('backup-state');
@@ -231,6 +375,7 @@ describe('POST /api/backup/restore-archive', () => {
   });
 
   test.each([
+    [undefined, 400, 'Backup filename is required'],
     [{}, 400, 'Backup filename is required'],
     [{ filename: 42 }, 400, 'Backup filename is required'],
     [{ filename: '../escape.tar.gz' }, 400, 'Invalid backup filename'],

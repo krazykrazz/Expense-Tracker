@@ -13,6 +13,7 @@ const express = require('express');
 const path = require('path');
 const fs = require('fs');
 const backupRoutes = require('../routes/backupRoutes');
+const { errorHandler } = require('../middleware/errorHandler');
 const backupService = require('../services/backupService');
 const { getBackupPath, getInvoicesPath } = require('../config/paths');
 const { initializeDatabase } = require('../database/db');
@@ -21,6 +22,7 @@ const { initializeDatabase } = require('../database/db');
 const app = express();
 app.use(express.json());
 app.use('/api', backupRoutes);
+app.use(errorHandler);
 
 describe('Backup API Integration Tests', () => {
   const testBackupPath = path.join(getBackupPath(), 'test-api-backups');

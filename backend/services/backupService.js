@@ -21,6 +21,20 @@ const sendQuietly = (send) => {
   }
 };
 
+const DEFAULT_TIME = '02:00';
+
+/** 24-hour HH:MM. Anything else gives the scheduler no valid next run, and it would then run continuously. */
+const isValidTime = (time) => typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+
+const defaultConfig = () => ({
+  enabled: false,
+  schedule: 'daily',
+  time: DEFAULT_TIME,
+  targetPath: getBackupPath(),
+  keepLastN: 7,
+  lastBackup: null
+});
+
 class BackupService {
   constructor() {
     this.scheduledJob = null;
@@ -43,34 +57,24 @@ class BackupService {
           });
           this.config.targetPath = getBackupPath();
         }
+        if (!isValidTime(this.config.time)) {
+          logger.warn('Backup time in the saved config is not a valid time; using the default', { time: this.config.time });
+          this.config.time = DEFAULT_TIME;
+        }
       } else {
-        this.config = {
-          enabled: false,
-          schedule: 'daily',
-          time: '02:00',
-          targetPath: getBackupPath(),
-          keepLastN: 7,
-          lastBackup: null
-        };
+        this.config = defaultConfig();
         this.saveConfig();
       }
     } catch (error) {
       logger.error('Error loading backup config:', error);
-      this.config = {
-        enabled: false,
-        schedule: 'daily',
-        time: '02:00',
-        targetPath: getBackupPath(),
-        keepLastN: 7,
-        lastBackup: null
-      };
+      this.config = defaultConfig();
     }
   }
 
   /**
    * Save backup configuration
    */
-  saveConfig() {
+  saveConfig(config = this.config) {
     try {
       const configPath = getBackupConfigPath();
       const configDir = path.dirname(configPath);
@@ -80,7 +84,7 @@ class BackupService {
       // Write to a temp file and rename it over the config: a crash mid-write leaves the previous config intact
       // instead of a truncated file that loads as defaults (silently disabling scheduled backups)
       const tempPath = `${configPath}.tmp`;
-      fs.writeFileSync(tempPath, JSON.stringify(this.config, null, 2));
+      fs.writeFileSync(tempPath, JSON.stringify(config, null, 2));
       fs.renameSync(tempPath, configPath);
     } catch (error) {
       logger.error('Error saving backup config:', error);
@@ -97,15 +101,23 @@ class BackupService {
 
   /**
    * Update backup configuration
+   * @throws {Error} 400 when the settings can't be used; nothing is saved then
    */
   updateConfig(newConfig) {
+    if (!newConfig) {
+      throw fail('Backup settings are required', 400);
+    }
+    if (newConfig.time !== undefined && !isValidTime(newConfig.time)) {
+      throw fail('Backup time must be a 24-hour time such as 02:00', 400);
+    }
     if (newConfig.targetPath !== undefined) {
       this._prepareTargetDirectory(newConfig.targetPath);
     }
 
-    const previous = { ...this.config };
-    this.config = { ...this.config, ...newConfig };
-    this.saveConfig();
+    const previous = this.config;
+    const updated = { ...previous, ...newConfig };
+    this.saveConfig(updated);
+    this.config = updated;
 
     const changes = Object.keys(newConfig)
       .filter(key => JSON.stringify(previous[key]) !== JSON.stringify(this.config[key]))
@@ -144,9 +156,12 @@ class BackupService {
    * prevention), then creates it if needed and checks it is writable. The check sits in the same function as the
    * filesystem calls, and before them, so nothing is created outside the configuration directory.
    * @param {string} targetPath - The requested directory
-   * @throws {Error} 400 if it lies outside, can't be created, or isn't writable
+   * @throws {Error} 400 if it isn't a path, lies outside, can't be created, or isn't writable
    */
   _prepareTargetDirectory(targetPath) {
+    if (typeof targetPath !== 'string') {
+      throw fail('Backup folder must be a path', 400);
+    }
     const resolvedTarget = path.resolve(targetPath);
 
     if (!this._isInsideConfigDir(resolvedTarget)) {

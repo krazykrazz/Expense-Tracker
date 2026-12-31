@@ -260,12 +260,12 @@ Rows marked *manual* aren't automated: their phase checks them in its acceptance
 | Metric (`arch-budget.json` key) | Baseline | Current slice | Target | Phase |
 |---|---|---|---|---|
 | Controller error-text matches (`backend.controllerMessageMatches`) | 122 | 113 | 0 | P1-E |
-| Controller `catch` blocks (`backend.controllerCatchBlocks`) | 170 (148 after sync slice) | 113 | ≤ 5, documented | P1-E |
-| Controller `res.status(400)` (`backend.controllerStatus400`) | 314 | 217 | 0 | P1-E/V |
+| Controller `catch` blocks (`backend.controllerCatchBlocks`) | 170 (148 after sync slice) | 103 | ≤ 5, documented | P1-E |
+| Controller `res.status(400)` (`backend.controllerStatus400`) | 314 | 208 | 0 | P1-E/V |
 | Raw `BEGIN` outside the helpers and migrations (`backend.rawTransactionStatements`) | 3 (`expensePeopleRepository` ×2, `placeNameRepository`) | 3 | 0 | P1-T |
 | SQL `SUM(` not in `ROUND(` (`backend.sqlSumWithoutRound`; `arch:not-money` marks count sums) | 72 | 61 | 0 | P1-M |
 | Backend files > 800 lines (`backend.filesOver800Lines`) | 8 | 7 | 0 | P5-S |
-| Controllers importing repositories / `db` (`backend.controllersImporting*`) | 5 / 1 | 5 / 1 | 0 / 0 | P5-D |
+| Controllers importing repositories / `db` (`backend.controllersImporting*`) | 5 / 1 | 5 / 0 | 0 / 0 | P5-D |
 | `new CustomEvent(` (`frontend.windowCustomEvents`) | 20 | 18 | 0 | P2 |
 | `console.*` outside the logger (`frontend.consoleCalls`) | 1 (`utils/errorHandler.js`) | 1 | 0 | P2.4 |
 | `window.confirm`/`alert` (`frontend.browserDialogs`) | 11 | 10 | 0 | P3.C |
@@ -394,9 +394,10 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
 - **Per controller (one PR each):** services throw `fail(msg, 400|404|409)` for expected failures; handlers become
   `asyncHandler(async …)` with no `try/catch`; dead message-matching branches are removed.
 - **Order:** `peopleController`, `billingCycleController`, `settingsController`, `reminderController`,
-  `placeNameController`, `syncController`, `investmentController`, `merchantAnalyticsController`, and
-  `activityLogController` are done. Continue with remaining controllers smallest first;
-  `categoryController` has nothing to migrate.
+  `placeNameController`, `syncController`, `investmentController`, `merchantAnalyticsController`,
+  `activityLogController`, `investmentValueController`, `incomeController`, `fixedExpenseController`,
+  `authController` (with a documented exception) and `backupController` are done. Continue with remaining
+  controllers smallest first; `categoryController` has nothing to migrate.
 - **R12 inside the expense controller slice:** the `createExpense` catch logs the original error, keeps a 4xx
   `statusCode` and message when present, and wraps with `new Error(msg, { cause })` otherwise.
 - **AC per controller:** 0 `catch`, 0 `error.message` matches, identical status codes and bodies (zero assertion changes).
@@ -803,9 +804,9 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.3 | PR template with quality gate | ✅ Done | #627 | |
 | A0.4 | Prettier (D7) | ☐ | | |
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
-| P1-E | Errors (R9 + R12) | ◐ | #35, #36, #47 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value and income controller migrations are covered. The fixed-expense slice is in review. The auth slice is in review with a route-local compatibility exception described in the Slice Log; it is not the literal zero-catch/central-error-handler end state. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. For #36 only, the user accepted that the independent reviewer's model family could not be verified. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
+| P1-E | Errors (R9 + R12) | ◐ | #35, #36, #47 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value, income and fixed-expense (#36) controller migrations are done. The auth slice merged in #47 with a route-local compatibility exception described in the Slice Log; it is not the literal zero-catch/central-error-handler end state. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. For #36 only, the user accepted that the independent reviewer's model family could not be verified. The backup slice is in review. Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
-| P1-T | One transaction path (R11, D8) | ◐ | #26, #37, #39 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward is in review in #39; other adopters and standalone `_createSingleExpense` atomicity remain. |
+| P1-T | One transaction path (R11, D8) | ◐ | #26, #37, #39 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward merged in #39; other adopters and standalone `_createSingleExpense` atomicity remain. |
 | P1-M | Rounded aggregates + money math | ◐ | #23, #32, #38, #40, #659 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository`, `allocationRepository`, `fixedExpenseRepository`, `loanPaymentRepository`, and `paymentMethodRepository` round their money aggregates in SQLite. Exact-cent properties cover each repository; loan balance consumers compare and apply amounts in integer cents. The unrounded-SUM metric moved 72 → 59. Other repositories/services remain, and M1.2/M1.3 and the P1-M2 decision are pending. |
 | P1-M2 | Cents go/no-go | ☐ | | |
 | P2.1 | TanStack Query + `plaid.status` | ☐ | | |

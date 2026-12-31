@@ -1,11 +1,11 @@
 const creditCardStatementRepository = require('../repositories/creditCardStatementRepository');
 const paymentMethodRepository = require('../repositories/paymentMethodRepository');
 const activityLogService = require('./activityLogService');
-const fileStorage = require('../utils/fileStorage');
 const fileValidation = require('../utils/fileValidation');
 const { getStatementsPath } = require('../config/paths');
 const logger = require('../config/logger');
 const { resolveStoredPath } = require('../utils/storedPath');
+const { fail } = require('../utils/httpError');
 const fs = require('fs');
 const path = require('path');
 
@@ -75,17 +75,17 @@ class CreditCardStatementService {
   async uploadStatement(paymentMethodId, file, statementDate, statementPeriodStart, statementPeriodEnd) {
     // Validate input parameters
     if (!paymentMethodId || !file) {
-      throw new Error('Payment method ID and file are required');
+      throw fail('Payment method ID and file are required', 400);
     }
 
     if (!statementDate || !statementPeriodStart || !statementPeriodEnd) {
-      throw new Error('Statement date and period dates are required');
+      throw fail('Statement date and period dates are required', 400);
     }
 
     // Validate date formats
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(statementDate) || !dateRegex.test(statementPeriodStart) || !dateRegex.test(statementPeriodEnd)) {
-      throw new Error('Dates must be in YYYY-MM-DD format');
+      throw fail('Dates must be in YYYY-MM-DD format', 400);
     }
 
     let finalFilePath = null;
@@ -94,17 +94,17 @@ class CreditCardStatementService {
       // Verify payment method exists and is a credit card
       const paymentMethod = await paymentMethodRepository.findById(paymentMethodId);
       if (!paymentMethod) {
-        throw new Error('Payment method not found');
+        throw fail('Payment method not found', 404);
       }
 
       if (paymentMethod.type !== 'credit_card') {
-        throw new Error('Statements can only be uploaded for credit card payment methods');
+        throw fail('Statements can only be uploaded for credit card payment methods', 400);
       }
 
       // Validate file
       const validation = await fileValidation.validateFileBuffer(file.buffer, file.originalname);
       if (!validation.isValid) {
-        throw new Error(`File validation failed: ${validation.errors.join(', ')}`);
+        throw fail(`File validation failed: ${validation.errors.join(', ')}`, 400);
       }
 
       // Log validation warnings if any
@@ -130,7 +130,7 @@ class CreditCardStatementService {
       const contentValidation = await fileValidation.validateFileContent(finalFilePath);
       if (!contentValidation.isValid) {
         await this.deleteFile(finalFilePath);
-        throw new Error(`File content validation failed: ${contentValidation.errors.join(', ')}`);
+        throw fail(`File content validation failed: ${contentValidation.errors.join(', ')}`, 400);
       }
 
       // Get file stats
@@ -193,6 +193,10 @@ class CreditCardStatementService {
         );
       }
 
+      // A full disk is something the user can act on; the system message is withheld because it names server paths
+      if (error.code === 'ENOSPC') {
+        throw fail('Not enough storage space to save the statement', 507, { cause: error });
+      }
       throw error;
     }
   }
@@ -210,7 +214,7 @@ class CreditCardStatementService {
     // Verify payment method exists
     const paymentMethod = await paymentMethodRepository.findById(paymentMethodId);
     if (!paymentMethod) {
-      throw new Error('Payment method not found');
+      throw fail('Payment method not found', 404);
     }
 
     const statements = await creditCardStatementRepository.findByPaymentMethodId(paymentMethodId);
@@ -235,22 +239,33 @@ class CreditCardStatementService {
 
     const statement = await creditCardStatementRepository.findById(statementId);
     if (!statement) {
-      throw new Error('Statement not found');
+      throw fail('Statement not found', 404);
     }
 
+    const forbidden = (error) => (error.code === 'EACCES'
+      ? fail('You do not have permission to access this statement', 403, { cause: error })
+      : error);
+
     // Build full file path
-    const fullFilePath = resolveStoredPath(this.baseStatementDir, statement.filePath);
+    let fullFilePath;
+    try {
+      fullFilePath = resolveStoredPath(this.baseStatementDir, statement.filePath);
+    } catch (error) {
+      throw forbidden(error);
+    }
 
     // Verify file exists
     try {
       await fs.promises.access(fullFilePath);
     } catch (error) {
       logger.error('Statement file not found on disk:', { statementId, filePath: fullFilePath });
-      throw new Error('Statement file not found. The file may have been moved or deleted.');
+      throw fail('Statement file not found. The file may have been moved or deleted.', 404);
     }
 
     // Get current file stats
-    const fileStats = await fs.promises.stat(fullFilePath);
+    const fileStats = await fs.promises.stat(fullFilePath).catch((error) => {
+      throw forbidden(error);
+    });
 
     return {
       ...statement,

@@ -1,0 +1,1 @@
+{ "type": "fixed", "summary": "A statement download that fails part way now stops with an error instead of loading forever, and a full disk is reported without internal file paths" }

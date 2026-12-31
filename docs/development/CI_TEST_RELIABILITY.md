@@ -22,9 +22,9 @@ CI mode is on when `CI=true` or `GITHUB_ACTIONS=true`. It is detected separately
 Consequences:
 
 - Retries and fail-fast are disabled so first-attempt failures and all failing files remain visible.
-- Before pushing, run the tests covering the change with CI settings. The full suites run in the PR's CI:
+- Before pushing, run the tests covering the change with CI settings. The PR's CI runs the full suite of each side it touches:
   ```bash
-  cd backend && npm run test:unit:ci -- --testPathPatterns <name>   # or test:pbt:ci; backup suites: test:backup:ci
+  cd backend && npx cross-env CI=true FAST_CHECK_NUM_RUNS=15 npm test -- --testPathPatterns <name>   # backup suites: npm run test:backup:ci
   cd frontend && npx cross-env CI=true npx vitest --run <pattern>
   ```
 

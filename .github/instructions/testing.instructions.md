@@ -8,10 +8,10 @@ Details: `docs/development/FRONTEND_TESTING_GUIDELINES.md`, `docs/development/CI
 
 ## Running Tests
 
-Locally, run only the tests that cover the change: the touched files' tests plus the integration and PBT files that exercise them. Leave the full suites to the PR's CI, which must be green before merge; it runs them on separate machines, while a local full run takes 4-10 minutes and slows every other session on the machine. Run a full suite locally only for something CI can't answer (e.g. a Windows-only failure), and say why in the PR.
+Locally, run only the tests that cover the change: the touched files' tests plus the integration and PBT files that exercise them. Leave the full suites to the PR's CI, which must be green before merge. CI runs the full suite of each side the PR touches (`backend/`, `frontend/`), and both when shared infrastructure changes; if a change on one side can break the other's tests, run those tests locally too. CI uses separate machines, while a local full run takes 4-10 minutes and slows every other session on the machine. Run a full suite locally only for something CI can't answer (e.g. a Windows-only failure), and say why in the PR.
 
 - Backend (Jest, from `backend/`): always use npm scripts — never bare `npx jest` (it skips `NODE_ENV=test`/`--runInBand` and suites fail randomly on the shared test DB).
-  - Targeted: `npm test -- --testPathPatterns <name> [<name>...]` (plural flag); backup suites need `npm run test:backup:ci`
+  - Targeted: `npm test -- --testPathPatterns <name> [<name>...]` (plural flag); backup suites need `npm run test:backup:ci`. Don't add a pattern to a script that already has one (`test:pbt*`, `test:backup*`): patterns add up, so it runs more, not less
   - All non-PBT suites: `npm run test:unit:parallel` then `npm run test:backup:ci`
   - `npm test` runs everything including PBT serially (very slow); CI's 3 PBT shards are the authoritative PBT signal
   - Coverage diagnostics: `npm run test:coverage` (non-gating unit/integration JSON + text summary; PBT remains in dedicated shards)

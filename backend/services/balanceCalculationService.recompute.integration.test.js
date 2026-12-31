@@ -10,6 +10,7 @@ const { getDatabase } = require('../database/db');
 const balanceCalculationService = require('./balanceCalculationService');
 const loanPaymentService = require('./loanPaymentService');
 const loanBalanceService = require('./loanBalanceService');
+const activityLogService = require('./activityLogService');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const { calculateMonthlyInterest } = require('../utils/interestCalculation');
@@ -65,6 +66,12 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     await runSql(db, `DELETE FROM loan_payments WHERE loan_id IN (SELECT id FROM loans WHERE name = ?)`, [LOAN_NAME]);
     await runSql(db, `DELETE FROM loan_balances WHERE loan_id IN (SELECT id FROM loans WHERE name = ?)`, [LOAN_NAME]);
     await runSql(db, `DELETE FROM loans WHERE name = ?`, [LOAN_NAME]);
+  }
+
+  function getRow(sql) {
+    return new Promise((resolve, reject) => {
+      db.get(sql, (err, row) => err ? reject(err) : resolve(row));
+    });
   }
 
   async function snapshotAt(offset) {
@@ -469,5 +476,41 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     const updated = await snapshotAt(0);
     expect(updated).toEqual(expect.objectContaining({ remaining_balance: round(expectedOpening - 1000), rate: 6, source: 'auto' }));
     expect((await balanceCalculationService.calculateBalance(loanId)).currentBalance).toBe(round(expectedOpening - 1000));
+  });
+
+  test('each payment change rebuilds every later month and emits one event and one broadcast', async () => {
+    const broadcast = jest.fn().mockResolvedValue();
+    const logEvent = jest.spyOn(activityLogService, 'logEvent');
+    activityLogService.setSseService({ broadcast });
+    const changes = [];
+    async function record(change) {
+      logEvent.mockClear();
+      broadcast.mockClear();
+      const { total_changes: before } = await getRow('SELECT total_changes() AS total_changes');
+      const result = await change();
+      const { total_changes: after } = await getRow('SELECT total_changes() AS total_changes');
+      changes.push({
+        rowsWritten: after - before,
+        events: logEvent.mock.calls.map(([eventType]) => eventType),
+        broadcasts: broadcast.mock.calls.map(([entityType]) => entityType)
+      });
+      return result;
+    }
+
+    try {
+      const payment = await record(() => loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(-5) }));
+      await record(() => loanPaymentService.updatePayment(payment.id, { amount: 3000, payment_date: dateAt(-5) }));
+      await record(() => loanPaymentService.deletePayment(payment.id));
+    } finally {
+      logEvent.mockRestore();
+      activityLogService.setSseService(null);
+    }
+
+    // The payment, its activity entry and one snapshot for each of the six months from -5 to now
+    expect(changes).toEqual([
+      { rowsWritten: 8, events: ['loan_payment_added'], broadcasts: ['loan_payment'] },
+      { rowsWritten: 8, events: ['loan_payment_updated'], broadcasts: ['loan_payment'] },
+      { rowsWritten: 8, events: ['loan_payment_deleted'], broadcasts: ['loan_payment'] }
+    ]);
   });
 });

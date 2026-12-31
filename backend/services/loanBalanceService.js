@@ -3,6 +3,7 @@ const loanRepository = require('../repositories/loanRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const activityLogService = require('./activityLogService');
 const balanceCalculationService = require('./balanceCalculationService');
+const { getMortgageRateChanges } = require('./mortgageHistory');
 const loanDebtHistoryService = require('./loanDebtHistoryService');
 const {
   round2, subtractMoneyExact, maxZeroMoneyExact
@@ -124,7 +125,7 @@ class LoanBalanceService {
     let rateChangeOverrides = null;
     if (previousHistory) {
       const changes = new Map(
-        balanceCalculationService.getMortgageRateChanges(previousHistory)
+        getMortgageRateChanges(previousHistory)
           .map(({ year, month, rate }) => [`${year}-${month}`, { year, month, rate }])
       );
       changes.set(`${data.year}-${data.month}`, {
@@ -220,7 +221,7 @@ class LoanBalanceService {
       let rateChangeOverrides = null;
       if (previousHistory) {
         const changes = new Map(
-          balanceCalculationService.getMortgageRateChanges(previousHistory)
+          getMortgageRateChanges(previousHistory)
             .map(({ year, month, rate }) => [`${year}-${month}`, { year, month, rate }])
         );
         if (oldIndex !== newIndex) {
@@ -624,7 +625,7 @@ class LoanBalanceService {
     let rateChangeOverrides = null;
     if (previousHistory) {
       const changes = new Map(
-        balanceCalculationService.getMortgageRateChanges(previousHistory)
+        getMortgageRateChanges(previousHistory)
           .map(({ year, month, rate }) => [`${year}-${month}`, { year, month, rate }])
       );
       changes.set(`${currentYear}-${currentMonth}`, {

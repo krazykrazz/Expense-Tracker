@@ -311,12 +311,16 @@ describe('GET /api/backup', () => {
     });
 
     /** Two downloads on one connection, which is never read: the first stays in progress, the second waits its turn. */
-    const startQueuedDownload = async () => {
+    const connectTwoDownloads = () => {
       const socket = net.connect(server.address().port, '127.0.0.1');
       socket.on('error', () => {});
       const request = 'GET /api/backup HTTP/1.1\r\nHost: localhost\r\n\r\n';
       socket.write(request + request);
       socket.pause();
+      return socket;
+    };
+    const startQueuedDownload = async () => {
+      const socket = connectTwoDownloads();
       for (let i = 0; i < 200 && sending.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
       const queued = sending.filter(({ res }) => !res.socket);
       expect([sending.length, queued.length]).toEqual([2, 1]);
@@ -328,6 +332,37 @@ describe('GET /api/backup', () => {
 
       socket.destroy();
 
+      await expectNoDownloadLeft();
+    });
+
+    test('by the client while queued with the whole archive already read leaves no temporary file', async () => {
+      const smallBackup = path.join(workDir, 'small.tar.gz');
+      fs.writeFileSync(smallBackup, 'small');
+      const realPerformBackup = backupService.performBackup.bind(backupService);
+      jest.spyOn(backupService, 'performBackup')
+        .mockResolvedValue({ path: smallBackup, filename: 'small.tar.gz', size: 5 })
+        .mockImplementationOnce(realPerformBackup);
+      const { socket, archive } = await startQueuedDownload();
+      if (!archive.closed) await once(archive, 'close');
+
+      socket.destroy();
+
+      await expectNoDownloadLeft();
+    });
+
+    test('by the client while queued and before the archive is ready leaves no temporary file', async () => {
+      let socket;
+      let disconnected;
+      const opened = captureArchives(() => {}, () => {
+        disconnected ??= once(responses[0].req.socket, 'close');
+        socket.destroy();
+        return disconnected;
+      });
+
+      socket = connectTwoDownloads();
+      for (let i = 0; i < 200 && opened.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(opened).toHaveLength(2);
       await expectNoDownloadLeft();
     });
 

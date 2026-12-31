@@ -37,8 +37,8 @@ const performManualBackup = asyncHandler(async (req, res) => {
 
 /** Settles once the archive no longer needs to exist: it was sent, or the client went away. */
 const sendArchive = async (req, res, { archive, filename, size }) => {
-  // pipeline would throw
-  if (res.destroyed) {
+  // Nothing would settle the transfer: the connection's 'close' event is already past
+  if (req.socket.destroyed) {
     logger.info('Backup download was cancelled before it started');
     return;
   }
@@ -48,18 +48,19 @@ const sendArchive = async (req, res, { archive, filename, size }) => {
   res.setHeader('Content-Length', size);
   // Not res.sendFile: it answers conditional requests with 304 or 412, and never settles for a pipelined request
   // cancelled before its turn, which would leave the archive behind
-  await new Promise((resolve, reject) => {
+  const cancelled = await new Promise((resolve, reject) => {
+    // Node 22 does not close a response that waits behind another one on the connection, so watch the connection
+    const onDisconnect = () => resolve(true);
+    req.socket.once('close', onDisconnect);
     pipeline(archive, res, (error) => {
-      if (!error) return resolve();
-      if (error.code === 'ERR_STREAM_PREMATURE_CLOSE') {
-        logger.info('Backup download was cancelled');
-        return resolve();
-      }
-      // Destroying a response that waits behind another one on the connection does not close the connection
+      req.socket.off('close', onDisconnect);
+      if (!error || error.code === 'ERR_STREAM_PREMATURE_CLOSE') return resolve(Boolean(error));
+      // Destroying a waiting response does not close the connection either
       req.socket.destroy();
       return reject(error);
     });
   });
+  if (cancelled) logger.info('Backup download was cancelled');
 };
 
 /**

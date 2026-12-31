@@ -871,8 +871,8 @@ auth, upload, file, SQL, Plaid or backup code changed. Implementation model: Cla
 Astra. No round found a fault in the transaction. Three Medium findings are fixed: the overlap test relied on a delay, two
 property suites let the rebuild fail silently because their database has no `loan_balances` table, and the API document
 said any later rebuild repairs a failed one. Two High and one Medium finding are older races in the callers, reproduced and
-**not fixed here** (G2: a PR is not widened); they are the new P1-T follow-up. The backend unit suite passed (247 suites,
-3,887 tests).
+**not fixed here** (G2: a PR is not widened); they are the new P1-T follow-up. The user accepted
+deferring them (2026-12-31). The backend unit suite passed (247 suites, 3,887 tests).
 
 **In review: P2.1 TanStack Query foundation (2026-12-26).** Characterization of the status hooks was committed before
 the implementation. TanStack Query v5 now sits inside `AuthGate`, so the cache lasts only as long as the signed-in

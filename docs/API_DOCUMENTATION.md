@@ -1899,7 +1899,7 @@ Record a new loan payment.
 | balanceOverride | number | No | Actual remaining balance from mortgage statement (mortgages only, must be non-negative with at most two decimal places). Stored as a user-entered (`manual`) balance for the payment's month that anchors later months. Silently ignored for non-mortgage loans. |
 
 **Side Effects (Mortgages):**
-- The generated (`auto`) monthly balance snapshots are rebuilt from the payment's month through the current month. Non-fatal — if the rebuild fails, the payment still succeeds.
+- The generated (`auto`) monthly balance snapshots are rebuilt from the payment's month through the current month. The rebuild is all or nothing, and overlapping rebuilds run one after another. Non-fatal — if it fails, the payment still succeeds and the snapshots stay as they were until a later rebuild covers the same months.
 - If `balanceOverride` is provided: also stores it as a `manual` snapshot for the payment's month, rebuilds the following months from it and logs a `balance_override_applied` activity event.
 
 **Success Response:**

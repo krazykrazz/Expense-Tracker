@@ -7,11 +7,14 @@
  */
 
 const { getDatabase } = require('../database/db');
+const { findActiveTransactionContext } = require('../database/connectionGate');
 const balanceCalculationService = require('./balanceCalculationService');
 const loanPaymentService = require('./loanPaymentService');
 const loanBalanceService = require('./loanBalanceService');
+const activityLogService = require('./activityLogService');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
+const loanRepository = require('../repositories/loanRepository');
 const { calculateMonthlyInterest } = require('../utils/interestCalculation');
 const { runSql } = require('../test/activityLogTestHelpers');
 
@@ -65,6 +68,12 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     await runSql(db, `DELETE FROM loan_payments WHERE loan_id IN (SELECT id FROM loans WHERE name = ?)`, [LOAN_NAME]);
     await runSql(db, `DELETE FROM loan_balances WHERE loan_id IN (SELECT id FROM loans WHERE name = ?)`, [LOAN_NAME]);
     await runSql(db, `DELETE FROM loans WHERE name = ?`, [LOAN_NAME]);
+  }
+
+  function getRow(sql) {
+    return new Promise((resolve, reject) => {
+      db.get(sql, (err, row) => err ? reject(err) : resolve(row));
+    });
   }
 
   async function snapshotAt(offset) {
@@ -469,5 +478,129 @@ describe('Mortgage snapshot rebuild - Integration', () => {
     const updated = await snapshotAt(0);
     expect(updated).toEqual(expect.objectContaining({ remaining_balance: round(expectedOpening - 1000), rate: 6, source: 'auto' }));
     expect((await balanceCalculationService.calculateBalance(loanId)).currentBalance).toBe(round(expectedOpening - 1000));
+  });
+
+  test('each payment change rebuilds every later month and emits one event and one broadcast', async () => {
+    const broadcast = jest.fn().mockResolvedValue();
+    const logEvent = jest.spyOn(activityLogService, 'logEvent');
+    activityLogService.setSseService({ broadcast });
+    const changes = [];
+    async function record(change) {
+      logEvent.mockClear();
+      broadcast.mockClear();
+      const { total_changes: before } = await getRow('SELECT total_changes() AS total_changes');
+      const result = await change();
+      const { total_changes: after } = await getRow('SELECT total_changes() AS total_changes');
+      changes.push({
+        rowsWritten: after - before,
+        events: logEvent.mock.calls.map(([eventType]) => eventType),
+        broadcasts: broadcast.mock.calls.map(([entityType]) => entityType)
+      });
+      return result;
+    }
+
+    try {
+      const payment = await record(() => loanPaymentService.createPayment(loanId, { amount: PAYMENT, payment_date: dateAt(-5) }));
+      await record(() => loanPaymentService.updatePayment(payment.id, { amount: 3000, payment_date: dateAt(-5) }));
+      await record(() => loanPaymentService.deletePayment(payment.id));
+    } finally {
+      logEvent.mockRestore();
+      activityLogService.setSseService(null);
+    }
+
+    // The payment, its activity entry and one snapshot for each of the six months from -5 to now
+    expect(changes).toEqual([
+      { rowsWritten: 8, events: ['loan_payment_added'], broadcasts: ['loan_payment'] },
+      { rowsWritten: 8, events: ['loan_payment_updated'], broadcasts: ['loan_payment'] },
+      { rowsWritten: 8, events: ['loan_payment_deleted'], broadcasts: ['loan_payment'] }
+    ]);
+  });
+
+  test('a rebuild reads the history and writes every snapshot in one transaction', async () => {
+    const contexts = [];
+    const recordContext = (repository, method) => {
+      const original = repository[method].bind(repository);
+      return jest.spyOn(repository, method).mockImplementation((...args) => {
+        contexts.push(findActiveTransactionContext(db));
+        return original(...args);
+      });
+    };
+    const spies = [
+      recordContext(loanPaymentRepository, 'findByLoanOrdered'),
+      recordContext(loanBalanceRepository, 'getBalanceHistory'),
+      recordContext(loanBalanceRepository, 'upsertAuto'),
+      recordContext(loanBalanceRepository, 'deleteAutoAfter')
+    ];
+
+    try {
+      await balanceCalculationService.recomputeMortgageSnapshots(loanId, dateAt(-5));
+      spies.forEach(spy => expect(spy).toHaveBeenCalled());
+    } finally {
+      spies.forEach(spy => spy.mockRestore());
+    }
+
+    expect(contexts[0]).toBeTruthy();
+    expect(new Set(contexts).size).toBe(1);
+  });
+  test('overlapping payments are both in the stored snapshot', async () => {
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [1000, dateAt(0, 1), loanId]);
+
+    // Hold the first rebuild after it has read the history and before it writes
+    const upsertAuto = loanBalanceRepository.upsertAuto.bind(loanBalanceRepository);
+    let release;
+    const released = new Promise(resolve => { release = resolve; });
+    let reachedWrite;
+    const firstRebuildAtWrite = new Promise(resolve => { reachedWrite = resolve; });
+    const heldUpsert = jest.spyOn(loanBalanceRepository, 'upsertAuto').mockImplementationOnce(async (snapshot) => {
+      reachedWrite();
+      await released;
+      return upsertAuto(snapshot);
+    });
+
+    try {
+      const first = loanPaymentService.createPayment(loanId, { amount: 100, payment_date: dateAt(0, 1) });
+      await firstRebuildAtWrite;
+      const second = loanPaymentService.createPayment(loanId, { amount: 50, payment_date: dateAt(0, 1) });
+      // The second payment must wait for the first rebuild; give it time to overtake if it can
+      await Promise.race([second, new Promise(resolve => setTimeout(resolve, 250))]);
+      release();
+      await Promise.all([first, second]);
+    } finally {
+      release();
+      heldUpsert.mockRestore();
+    }
+
+    expect((await snapshotAt(0)).remaining_balance).toBe(850);
+  });
+
+  test('a rebuild that fails partway keeps the payment change and every earlier snapshot', async () => {
+    const payments = await addPayments([-5]);
+    const storedSnapshots = () => loanBalanceRepository.getBalanceHistory(loanId);
+    const before = await storedSnapshots();
+    const failing = ym(-2);
+    await runSql(db, `CREATE TRIGGER synthetic_rebuild_failure BEFORE UPDATE ON loan_balances
+      WHEN NEW.year = ${failing.year} AND NEW.month = ${failing.month}
+      BEGIN SELECT RAISE(ABORT, 'synthetic rebuild failure'); END`);
+
+    try {
+      await loanPaymentService.updatePayment(payments[-5].id, { amount: 5000, payment_date: dateAt(-5) });
+    } finally {
+      await runSql(db, 'DROP TRIGGER synthetic_rebuild_failure');
+    }
+
+    expect((await loanPaymentRepository.findById(payments[-5].id)).amount).toBe(5000);
+    expect(await storedSnapshots()).toEqual(before);
+  });
+
+  test('a rebuild uses the stored loan when the caller\'s copy is out of date', async () => {
+    await runSql(db, 'DELETE FROM loan_balances WHERE loan_id = ?', [loanId]);
+    await runSql(db, 'UPDATE loans SET initial_balance = ?, start_date = ? WHERE id = ?', [1000, dateAt(0, 1), loanId]);
+    const outdatedLoan = await loanRepository.findById(loanId);
+    await runSql(db, 'UPDATE loans SET initial_balance = ? WHERE id = ?', [2000, loanId]);
+
+    await balanceCalculationService.recomputeMortgageSnapshots(outdatedLoan, dateAt(0, 1));
+
+    expect((await snapshotAt(0)).remaining_balance).toBe(2000);
   });
 });

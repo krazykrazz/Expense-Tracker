@@ -404,6 +404,10 @@ Past confirmed-true patterns on THIS repo:
 - **A file stream's `error` can arrive after the whole file was sent** (found 2026-12, P1-E card statements): a failed
   close raises it too. Return if `readableEnded` before destroying the socket, or a keep-alive connection that is already
   serving another request is cut.
+- **A status added to a shared service's error reaches every caller** (found 2026-12, P1-E card payments): the Plaid
+  services pass `creditCardPaymentService` errors through `asInputError`, which answers 400 only when the error has no
+  status. Before replacing `new Error` with `fail()`, grep the callers and test what each one answers.
+
 Past confirmed-false patterns (subagent hallucinations on THIS repo):
 - "`findCreditCards().connected` counts a file-only card as bank-connected" — TRUE but harmless: `connected`
   only drives a hint ("its credit links when it arrives"), and the credit does arrive via the file import

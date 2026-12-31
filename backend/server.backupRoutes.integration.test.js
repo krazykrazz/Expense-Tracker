@@ -385,12 +385,13 @@ describe('GET /api/backup', () => {
     });
 
     test('by a read error while queued behind another download closes the connection', async () => {
-      const { archive } = await startQueuedDownload();
+      const { socket, archive } = await startQueuedDownload();
       const closed = once(responses[0].req.socket, 'close');
 
       archive.destroy(new Error('disk error'));
 
       await closed;
+      socket.destroy();
       await expectNoDownloadLeft();
     });
 

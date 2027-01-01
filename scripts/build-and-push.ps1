@@ -75,6 +75,21 @@ Write-Info "  Git SHA: $gitSha"
 Write-Info "  Git Branch: $gitBranch"
 Write-Info "  SHA Image: $shaImage"
 
+# gh prefers GH_TOKEN/GITHUB_TOKEN over its saved login, and a token injected by an app or
+# editor usually lacks write:packages, so the push would be refused.
+function Get-SavedGhToken {
+    $ghTokenEnv = $env:GH_TOKEN
+    $githubTokenEnv = $env:GITHUB_TOKEN
+    try {
+        $env:GH_TOKEN = $null
+        $env:GITHUB_TOKEN = $null
+        gh auth token --hostname github.com 2>$null
+    } finally {
+        $env:GH_TOKEN = $ghTokenEnv
+        $env:GITHUB_TOKEN = $githubTokenEnv
+    }
+}
+
 # Authenticate to GHCR
 function Ensure-GhcrAuth {
     Write-Info "Checking GHCR authentication..."
@@ -85,14 +100,12 @@ function Ensure-GhcrAuth {
         return
     }
 
-    gh auth status 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "GitHub CLI is not authenticated. Run: gh auth login"
-        exit 1
+    $ghToken = Get-SavedGhToken
+    if (-not $ghToken) {
+        $ghToken = gh auth token 2>$null
     }
 
-    $ghToken = gh auth token 2>$null
-    if ($LASTEXITCODE -eq 0 -and $ghToken) {
+    if ($ghToken) {
         $ghToken | docker login ghcr.io -u krazykrazz --password-stdin 2>$null
         if ($LASTEXITCODE -eq 0) {
             Write-Success "Authenticated to GHCR via gh CLI"
@@ -101,7 +114,7 @@ function Ensure-GhcrAuth {
             exit 1
         }
     } else {
-        Write-Error "Failed to obtain GitHub token. Run: gh auth login"
+        Write-Error "GitHub CLI is not authenticated. Run: gh auth login --scopes write:packages"
         exit 1
     }
 }

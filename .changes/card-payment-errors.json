@@ -1,1 +1,0 @@
-{ "type": "fixed", "summary": "Saving a card payment with notes over 500 characters now says the notes are too long instead of reporting a server error" }

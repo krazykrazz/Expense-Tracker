@@ -260,8 +260,8 @@ Rows marked *manual* aren't automated: their phase checks them in its acceptance
 | Metric (`arch-budget.json` key) | Baseline | Current slice | Target | Phase |
 |---|---|---|---|---|
 | Controller error-text matches (`backend.controllerMessageMatches`) | 122 | 87 | 0 | P1-E |
-| Controller `catch` blocks (`backend.controllerCatchBlocks`) | 170 (148 after sync slice) | 94 | ≤ 5, documented | P1-E |
-| Controller `res.status(400)` (`backend.controllerStatus400`) | 314 | 179 | 0 | P1-E/V |
+| Controller `catch` blocks (`backend.controllerCatchBlocks`) | 170 (148 after sync slice) | 92 | ≤ 5, documented | P1-E |
+| Controller `res.status(400)` (`backend.controllerStatus400`) | 314 | 177 | 0 | P1-E/V |
 | Raw `BEGIN` outside the helpers and migrations (`backend.rawTransactionStatements`) | 3 (`expensePeopleRepository` ×2, `placeNameRepository`) | 3 | 0 | P1-T |
 | SQL `SUM(` not in `ROUND(` (`backend.sqlSumWithoutRound`; `arch:not-money` marks count sums; `arch:preserve-precision` marks legacy sub-cent sums used before balance output rounding) | 72 | 55 | 0 unannotated | P1-M |
 | Backend files > 800 lines (`backend.filesOver800Lines`) | 8 | 7 | 0 | P5-S |
@@ -437,8 +437,8 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
   and then writes snapshots without a transaction. With made-up data ($1,000 mortgage, overlapping payments of $100 and
   $50) the stored snapshot can miss one payment: $900 instead of $850 until the next payment. Run the read and the
   writes in one transaction, and test it by holding one rebuild between them.
-- **Follow-up (found in the snapshot rebuild slice):** the steps around a mortgage rebuild still aren't atomic. All three
-  cases below were reproduced with made-up data by holding one request:
+- **Follow-up (found in the snapshot rebuild slice; fixed in the atomic mortgage changes slice):** the steps around a
+  mortgage rebuild weren't atomic. All three cases below were reproduced with made-up data by holding one request:
   - `loanBalanceService` reads the rate history before its write and passes the result to the rebuild
     (`rateChangeOverrides`). A balance edit that overlaps a rate update puts the old rate back: 12% instead of 7%.
   - `loanPaymentService.updatePayment` and `deletePayment` read the payment before writing and choose the rebuild's start
@@ -447,8 +447,9 @@ classes** (R9 decision, 2026-11-29). R10 (no leaked 5xx text) is already built.
   - `loanBalanceService.updateCurrentRate` writes back the balance and source it read earlier. A rate update that overlaps
     a manual balance entry for the current month replaces the entered balance with the old generated one.
 
-  Read, write and rebuild in one transaction per operation. Decide first whether a failed rebuild should then undo the
-  payment: today the payment is kept, and its months stay wrong until a later rebuild covers them.
+  Each payment, balance and rate change now reads, writes and rebuilds in one transaction. **Decided 2026-12-31 (user):**
+  a failed rebuild undoes the payment and shows an error. The accepted cost is that a mortgage whose rebuild keeps
+  failing can't take payments until the cause is fixed. Balance and rate changes follow the same rule.
 - **AC:** one helper; tests that force a mid-sequence failure leave no partial rows (single expense, people allocation,
   card payment); a concurrency test shows two overlapping transactions serialize. Full backend suite runs.
 - **Isolation boundary:** `backend/database/connectionGate.js` coordinates the managed in-process connection.
@@ -833,7 +834,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | A0.5 | R18 duplicate `findById` | ✅ Done | | Code was already fixed; rule flipped to `error` in the A0.1 PR |
 | P1-E | Errors (R9 + R12) | ◐ | #35, #36, #47, #49, #50, #53 | People, billing-cycle, settings, reminder, place-name, sync, investment, merchant-analytics, activity-log, investment-value, income and fixed-expense (#36) controller migrations are done. The auth slice merged in #47 with a route-local compatibility exception described in the Slice Log; it is not the literal zero-catch/central-error-handler end state. For #35 only, the user accepted retrospective synthetic write counts and an automated two-browser check in place of the G1 and G3 ordering/manual requirements. The user-approved one-work exception covers unavailable reviewer model-family identities; independent review remains required. For #36 only, the user accepted that the independent reviewer's model family could not be verified. The backup slice merged in #49 (7b147977). The credit card statement slice merged in #50 (ac622fe2). The credit card payment slice merged in #53 (e9e2aa0f). Continue with remaining controllers smallest first. P1-V waits until all P1-E slices are complete. |
 | P1-V | Validation (+ R14) | ☐ | | |
-| P1-T | One transaction path (R11, D8) | ◐ | #26, #37, #39, #51 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward merged in #39. Atomic mortgage snapshot rebuilds are in review (#51); overlapping writes around the rebuild remain (follow-up). Other adopters and standalone `_createSingleExpense` atomicity remain. |
+| P1-T | One transaction path (R11, D8) | ◐ | #26, #37, #39, #51, #55 | Slice 1 establishes `db.withTransaction` and the managed-connection operation gate; #26's F4 hardening queues unrelated connection work, migrates raw request transactions, and tests independent-context commit/rollback plus auth writes. Expense creation with people and future months merged in #37. Atomic fixed-expense carry-forward merged in #39. Atomic mortgage snapshot rebuilds merged in #51. Making each mortgage payment, balance and rate change atomic with its rebuild is in review (#55). Other adopters and standalone `_createSingleExpense` atomicity remain. |
 | P1-M | Rounded aggregates + money math | ◐ | #23, #32, #38, #40, #41, #659 | M1.1 is partial: `incomeRepository`, `creditCardPaymentRepository`, `allocationRepository`, `fixedExpenseRepository`, `loanPaymentRepository`, `paymentMethodRepository` and `loanRepository` are done. **Loan balances follow a different rule from the other aggregates (user decision, #41):** they keep exact decimals through every total, subtraction and interest step and round once, at the final displayed/API balance. Stored sub-cent payments are never rewritten; new loan payments are limited to two decimals. SQL sums that must stay exact carry an annotation, so the metric counts only unintended ones. Unrounded SUMs 72 → 55. Other repositories and services remain; M1.2, M1.3 and the P1-M2 decision are pending. |
 | P1-M2 | Cents go/no-go | ☐ | | |
 | P2.1 | TanStack Query + `plaid.status` | ✅ Done | #48 | Merged (3677cee3). Foundation and the first resource: one status request per page load and per change event. |
@@ -859,7 +860,38 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 
 One entry per merged slice (G7). Newest first.
 
-**In review: P1-T atomic mortgage snapshot rebuilds (#51, 2026-12-31).** Characterization was committed before the
+**In review: P1-T atomic mortgage changes (#55, 2026-12-31).** Characterization was committed before the implementation.
+Creating, updating and deleting a loan payment, saving, editing and deleting a balance, updating a rate and logging an
+automatic payment each read, write and rebuild in one transaction. With made-up data, the three overlaps in the P1-T
+follow-up now store the same result as running the requests one after the other. **Behaviour change (user decision):** a
+failed rebuild undoes the change and answers 500 with a fixed message; it was logged and the change kept. Events and
+broadcasts are sent after the commit, so a change that was undone isn't announced; their number and content are otherwise
+unchanged. Confirming a fixed expense from the bank (Plaid) is one transaction
+too: its checks, the confirmation, the updated amount and the loan payment are saved together or not at all. It used
+compensating undo steps, which could leave the fixed expense at the new amount after the payment was refused.
+The check for an existing payment moved into the automatic-payment transaction, so two overlapping requests log one
+payment, not two. The auto-log prompt and the rate editor show why a change was refused; the prompt hid it, and with
+several suggestions it could skip one or crash. `POST` and `PUT
+/api/loan-balances` no longer turn every error into a 400 with its raw text: unexpected errors are a generic 500, and
+moving a balance to a month that already has one is a 409. Exact decimals and the single final rounding from #41 are
+unchanged. Every added overlap and undo test fails on the old code. Synthetic data only (10-year mortgage, 119 payments,
+30 samples, two alternating runs), median before → after: recent payment 26.8/26.6 → 21.6/17.6 ms (11 statements both),
+edit of the oldest payment 90.8/91.2 → 70.9/55.6 ms (129 both), delete 85.5/71.9 → 72.2/53.5 ms (130 both), payment with
+a balance override 74.0/60.8 → 48.0/37.8 ms (29 → 27), rate update 35.0/31.0 → 27.5/22.4 ms (15 both). The runs were
+noisy, so read this as "no slower", not as a gain, and not as production latency. Controller catches 94 → 92,
+`status(400)` 179 → 177; lint warnings stay at the CI limit of 459. Implementation model: Claude Opus 5.6; reviewer
+model: GPT-6.3 Astra. The review found two High, four Medium and one Low issue (a focus test that could pass without the
+fix) over four rounds, all fixed. The security review found no vulnerabilities and one Low (a fixed expense kept the bank amount after its payment was
+refused), fixed at the user's request. The browser check (both themes, 375/800/1280 px, keyboard) found that the prompt
+lost focus after an error, outgrew a phone screen and had low error contrast in the dark theme; all fixed. The affected
+suites ran locally and the full suites in CI, as the user asked.
+**Found, not fixed (TECH-DEBT):** `loanBalanceRepository.upsert` returns a stale `id` when the month already exists,
+`loanBalanceController.deleteBalance` never recalculates later estimated months, `preserveAmount` in
+`loanPaymentRepository.update` now only decides the shape of the result, confirming income from the bank still undoes by
+hand and shows raw error text, the rate editor loses focus after an error, and a skipped auto-log suggestion comes back
+on the next live refresh.
+
+**P1-T atomic mortgage snapshot rebuilds (#51, merged 2026-12-31 as b8160223).** Characterization was committed before the
 implementation. `recomputeMortgageSnapshots` now loads the loan, reads its history and writes the snapshots inside
 `withSharedDatabaseTransaction`. With made-up data, two overlapping payments ($100 and $50 on a $1,000 mortgage) store
 $850; the old code stored $900. A rebuild that fails partway leaves every earlier snapshot unchanged, and the payment is

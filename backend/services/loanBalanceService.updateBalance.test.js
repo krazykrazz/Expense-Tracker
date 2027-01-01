@@ -1,3 +1,6 @@
+jest.mock('../database/db', () => ({
+  withSharedDatabaseTransaction: (operation) => operation()
+}));
 jest.mock('./activityLogService');
 jest.mock('../repositories/loanBalanceRepository');
 jest.mock('../repositories/loanRepository');

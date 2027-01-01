@@ -6,6 +6,7 @@ import * as loanBalanceApi from '../../services/loanBalanceApi';
 import * as loanPaymentApi from '../../services/loanPaymentApi';
 import * as fixedExpenseApi from '../../services/fixedExpenseApi';
 import * as loanApi from '../../services/loanApi';
+import { authAwareFetch } from '../../utils/fetchProvider';
 
 // Mock the APIs
 vi.mock('../../services/loanApi', () => ({
@@ -330,6 +331,17 @@ describe('LoanDetailView — mortgage editing and balances', () => {
     const [id, payload] = loanApi.updateLoan.mock.calls[0];
     expect(id).toBe(1);
     expect(payload).toEqual({ name: 'Home Mortgage', notes: null, estimated_property_value: 850000 });
+  });
+
+  it('shows the reason, not the raw response, when a rate update is refused', async () => {
+    const refused = 'The mortgage balances could not be recalculated, so this change was not saved';
+    render(<LoanDetailView loan={mortgage} isOpen={true} onClose={vi.fn()} onUpdate={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /update/i }));
+    authAwareFetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: refused }), { status: 500 }));
+
+    fireEvent.click(screen.getByRole('button', { name: '✓' }));
+
+    expect(await screen.findByText(refused)).toBeInTheDocument();
   });
 
   it('Payments tab shows the server balance after each payment with its interest and principal', async () => {

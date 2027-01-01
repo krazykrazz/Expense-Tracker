@@ -20,7 +20,8 @@ const { dbPbtOptions, safeString, safeAmount } = require('../test/pbtArbitraries
 let mockDb = null;
 
 jest.mock('../database/db', () => ({
-  getDatabase: jest.fn(() => Promise.resolve(mockDb))
+  getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+  withSharedDatabaseTransaction: (operation) => operation()
 }));
 
 // This hand-made database has no loan_balances table; the snapshot rebuild has its own integration suite
@@ -248,7 +249,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -281,7 +283,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -313,7 +316,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -345,7 +349,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -378,7 +383,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -411,7 +417,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -462,7 +469,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -495,7 +503,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -527,7 +536,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -559,7 +569,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -592,7 +603,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -624,7 +636,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');
@@ -657,7 +670,8 @@ describe('LoanPaymentService - Validation Property Tests', () => {
             
             jest.resetModules();
             jest.mock('../database/db', () => ({
-              getDatabase: jest.fn(() => Promise.resolve(mockDb))
+              getDatabase: jest.fn(() => Promise.resolve(mockDb)),
+              withSharedDatabaseTransaction: (operation) => operation()
             }));
             
             const loanPaymentService = require('./loanPaymentService');

@@ -743,4 +743,23 @@ describe('SummaryPanel', () => {
       expect(loanBanner).toBeInTheDocument();
     });
   });
+
+  it('keeps the auto-log prompt open with the reason when the payment was not logged', async () => {
+    const refused = 'The mortgage balances could not be recalculated, so this change was not saved';
+    const suggestion = {
+      fixedExpenseId: 7, fixedExpenseName: 'Synthetic mortgage payment', amount: 100,
+      loanId: 3, loanName: 'Synthetic mortgage', loanType: 'mortgage', suggestedPaymentDate: '2025-11-01'
+    };
+    global.fetch.mockImplementation(async (url) => {
+      if (url.includes('/auto-log-suggestions/')) return { ok: true, json: async () => [suggestion] };
+      if (url.includes('/loan-payments/auto-log')) return { ok: false, status: 500, json: async () => ({ error: refused }) };
+      return { ok: true, json: async () => ({ total: 0, weeklyTotals: {}, typeTotals: {}, methodTotals: {} }) };
+    });
+    renderWithProviders(<SummaryPanel selectedYear={2025} selectedMonth={11} refreshTrigger={0} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /log payment/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(refused);
+    expect(screen.getByTestId('expense-name')).toHaveTextContent('Synthetic mortgage payment');
+  });
 });

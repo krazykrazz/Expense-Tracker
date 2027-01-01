@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatCAD as formatCurrency } from '../../utils/formatters';
 import './AutoLogPrompt.css';
 
@@ -7,6 +7,7 @@ import './AutoLogPrompt.css';
  * 
  * Modal/toast for auto-log confirmation when loan payments are due.
  * Shows expense name, amount, loan name and provides Log Payment and Skip buttons.
+ * The parent removes a suggestion once it is logged or skipped, so the first one is always the current one.
  * 
  * _Requirements: 4.4, 4.5_
  */
@@ -17,14 +18,20 @@ const AutoLogPrompt = ({
   onDismissAll,
   loading = false 
 }) => {
-  const [currentIndex, setCurrentIndex] = useState(0);
   const [processingId, setProcessingId] = useState(null);
+  const [failure, setFailure] = useState(null);
+  const logButtonRef = useRef(null);
+
+  // The button is disabled while the payment is logged, which drops keyboard focus
+  useEffect(() => {
+    if (failure) logButtonRef.current?.focus();
+  }, [failure]);
 
   if (!suggestions || suggestions.length === 0) {
     return null;
   }
 
-  const currentSuggestion = suggestions[currentIndex];
+  const currentSuggestion = suggestions[0];
   const hasMultiple = suggestions.length > 1;
 
   /**
@@ -63,15 +70,14 @@ const AutoLogPrompt = ({
   const handleLogPayment = async () => {
     if (loading || processingId) return;
     
-    setProcessingId(currentSuggestion.fixedExpenseId);
-    
+    const { fixedExpenseId } = currentSuggestion;
+    setProcessingId(fixedExpenseId);
+    setFailure(null);
+
     try {
       await onLogPayment(currentSuggestion);
-      
-      // Move to next suggestion or close if done
-      if (currentIndex < suggestions.length - 1) {
-        setCurrentIndex(prev => prev + 1);
-      }
+    } catch (err) {
+      setFailure({ fixedExpenseId, message: err.message || 'Failed to auto-log payment' });
     } finally {
       setProcessingId(null);
     }
@@ -85,11 +91,6 @@ const AutoLogPrompt = ({
     if (loading || processingId) return;
     
     onSkip(currentSuggestion);
-    
-    // Move to next suggestion or close if done
-    if (currentIndex < suggestions.length - 1) {
-      setCurrentIndex(prev => prev + 1);
-    }
   };
 
   /**
@@ -111,7 +112,7 @@ const AutoLogPrompt = ({
           <h3 className="auto-log-prompt-title">Log Loan Payment?</h3>
           {hasMultiple && (
             <span className="auto-log-prompt-counter" data-testid="suggestion-counter">
-              {currentIndex + 1} of {suggestions.length}
+              {suggestions.length} to review
             </span>
           )}
         </div>
@@ -161,11 +162,18 @@ const AutoLogPrompt = ({
             <span className="note-icon">ℹ️</span>
             The payment will be recorded with a note indicating it was auto-logged from this fixed expense.
           </p>
+
+          {failure && failure.fixedExpenseId === currentSuggestion.fixedExpenseId && (
+            <div className="auto-log-prompt-error" role="alert">
+              {failure.message}
+            </div>
+          )}
         </div>
 
         {/* Actions */}
         <div className="auto-log-prompt-actions">
           <button
+            ref={logButtonRef}
             className="auto-log-btn auto-log-btn-primary"
             onClick={handleLogPayment}
             disabled={loading || isProcessing}

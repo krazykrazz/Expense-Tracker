@@ -1,1 +1,0 @@
-{ "type": "security", "summary": "Backup and restore use an updated archive library that fixes several security flaws in how archives are read" }

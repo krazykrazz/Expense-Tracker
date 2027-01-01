@@ -358,6 +358,22 @@ class FixedExpenseService {
    * @returns {Promise<Object|null>} Updated fixed expense with optional warning, or null if not found
    */
   async updateFixedExpense(id, data, tabId = null) {
+      const saved = await this.saveFixedExpense(id, data, tabId);
+      if (!saved) {
+        return null;
+      }
+      await activityLogService.logEvent(...saved.event);
+      return saved.fixedExpense;
+    }
+
+  /**
+   * Validate and save a fixed expense without logging it, for a caller whose transaction has to commit first.
+   * @param {number} id - Fixed expense ID
+   * @param {Object} data - { name, amount, category, payment_type, payment_due_day, linked_loan_id }
+   * @returns {Promise<{fixedExpense: Object, event: Array}|null>} The saved fixed expense and the
+   *   activityLogService.logEvent arguments, or null if not found
+   */
+  async saveFixedExpense(id, data, tabId = null) {
       // Validate ID
       if (!id) {
         throw fail('Fixed expense ID is required', 400);
@@ -432,8 +448,7 @@ class FixedExpenseService {
 
       const changeSummary = changes.length > 0 ? ` (${changes.join(', ')})` : '';
 
-      // Log activity event
-      await activityLogService.logEvent(
+      const event = [
         'fixed_expense_updated',
         'fixed_expense',
         updated.id,
@@ -446,17 +461,12 @@ class FixedExpenseService {
           changes: changes,
           tabId
         }
-      );
+      ];
 
-      // Add warning if linked loan is paid off
-      if (loan && loan.is_paid_off) {
-        return {
-          ...updated,
-          warning: 'Linked loan is marked as paid off'
-        };
-      }
-
-      return updated;
+      const fixedExpense = loan && loan.is_paid_off
+        ? { ...updated, warning: 'Linked loan is marked as paid off' }
+        : updated;
+      return { fixedExpense, event };
     }
 
 

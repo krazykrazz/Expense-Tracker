@@ -304,8 +304,8 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
       body: JSON.stringify({ rate: newRate })
     });
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(errorText || 'Failed to update rate');
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.error || 'Failed to update rate');
     }
     // The rate change rebuilds this month's balance onward
     await refreshMortgageData();

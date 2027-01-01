@@ -11,6 +11,9 @@
  */
 
 // Mock dependencies before requiring the service
+jest.mock('../database/db', () => ({
+  withSharedDatabaseTransaction: (operation) => operation()
+}));
 jest.mock('../repositories/loanPaymentRepository');
 jest.mock('../repositories/loanRepository');
 jest.mock('../repositories/loanBalanceRepository');
@@ -61,7 +64,7 @@ describe('LoanPaymentService - Balance Override', () => {
     // Default mock returns
     loanPaymentRepository.create.mockResolvedValue({ id: 100, ...validPaymentData, loan_id: 1 });
     activityLogService.logEvent.mockResolvedValue(undefined);
-    loanBalanceService.createOrUpdateBalance.mockResolvedValue({ id: 10 });
+    loanBalanceService.saveBalance.mockResolvedValue({ entry: { id: 10 }, event: ['loan_balance_updated', 'loan_balance', 10, 'Updated', {}] });
     balanceCalculationService.recomputeMortgageSnapshots.mockResolvedValue(495000);
     balanceCalculationService.resolveRateAtDate.mockReturnValue(5.0);
     loanBalanceRepository.getBalanceHistory.mockResolvedValue([]);
@@ -124,7 +127,7 @@ describe('LoanPaymentService - Balance Override', () => {
       expect(result).toHaveProperty('id', 101);
 
       // No snapshot should be created
-      expect(loanBalanceService.createOrUpdateBalance).not.toHaveBeenCalled();
+      expect(loanBalanceService.saveBalance).not.toHaveBeenCalled();
 
       // Activity log should have the payment_added event but NOT balance_override_applied
       const overrideCalls = activityLogService.logEvent.mock.calls.filter(
@@ -157,7 +160,7 @@ describe('LoanPaymentService - Balance Override', () => {
       expect(loanPaymentRepository.create).toHaveBeenCalledTimes(1);
 
       // Snapshot created with override value
-      expect(loanBalanceService.createOrUpdateBalance).toHaveBeenCalledWith(
+      expect(loanBalanceService.saveBalance).toHaveBeenCalledWith(
         expect.objectContaining({
           loan_id: 1,
           year: 2025,
@@ -197,7 +200,7 @@ describe('LoanPaymentService - Balance Override', () => {
       });
 
       // Snapshot created with 0 balance
-      expect(loanBalanceService.createOrUpdateBalance).toHaveBeenCalledWith(
+      expect(loanBalanceService.saveBalance).toHaveBeenCalledWith(
         expect.objectContaining({
           loan_id: 1,
           remaining_balance: 0
@@ -245,7 +248,7 @@ describe('LoanPaymentService - Balance Override', () => {
         balanceOverride: 480000
       });
 
-      expect(loanBalanceService.createOrUpdateBalance).toHaveBeenCalledWith(
+      expect(loanBalanceService.saveBalance).toHaveBeenCalledWith(
         expect.objectContaining({
           year: 2025,
           month: 5
@@ -267,7 +270,7 @@ describe('LoanPaymentService - Balance Override', () => {
 
       expect(balanceCalculationService.recomputeMortgageSnapshots).toHaveBeenCalledWith(baseMortgage, '2025-01-15');
       // No manual snapshot is written
-      expect(loanBalanceService.createOrUpdateBalance).not.toHaveBeenCalled();
+      expect(loanBalanceService.saveBalance).not.toHaveBeenCalled();
 
       // No override event logged
       const overrideCalls = activityLogService.logEvent.mock.calls.filter(
@@ -276,13 +279,11 @@ describe('LoanPaymentService - Balance Override', () => {
       expect(overrideCalls).toHaveLength(0);
     });
 
-    test('payment is still created when the rebuild fails', async () => {
-      balanceCalculationService.recomputeMortgageSnapshots.mockRejectedValue(new Error('calc error'));
+    test('a failed rebuild rejects the payment and announces nothing', async () => {
+      balanceCalculationService.recomputeMortgageSnapshots.mockRejectedValueOnce(new Error('calc error'));
 
-      // Should not throw — rebuild failure is non-fatal
-      const result = await loanPaymentService.createPayment(1, validPaymentData);
-      expect(result).toHaveProperty('id');
-      expect(loanBalanceService.createOrUpdateBalance).not.toHaveBeenCalled();
+      await expect(loanPaymentService.createPayment(1, validPaymentData)).rejects.toThrow('calc error');
+      expect(activityLogService.logEvent).not.toHaveBeenCalled();
     });
 
     test('does not rebuild snapshots for non-mortgage loans', async () => {
@@ -292,7 +293,7 @@ describe('LoanPaymentService - Balance Override', () => {
       await loanPaymentService.createPayment(2, validPaymentData);
 
       expect(balanceCalculationService.recomputeMortgageSnapshots).not.toHaveBeenCalled();
-      expect(loanBalanceService.createOrUpdateBalance).not.toHaveBeenCalled();
+      expect(loanBalanceService.saveBalance).not.toHaveBeenCalled();
     });
   });
 
@@ -324,7 +325,7 @@ describe('LoanPaymentService - Balance Override', () => {
       expect(loanPaymentRepository.update).toHaveBeenCalledTimes(1);
 
       // Snapshot created with override value
-      expect(loanBalanceService.createOrUpdateBalance).toHaveBeenCalledWith(
+      expect(loanBalanceService.saveBalance).toHaveBeenCalledWith(
         expect.objectContaining({
           loan_id: 1,
           year: 2025,
@@ -356,7 +357,7 @@ describe('LoanPaymentService - Balance Override', () => {
 
       expect(loanPaymentRepository.update).toHaveBeenCalledTimes(1);
       expect(balanceCalculationService.recomputeMortgageSnapshots).toHaveBeenCalledWith(baseMortgage, '2025-01-15');
-      expect(loanBalanceService.createOrUpdateBalance).not.toHaveBeenCalled();
+      expect(loanBalanceService.saveBalance).not.toHaveBeenCalled();
 
       // No override event logged
       const overrideCalls = activityLogService.logEvent.mock.calls.filter(
@@ -379,7 +380,7 @@ describe('LoanPaymentService - Balance Override', () => {
         balanceOverride: 0
       });
 
-      expect(loanBalanceService.createOrUpdateBalance).toHaveBeenCalledWith(
+      expect(loanBalanceService.saveBalance).toHaveBeenCalledWith(
         expect.objectContaining({
           loan_id: 1,
           remaining_balance: 0
@@ -398,7 +399,7 @@ describe('LoanPaymentService - Balance Override', () => {
         balanceOverride: 25000
       });
 
-      expect(loanBalanceService.createOrUpdateBalance).not.toHaveBeenCalled();
+      expect(loanBalanceService.saveBalance).not.toHaveBeenCalled();
     });
   });
 });

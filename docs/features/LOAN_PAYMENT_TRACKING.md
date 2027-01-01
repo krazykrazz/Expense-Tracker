@@ -36,10 +36,10 @@ Lines of credit continue to use balance-based tracking due to their variable usa
 ### Rebuilding Balances (Mortgages)
 - Creating, editing or deleting a payment (including auto-logged ones), updating the rate, or adding/editing/deleting a balance entry rebuilds the `auto` snapshots from the affected month through the current month (`balanceCalculationService.recomputeMortgageSnapshots`)
 - Editing a payment rebuilds from the earlier of its old and new dates; deleting one rebuilds from its date, so the balance always reflects the current payment list
-- Each rebuild reads the history and writes the snapshots in one transaction: overlapping payments are all counted, and a failed rebuild leaves the earlier snapshots unchanged
+- The change and its rebuild run in one transaction that also reads the stored values they start from, so overlapping payment, rate and balance changes can't undo each other
 - `manual` snapshots are never overwritten: the walk takes their balance as that month's closing balance and continues from it
 - Generated snapshots past the end of the walk (e.g. from a deleted future payment) are removed
-- Non-fatal: if the rebuild fails, the payment change still succeeds (failure is logged as a warning)
+- If the rebuild fails, the change is undone, nothing is added to the activity log and the user sees "The mortgage balances could not be recalculated, so this change was not saved". A mortgage whose rebuild keeps failing can't take changes until the cause is fixed; the server log has it
 
 ### Balance Override (Mortgages)
 - When recording a mortgage payment, users can optionally provide an "Override Balance" value (the balance from the lender's statement)
@@ -115,7 +115,9 @@ Lines of credit continue to use balance-based tracking due to their variable usa
 1. When a linked fixed expense is due, a reminder banner appears. If the fixed expense is paid from a payment method imported from the bank (Bank Import), it waits 5 days after the due date instead: confirming the bank payment in the Import Inbox records the loan payment, and the prompt only appears if that hasn't happened
 2. Click "Log Payment" on the reminder
 3. Confirm the payment details
-4. Payment is automatically created for the linked loan
+4. Payment is automatically created for the linked loan. If it can't be, the prompt stays open and says why
+
+A suggestion logs one payment per loan and month, even when two people confirm it at the same moment: the second one sees "A payment already exists for this loan this month".
 
 ## API Endpoints
 

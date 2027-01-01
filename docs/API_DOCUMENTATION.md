@@ -166,8 +166,8 @@ Request/response details for the plan and allocation endpoints: [Budget Plan End
 | GET | `/api/loan-balances/:loanId` | Balance entry history; a non-finite legacy balance is returned as `remaining_balance: null` with `hasNonFiniteBalance: true` so the row remains identifiable and removable |
 | GET | `/api/loan-balances/:loanId/:year/:month` | Balance entry for a month |
 | GET | `/api/loan-balances/total/history` | Total debt over time; `total_debt` and `loan_count` are null for months with unavailable legacy balances |
-| POST | `/api/loan-balances` | Create or update a balance entry |
-| PUT | `/api/loan-balances/:id` | Update a balance entry |
+| POST | `/api/loan-balances` | Create or update a balance entry. If a mortgage's later balances can't be rebuilt, the change is undone and the answer is 500 (also for PUT, DELETE and `PUT /api/loans/:id/rate`) |
+| PUT | `/api/loan-balances/:id` | Update a balance entry. 409 when it is moved to a month that already has one |
 | DELETE | `/api/loan-balances/:id` | Delete a balance entry |
 | GET | `/api/investments` | All investments with current values |
 | POST | `/api/investments` | Create an investment; 400 invalid input, 500 unexpected failure (generic message outside development) |
@@ -299,7 +299,7 @@ Every route except `/status`, `/settings`, the Inbox (`/inbox...`, `/transaction
 | POST | `/api/plaid/inbox/:id/add` | Create an expense: body `{ type, place?, date?, notes? }` (201; 400 for refunds/validation, 409 if already reviewed) |
 | POST | `/api/plaid/inbox/:id/add-split` | Create one expense per category for a charge still to review: body `{ parts: [{ type, amount, notes? }], place?, date? }`. At least two parts whose amounts add up to the bank amount to the cent; the expenses share the place and date (defaults as for `add`). The row becomes `added`: its primary expense (`expense_id`) is the largest part and the rest are `plaid_split_links`, so it works like a split matched from the Inbox. A settled credit card charge gives every part the bank's posted date when later than the purchase date. All of it commits together or not at all. Returns `201 { transaction, expenses }` in the order of the parts. Logged as `expense_added` per expense and `plaid_transaction_updated` (`action: 'add_split'`). 400 not adding up / fewer than two parts / invalid part / a credit / unmapped account, 404, 409 already reviewed or the row changed meanwhile |
 | POST | `/api/plaid/inbox/:id/match` | Link to an existing expense: body `{ expenseId, updateAmount? }`. With `updateAmount: true` a plain expense (no original cost, not insurance-tracked) also takes the bank's amount, through the expense service (logged as `expense_updated`); it is done first and reverted if the link then fails. Returns `{ transaction, postedDateUpdated, amountUpdated }`. 400 different payment method / `updateAmount` on a credit, a reimbursed or an insurance-tracked expense, 404, 409 already linked or the row changed meanwhile |
-| POST | `/api/plaid/inbox/:id/match-fixed` | Confirm a fixed expense: body `{ fixedExpenseId, loanPayment?, loanPaymentId? }`. Records the landing date; a different bank amount updates the fixed expense amount (logged as `fixed_expense_updated`). For a fixed expense linked to a loan that isn't paid off, `loanPayment` ties the bank payment to the loan's payment history (spec 3.5): `'log'` records a payment at the bank's posted date and amount (through the loan payment service: `loan_payment_added`, a mortgage's balances rebuilt; note "Recorded from bank: <fixed expense>"), `'link'` names the logged payment `loanPaymentId` (same loan, dated within 5 days of the landing, not named by another bank payment); omitted or `'none'`: no loan payment is touched. Returns `{ transaction, fixedExpense: { id, name, plannedAmount, amount, amountUpdated, landedDate, loanPayment: { id, loanId, loanName, amount, date, created } \| null } }`. If the loan payment step fails, the confirmation is undone. 400 other payment method / outside the due window / update failed / not linked to a loan / loan paid off / payment of another loan / payment too far from the landing / unknown `loanPayment`, 404, 409 already confirmed / payment already named by another bank payment |
+| POST | `/api/plaid/inbox/:id/match-fixed` | Confirm a fixed expense: body `{ fixedExpenseId, loanPayment?, loanPaymentId? }`. Records the landing date; a different bank amount updates the fixed expense amount (logged as `fixed_expense_updated`). For a fixed expense linked to a loan that isn't paid off, `loanPayment` ties the bank payment to the loan's payment history (spec 3.5): `'log'` records a payment at the bank's posted date and amount (through the loan payment service: `loan_payment_added`, a mortgage's balances rebuilt; note "Recorded from bank: <fixed expense>"), `'link'` names the logged payment `loanPaymentId` (same loan, dated within 5 days of the landing, not named by another bank payment); omitted or `'none'`: no loan payment is touched. Returns `{ transaction, fixedExpense: { id, name, plannedAmount, amount, amountUpdated, landedDate, loanPayment: { id, loanId, loanName, amount, date, created } \| null } }`. The confirmation, the amount and the loan payment are saved together or not at all, including when a mortgage's balances can't be rebuilt. 400 other payment method / outside the due window / update failed / not linked to a loan / loan paid off / payment of another loan / payment too far from the landing / unknown `loanPayment`, 404, 409 already confirmed / payment already named by another bank payment |
 | POST | `/api/plaid/inbox/:id/match-income` | Confirm expected income with a deposit: body `{ incomeSourceId, updateAmount? = true }`. Records the landing date; with `updateAmount` a different deposit amount becomes the income amount (logged as `income_source_updated`). 400 not a deposit / outside the month window / update failed, 404, 409 already confirmed |
 | POST | `/api/plaid/inbox/:id/add-income` | Create an income source in the deposit's month from a deposit: body `{ name?, category? }` (`Salary`, `Government`, `Gifts`, `Other`; default `Other`). Logged as `income_source_added` (201; 400 not a deposit / invalid category, 409 already reviewed) |
 | POST | `/api/plaid/inbox/:id/card-payment` | Credit card payments. The row's side decides what the body may carry: `{ creditCardPaymentId }` links the row (a credit on a card, or a debit elsewhere) to a payment that is already recorded; `{ alsoLinkId? }` on a settled credit on a card records the payment on that card (bank amount, the credit's posted date) and links it, taking the paying debit `alsoLinkId` along (same amount to the cent, settled, within 5 days, not on a card); `{ paymentMethodId }` on a settled debit records the payment to a card that has **no bank account connected**. Returns `{ created, payment, transaction, linkedTransactionIds }`: 201 when a payment was recorded, 200 when linked. Logged as `credit_card_payment_added` (when recorded) and `plaid_transaction_updated` (`action: 'card_payment'`) per bank row. 400 wrong side / pending / body that doesn't fit the row / payment on another card or not the same amount and window / connected card; 404 row or payment not found; 409 row already reviewed or the payment already has a bank row on that side. Nothing is created when any row can't be linked |
@@ -1899,7 +1899,7 @@ Record a new loan payment.
 | balanceOverride | number | No | Actual remaining balance from mortgage statement (mortgages only, must be non-negative with at most two decimal places). Stored as a user-entered (`manual`) balance for the payment's month that anchors later months. Silently ignored for non-mortgage loans. |
 
 **Side Effects (Mortgages):**
-- The generated (`auto`) monthly balance snapshots are rebuilt from the payment's month through the current month. The rebuild is all or nothing, and overlapping rebuilds run one after another. Non-fatal — if it fails, the payment still succeeds and the snapshots stay as they were until a later rebuild covers the same months.
+- The generated (`auto`) monthly balance snapshots are rebuilt from the payment's month through the current month. The payment and the rebuild are saved together: if the rebuild fails, the payment is not saved and the response is 500 (see below). Overlapping changes run one after another.
 - If `balanceOverride` is provided: also stores it as a `manual` snapshot for the payment's month, rebuilds the following months from it and logs a `balance_override_applied` activity event.
 
 **Success Response:**
@@ -1926,6 +1926,11 @@ Amounts with more than two decimal places are also rejected.
 ```json
 HTTP/1.1 400 Bad Request
 { "error": "Payment tracking is only available for loans and mortgages" }
+```
+
+```json
+HTTP/1.1 500 Internal Server Error
+{ "error": "The mortgage balances could not be recalculated, so this change was not saved" }
 ```
 
 ---
@@ -1991,7 +1996,7 @@ Update an existing payment entry.
 | notes | string | No | Optional notes |
 | balanceOverride | number | No | Same behavior as Create Payment (mortgages only) |
 
-**Side Effects (Mortgages):** Balances are rebuilt from the earlier of the old and new payment dates; `balanceOverride` behaves as in Create Payment. Deleting a payment rebuilds from its date.
+**Side Effects (Mortgages):** Balances are rebuilt from the earlier of the old and new payment dates; `balanceOverride` behaves as in Create Payment. Deleting a payment rebuilds from its date. If a rebuild fails, the edit or deletion is undone and the response is the 500 shown in Create Payment.
 
 **Success Response:**
 ```json

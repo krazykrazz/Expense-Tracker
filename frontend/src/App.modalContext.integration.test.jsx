@@ -197,7 +197,7 @@ describe('App.jsx ModalContext Integration', () => {
     // Annual summary modal should be visible - check for the modal heading with year
     await waitFor(() => {
       const headings = screen.getAllByRole('heading', { level: 2 });
-      const annualHeading = headings.find(h => h.textContent.includes('Annual Summary') && h.textContent.includes('2026'));
+      const annualHeading = headings.find(h => h.textContent.includes('Annual Summary') && h.textContent.includes(String(new Date().getFullYear())));
       expect(annualHeading).toBeInTheDocument();
     });
   });

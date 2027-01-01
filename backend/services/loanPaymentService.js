@@ -3,10 +3,15 @@
  * 
  * Handles business logic for loan payment tracking.
  * Validates payment data and coordinates with the repository layer.
+ *
+ * Each change reads the stored payment, writes it and rebuilds a mortgage's balances in one
+ * transaction, so overlapping changes can't work from each other's outdated data and a failed
+ * rebuild undoes the payment. Activity is logged after the commit: it announces the change.
  * 
  * Requirements: 1.1, 1.3, 1.4, 1.5, 1.6, 5.1
  */
 
+const { withSharedDatabaseTransaction } = require('../database/db');
 const loanPaymentRepository = require('../repositories/loanPaymentRepository');
 const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
@@ -16,7 +21,10 @@ const loanBalanceService = require('./loanBalanceService');
 const balanceCalculationService = require('./balanceCalculationService');
 const { hasCanonicalCents } = require('../utils/money');
 const { fail } = require('../utils/httpError');
-const logger = require('../config/logger');
+
+/** A legacy row can hold text; describing it must not fail a change that is already saved. */
+const describeStoredAmount = (amount) =>
+  typeof amount === 'number' ? `$${amount.toFixed(2)}` : 'an unreadable amount';
 
 class LoanPaymentService {
   /**
@@ -104,44 +112,20 @@ class LoanPaymentService {
   }
 
   /**
-   * Rebuild a mortgage's generated balance snapshots after its payments changed.
-   * No-op for non-mortgages. Best-effort: failures are logged and swallowed so they
-   * never block the payment change itself.
-   *
-   * Shared by payment create/update/delete and the auto-payment logger.
-   * @param {Object} loan - Loan record
-   * @param {string} fromDate - Earliest affected payment date (YYYY-MM-DD)
-   * @returns {Promise<number|null>} Balance after the rebuild, or null when skipped/failed
-   */
-  async recomputeMortgageBalances(loan, fromDate) {
-    if (!loan || loan.loan_type !== 'mortgage') {
-      return null;
-    }
-    try {
-      return await balanceCalculationService.recomputeMortgageSnapshots(loan, fromDate);
-    } catch (err) {
-      logger.warn('Failed to recompute mortgage balances after payment change', {
-        loanId: loan.id,
-        error: err.message
-      });
-      return null;
-    }
-  }
-
-  /**
    * Record a user-entered balance (from a statement) for the month of a mortgage payment.
    * The snapshot becomes a manual anchor; later months are rebuilt from it.
+   * Call inside the transaction that changes the payment.
    * @param {Object} loan - Loan record
    * @param {string} paymentDate - Payment date (YYYY-MM-DD)
    * @param {number} balanceOverride - Balance after the payment
-   * @returns {Promise<void>}
+   * @returns {Promise<Array<Array>>} activityLogService.logEvent arguments to log after the commit
    */
   async applyBalanceOverride(loan, paymentDate, balanceOverride) {
     const [year, month] = paymentDate.split('-').map(Number);
 
     // Balance the engine would have calculated, for the activity log
     let calculatedValue = null;
-    if (await this.recomputeMortgageBalances(loan, paymentDate) !== null) {
+    if (await balanceCalculationService.recomputeMortgageSnapshots(loan, paymentDate) !== null) {
       const computed = await loanBalanceRepository.findByLoanAndMonth(loan.id, year, month);
       calculatedValue = computed
         ? Number(computed.exact_remaining_balance ?? computed.remaining_balance)
@@ -157,8 +141,8 @@ class LoanPaymentService {
       rate = 0;
     }
 
-    // createOrUpdateBalance stores it as 'manual' and rebuilds the following months
-    await loanBalanceService.createOrUpdateBalance({
+    // Stored as 'manual'; this also rebuilds the following months
+    const { event: balanceEvent } = await loanBalanceService.saveBalance({
       loan_id: loan.id,
       year,
       month,
@@ -166,7 +150,7 @@ class LoanPaymentService {
       rate
     }, { preserveUnchangedBalance: false });
 
-    await activityLogService.logEvent(
+    return [balanceEvent, [
       'balance_override_applied',
       'loan_balance',
       loan.id,
@@ -178,25 +162,21 @@ class LoanPaymentService {
         paymentDate,
         source: 'balance_override'
       }
-    );
+    ]];
   }
 
   /**
-   * Create a new payment entry (Requirement 1.1)
+   * Save a payment and rebuild a mortgage's balances. Call inside a transaction and log the
+   * returned events after it commits.
    * @param {number} loanId - Loan ID
-   * @param {Object} paymentData - { amount, payment_date, notes }
-   * @returns {Promise<Object>} Created payment entry
+   * @param {Object} paymentData - { amount, payment_date, notes, balanceOverride }
+   * @returns {Promise<{payment: Object, events: Array<Array>}>} The saved payment and activityLogService.logEvent arguments
    */
-  async createPayment(loanId, paymentData) {
-    // Verify loan exists and is eligible
+  async recordPayment(loanId, paymentData) {
     const loan = await this.verifyLoanEligibility(loanId);
-    
-    // Validate payment data
     this.validatePayment(paymentData);
-
     const balanceOverride = this.validateBalanceOverride(loan, paymentData.balanceOverride);
-    
-    // Create the payment
+
     const payment = await loanPaymentRepository.create({
       loan_id: loanId,
       amount: paymentData.amount,
@@ -204,25 +184,42 @@ class LoanPaymentService {
       notes: paymentData.notes || null
     });
 
+    let overrideEvents = [];
     if (loan.loan_type === 'mortgage' && balanceOverride != null) {
-      await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
-    } else {
-      await this.recomputeMortgageBalances(loan, paymentData.payment_date);
+      overrideEvents = await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
+    } else if (loan.loan_type === 'mortgage') {
+      await balanceCalculationService.recomputeMortgageSnapshots(loan, paymentData.payment_date);
     }
-    
-    // Log the payment creation event
-    await activityLogService.logEvent(
-      'loan_payment_added',
-      'loan_payment',
-      payment.id,
-      `Added loan payment: ${loan.name} - $${paymentData.amount.toFixed(2)}`,
-      {
-        loanName: loan.name,
-        amount: paymentData.amount,
-        paymentDate: paymentData.payment_date
-      }
+
+    return {
+      payment,
+      events: [...overrideEvents, [
+        'loan_payment_added',
+        'loan_payment',
+        payment.id,
+        `Added loan payment: ${loan.name} - $${paymentData.amount.toFixed(2)}`,
+        {
+          loanName: loan.name,
+          amount: paymentData.amount,
+          paymentDate: paymentData.payment_date
+        }
+      ]]
+    };
+  }
+
+  /**
+   * Create a new payment entry (Requirement 1.1)
+   * @param {number} loanId - Loan ID
+   * @param {Object} paymentData - { amount, payment_date, notes, balanceOverride }
+   * @returns {Promise<Object>} Created payment entry
+   */
+  async createPayment(loanId, paymentData) {
+    const { payment, events } = await withSharedDatabaseTransaction(
+      () => this.recordPayment(loanId, paymentData)
     );
-    
+    for (const event of events) {
+      await activityLogService.logEvent(...event);
+    }
     return payment;
   }
 
@@ -248,43 +245,42 @@ class LoanPaymentService {
    * @returns {Promise<Object|null>} Updated payment or null if not found
    */
   async updatePayment(paymentId, paymentData) {
-    // First, verify the payment exists
-    const existingPayment = await loanPaymentRepository.findById(paymentId);
-    
-    if (!existingPayment) {
-      return null;
-    }
-    
-    // Verify the loan is eligible for payment tracking
-    const loan = await this.verifyLoanEligibility(existingPayment.loan_id);
-    
-    // Validate the updated payment data
-    this.validatePayment(paymentData, {
-      allowLegacySubCent: paymentData.amount === existingPayment.amount
+    const change = await withSharedDatabaseTransaction(async () => {
+      const existingPayment = await loanPaymentRepository.findById(paymentId);
+      if (!existingPayment) return null;
+
+      const loan = await this.verifyLoanEligibility(existingPayment.loan_id);
+      this.validatePayment(paymentData, {
+        allowLegacySubCent: paymentData.amount === existingPayment.amount
+      });
+      const balanceOverride = this.validateBalanceOverride(loan, paymentData.balanceOverride);
+
+      const updatedPayment = await loanPaymentRepository.update(paymentId, {
+        amount: paymentData.amount,
+        payment_date: paymentData.payment_date,
+        notes: paymentData.notes || null
+      }, { preserveAmount: paymentData.amount === existingPayment.amount });
+
+      let overrideEvents = [];
+      if (loan.loan_type === 'mortgage') {
+        // Rebuild from the earlier of the old and new dates: both months' balances change
+        const earliestDate = existingPayment.payment_date < paymentData.payment_date
+          ? existingPayment.payment_date
+          : paymentData.payment_date;
+        await balanceCalculationService.recomputeMortgageSnapshots(loan, earliestDate);
+        if (balanceOverride != null) {
+          overrideEvents = await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
+        }
+      }
+      return { loan, existingPayment, updatedPayment, overrideEvents };
     });
+    if (!change) return null;
+    const { loan, existingPayment, updatedPayment, overrideEvents } = change;
 
-    const balanceOverride = this.validateBalanceOverride(loan, paymentData.balanceOverride);
-    
-    // Update the payment
-    const updatedPayment = await loanPaymentRepository.update(paymentId, {
-      amount: paymentData.amount,
-      payment_date: paymentData.payment_date,
-      notes: paymentData.notes || null
-    }, { preserveAmount: paymentData.amount === existingPayment.amount });
-
-    // Rebuild from the earlier of the old and new dates: both months' balances change
-    const earliestDate = existingPayment.payment_date < paymentData.payment_date
-      ? existingPayment.payment_date
-      : paymentData.payment_date;
-    await this.recomputeMortgageBalances(loan, earliestDate);
-    if (loan.loan_type === 'mortgage' && balanceOverride != null) {
-      await this.applyBalanceOverride(loan, paymentData.payment_date, balanceOverride);
-    }
-    
     // Build change description
     const changes = [];
     if (existingPayment.amount !== paymentData.amount) {
-      changes.push(`amount: $${existingPayment.amount.toFixed(2)} → $${paymentData.amount.toFixed(2)}`);
+      changes.push(`amount: ${describeStoredAmount(existingPayment.amount)} → $${paymentData.amount.toFixed(2)}`);
     }
     if (existingPayment.payment_date !== paymentData.payment_date) {
       changes.push(`date: ${existingPayment.payment_date} → ${paymentData.payment_date}`);
@@ -294,7 +290,9 @@ class LoanPaymentService {
     }
     const changeSummary = changes.length > 0 ? ` (${changes.join(', ')})` : '';
 
-    // Log the event
+    for (const event of overrideEvents) {
+      await activityLogService.logEvent(...event);
+    }
     await activityLogService.logEvent(
       'loan_payment_updated',
       'loan_payment',
@@ -317,22 +315,25 @@ class LoanPaymentService {
    * @returns {Promise<boolean>} True if deleted, false if not found
    */
   async deletePayment(paymentId) {
-    // First, verify the payment exists
-    const existingPayment = await loanPaymentRepository.findById(paymentId);
-    
-    if (!existingPayment) {
-      return false;
-    }
-    
-    // Verify the loan is eligible for payment tracking
-    const loan = await this.verifyLoanEligibility(existingPayment.loan_id);
-    
-    // Log the event before deletion
+    const change = await withSharedDatabaseTransaction(async () => {
+      const existingPayment = await loanPaymentRepository.findById(paymentId);
+      if (!existingPayment) return null;
+
+      const loan = await this.verifyLoanEligibility(existingPayment.loan_id);
+      await loanPaymentRepository.delete(paymentId);
+      if (loan.loan_type === 'mortgage') {
+        await balanceCalculationService.recomputeMortgageSnapshots(loan, existingPayment.payment_date);
+      }
+      return { loan, existingPayment };
+    });
+    if (!change) return false;
+    const { loan, existingPayment } = change;
+
     await activityLogService.logEvent(
       'loan_payment_deleted',
       'loan_payment',
       paymentId,
-      `Deleted loan payment: ${loan.name} - $${existingPayment.amount.toFixed(2)}`,
+      `Deleted loan payment: ${loan.name} - ${describeStoredAmount(existingPayment.amount)}`,
       {
         loanName: loan.name,
         amount: existingPayment.amount,
@@ -340,11 +341,7 @@ class LoanPaymentService {
       }
     );
     
-    const deleted = await loanPaymentRepository.delete(paymentId);
-    if (deleted) {
-      await this.recomputeMortgageBalances(loan, existingPayment.payment_date);
-    }
-    return deleted;
+    return true;
   }
 
   /**

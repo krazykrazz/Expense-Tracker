@@ -142,11 +142,6 @@ class PlaidLinkRepository {
     });
   }
 
-  /** Undo linkFixedExpense (used when a follow-up step fails). */
-  async unlinkFixedExpense(transactionId) {
-    await unlinkTransaction('fixedExpense', transactionId, ['matched']);
-  }
-
   /**
    * Name the loan payment a bank payment confirming a loan's fixed expense is (spec 3.5). A payment another
    * confirmation already names is a `UNIQUE constraint failed` error.

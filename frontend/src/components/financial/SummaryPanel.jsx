@@ -534,7 +534,7 @@ const SummaryPanel = ({ selectedYear, selectedMonth, refreshTrigger }) => {
   }, [fetchAnomalies]);
 
   /**
-   * Handle auto-log payment confirmation
+   * Handle auto-log payment confirmation. Rejects when the payment was not logged, so the prompt can say so.
    * _Requirements: 4.4_
    */
   const handleAutoLogPayment = async (suggestion) => {
@@ -556,7 +556,7 @@ const SummaryPanel = ({ selectedYear, selectedMonth, refreshTrigger }) => {
       );
 
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to auto-log payment');
       }
 
@@ -572,7 +572,7 @@ const SummaryPanel = ({ selectedYear, selectedMonth, refreshTrigger }) => {
       await fetchSummaryData();
     } catch (err) {
       logger.error('Error auto-logging payment:', err);
-      // Could show an error toast here
+      throw err;
     } finally {
       setAutoLogLoading(false);
     }

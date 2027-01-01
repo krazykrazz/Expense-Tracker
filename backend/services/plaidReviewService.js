@@ -7,6 +7,7 @@ const incomeRepository = require('../repositories/incomeRepository');
 const expenseService = require('./expenseService');
 const fixedExpenseService = require('./fixedExpenseService');
 const incomeService = require('./incomeService');
+const activityLogService = require('./activityLogService');
 const plaidLoanPaymentService = require('./plaidLoanPaymentService');
 const logger = require('../config/logger');
 const dbHelper = require('../utils/dbHelper');
@@ -176,70 +177,74 @@ class PlaidReviewService {
    * (through fixedExpenseService, so validation and the activity log apply), unless `updateAmount` is false.
    * For a fixed expense linked to a loan, `loanChoice` can also record the bank payment as a loan payment
    * (`loanPayment: 'log'`) or link the payment already logged (`'link'` with `loanPaymentId`); see plaidLoanPaymentService.
+   * The checks, the confirmation, the amount and the loan payment are one transaction: all of it is saved, or none.
    * @param {{loanPayment?: ('log'|'link'|'none'), loanPaymentId?: number, updateAmount?: boolean}} [loanChoice]
    */
   async matchToFixedExpense(id, fixedExpenseId, tabId = null, loanChoice = {}) {
     return exclusive(id, async () => {
-      const txn = await requireNew(id, { settled: true });
-      const parsedId = parseInt(fixedExpenseId, 10);
-      const fixed = Number.isNaN(parsedId) ? null : await plaidLinkRepository.findFixedExpenseForMatching(parsedId);
-      if (!fixed) {
-        throw fail('Fixed expense not found', 404);
+      const { txn, fixed, updated, loanPayment, events } = await dbHelper.runInTransaction(
+        () => this._confirmFixedExpense(id, parseInt(fixedExpenseId, 10), tabId, loanChoice)
+      );
+      for (const event of events) {
+        await activityLogService.logEvent(...event);
       }
-      if (fixed.linked) {
-        throw fail('That fixed expense is already confirmed by another bank transaction', 409);
-      }
-      if (!isFixedCandidate(txn, fixed)) {
-        throw fail('That fixed expense uses a different payment method or is not due around this transaction\'s date', 400);
-      }
-      const loanPlan = await plaidLoanPaymentService.plan(fixed, txn, loanChoice);
-
-      const landedDate = txn.date;
-      const plannedAmount = fixed.amount;
-      try {
-        if (!(await plaidLinkRepository.linkFixedExpense(id, fixed.id, landedDate, plannedAmount))) {
-          throw fail('Bank transaction was already reviewed', 409);
-        }
-      } catch (err) {
-        if (err.message && err.message.includes('UNIQUE constraint failed')) {
-          throw fail('That fixed expense is already confirmed by another bank transaction', 409);
-        }
-        throw err;
-      }
-
-      let updated = false;
-      if (toCents(plannedAmount) !== toCents(txn.amount) && loanChoice.updateAmount !== false) {
-        try {
-          const current = await fixedExpenseRepository.findById(fixed.id);
-          await fixedExpenseService.updateFixedExpense(fixed.id, { ...current, amount: round2(txn.amount) }, tabId);
-          updated = true;
-        } catch (err) {
-          // Keep link and amount consistent: undo the link if the amount could not be updated
-          await plaidLinkRepository.unlinkFixedExpense(id);
-          logger.warn('Updating fixed expense amount from bank transaction failed', { fixedExpenseId: fixed.id, error: err.message });
-          throw fail(`Could not update the fixed expense amount: ${err.message}`, asInputError(err).statusCode || 500);
-        }
-      }
-
-      let loanPayment = null;
-      if (loanPlan) {
-        try {
-          loanPayment = await plaidLoanPaymentService.apply(txn, fixed, loanPlan);
-        } catch (err) {
-          await plaidLinkRepository.unlinkFixedExpense(id);
-          throw asInputError(err);
-        }
-      }
-
       await logReview(txn, 'match_fixed', `Confirmed fixed expense "${fixed.name}" with bank transaction ${describeTxn(txn)}${
         loanPayment ? ` and ${loanPayment.created ? 'recorded' : 'linked'} the ${loanPayment.loanName} payment` : ''}`, {
         fixedExpenseId: fixed.id, amountUpdated: updated, ...(loanPayment ? { loanPaymentId: loanPayment.id, loanPaymentCreated: loanPayment.created } : {})
       });
       return {
         transaction: await plaidRepository.findTransactionById(id),
-        fixedExpense: { id: fixed.id, name: fixed.name, plannedAmount, amount: updated ? round2(txn.amount) : plannedAmount, amountUpdated: updated, landedDate, loanPayment }
+        fixedExpense: {
+          id: fixed.id, name: fixed.name, plannedAmount: fixed.amount, amount: updated ? round2(txn.amount) : fixed.amount,
+          amountUpdated: updated, landedDate: txn.date, loanPayment
+        }
       };
     });
+  }
+
+  /** The database part of matchToFixedExpense: call it in a transaction and log the returned events after it commits. */
+  async _confirmFixedExpense(id, fixedExpenseId, tabId, loanChoice) {
+    const txn = await requireNew(id, { settled: true });
+    const fixed = Number.isNaN(fixedExpenseId) ? null : await plaidLinkRepository.findFixedExpenseForMatching(fixedExpenseId);
+    if (!fixed) {
+      throw fail('Fixed expense not found', 404);
+    }
+    if (fixed.linked) {
+      throw fail('That fixed expense is already confirmed by another bank transaction', 409);
+    }
+    if (!isFixedCandidate(txn, fixed)) {
+      throw fail('That fixed expense uses a different payment method or is not due around this transaction\'s date', 400);
+    }
+    const loanPlan = await plaidLoanPaymentService.plan(fixed, txn, loanChoice);
+
+    await plaidLinkRepository.linkFixedExpense(id, fixed.id, txn.date, fixed.amount);
+
+    const events = [];
+    const updated = toCents(fixed.amount) !== toCents(txn.amount) && loanChoice.updateAmount !== false;
+    if (updated) {
+      const current = await fixedExpenseRepository.findById(fixed.id);
+      try {
+        const saved = await fixedExpenseService.saveFixedExpense(fixed.id, { ...current, amount: round2(txn.amount) }, tabId);
+        events.push(saved.event);
+      } catch (err) {
+        if (asInputError(err).statusCode) {
+          throw fail(`Could not update the fixed expense amount: ${err.message}`, err.statusCode);
+        }
+        throw err;
+      }
+    }
+
+    let loanPayment = null;
+    if (loanPlan) {
+      try {
+        const applied = await plaidLoanPaymentService.apply(txn, fixed, loanPlan);
+        loanPayment = applied.loanPayment;
+        events.push(...applied.events);
+      } catch (err) {
+        throw asInputError(err);
+      }
+    }
+    return { txn, fixed, updated, loanPayment, events };
   }
 
   /**

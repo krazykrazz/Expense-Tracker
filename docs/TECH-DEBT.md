@@ -76,6 +76,9 @@ Small, local items that don't belong to any phase of the plan of record.
   loaded CI runner can exceed. Pre-load the lazy module in the test or pass a longer `timeout`.
 - **`backupController` happy-path restore integration test** can exceed the 30s Jest timeout under parallel load
   (passes alone in ~37s). Raise its per-test timeout.
+- **`loanPaymentService.balanceOverride.pbt.test.js` times out late in a long local run**: about 2 s alone, over the 30 s
+  limit as the last of 75 suites in one process. It reloads every module for each random case. Load the services once and
+  reset only the database.
 - **`activityLogService.cleanup.pbt.test.js` times out locally** (4 tests at 30s under `test:pbt:parallel`, and the
   suite alone ran over 20 minutes on 2026-12-11) while passing in CI. It is database-bound; find what makes it slow on
   Windows (likely per-case inserts on the shared test DB) before raising timeouts.

@@ -168,7 +168,7 @@ Notes:
 `scripts/build-and-push.ps1` is a pull-and-promote script. It derives the SHA (`git rev-parse --short=7 HEAD`, the same 7 characters CI tags images with) and version (`backend/package.json`) from the **current checkout**, so run it from `main` at a commit CI has built.
 
 Default behaviour:
-1. Authenticates to GHCR with `gh auth token` (if `gh` is installed; otherwise assumes `docker login ghcr.io` was done)
+1. Authenticates to GHCR with the saved `gh` login, ignoring `GH_TOKEN`/`GITHUB_TOKEN` unless there is no saved login (if `gh` is not installed, assumes `docker login ghcr.io` was done)
 2. Pulls `ghcr.io/krazykrazz/expense-tracker:<sha>`
 3. With `-Environment`: tags that image as `:staging` or `:latest` and pushes the tag
 4. Unless `-SkipDeploy`: runs `docker-compose -f <ComposeFile> pull <service>` and `docker-compose -f <ComposeFile> up -d <service>` (`staging` → `expense-tracker-test`, `latest` → `expense-tracker`)
@@ -286,6 +286,8 @@ Rolling back the image does not undo database migrations that the newer version 
 gh auth status
 gh auth token | docker login ghcr.io -u krazykrazz --password-stdin
 ```
+
+If the push fails with `permission_denied: The token provided does not match expected scopes`, the saved login lacks `write:packages`. Add it with `gh auth refresh --scopes write:packages` (unset `GH_TOKEN` first if it is set), then run the script again.
 
 ### Container won't start
 

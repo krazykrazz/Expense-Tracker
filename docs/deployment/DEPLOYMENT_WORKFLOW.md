@@ -287,7 +287,12 @@ gh auth status
 gh auth token | docker login ghcr.io -u krazykrazz --password-stdin
 ```
 
-If the push fails with `permission_denied: The token provided does not match expected scopes`, the saved login lacks `write:packages`. Add it with `gh auth refresh --scopes write:packages` (unset `GH_TOKEN` first if it is set), then run the script again.
+If the push fails with `permission_denied: The token provided does not match expected scopes`, the login lacks `write:packages`. Clear the environment tokens first, because `gh` uses them instead of the saved login, then add the scope and run the script again:
+
+```powershell
+Remove-Item Env:GH_TOKEN, Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+gh auth refresh --scopes write:packages   # no saved login yet: gh auth login --scopes write:packages
+```
 
 ### Container won't start
 

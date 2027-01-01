@@ -55,17 +55,13 @@ beforeEach(async () => {
 });
 
 describe('plaidLinkRepository', () => {
-  test('a fixed expense link marks the row matched; unlinking returns it to the inbox', async () => {
+  test('a fixed expense link marks the row matched', async () => {
     const id = await stage('t-fixed');
 
     expect(await plaidLinkRepository.linkFixedExpense(id, fixedId, '2026-11-02', 50)).toBe(true);
     expect(await statusOf(id)).toBe('matched');
     expect(await get('SELECT fixed_expense_id AS f, landed_date AS d, planned_amount AS p FROM plaid_fixed_expense_links WHERE plaid_transaction_id = ?', [id]))
       .toEqual({ f: fixedId, d: '2026-11-02', p: 50 });
-
-    await plaidLinkRepository.unlinkFixedExpense(id);
-    expect(await statusOf(id)).toBe('new');
-    expect(await linkCount('plaid_fixed_expense_links')).toBe(0);
   });
 
   test('an income link records the status asked for (added for Add as income); unlinking undoes either', async () => {

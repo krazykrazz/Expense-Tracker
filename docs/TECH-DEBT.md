@@ -41,12 +41,19 @@ Small, local items that don't belong to any phase of the plan of record.
   service without the loan ID, and the service only recalculates them when it gets one. Use the deleted row's `loan_id`.
 - **`preserveAmount` in `loanPaymentRepository.update` only decides the shape of the result** (full row or four fields),
   now that the read and the write share a transaction. Return one shape and drop the option.
+- **Confirming income from the bank undoes by hand and shows raw error text**: `plaidReviewService.matchToIncome` removes
+  the link itself when saving the amount fails, and answers 500 with the database message. Run it in one transaction like
+  `matchToFixedExpense`.
 
 ## Frontend
 
 - **Editing a loan payment previews it as a second payment**: `LoanPaymentForm.jsx` subtracts the entered amount from a
   balance that already includes the payment being edited, so "Projected After Payment" is too low (saving is correct).
   Hide the projection while editing, or add the original amount back first.
+- **The mortgage rate editor loses keyboard focus after an error**: `MortgageTabbedContent.jsx` disables the input while it
+  saves. Focus it again when saving fails.
+- **A skipped auto-log suggestion comes back on the next live refresh**: `SummaryPanel.jsx` only drops it from its state,
+  and the refresh loads the list again.
 - **Rate History chart shows `NaN%`** in `MortgageTabbedContent.jsx` when a stored mortgage rate isn't numeric. Leave the
   point out, or say the history is unavailable as the balance and equity charts do.
 - **A negative net worth has no minus sign on the Annual Summary**: `AnnualSummary.jsx` formats `Math.abs(netWorth)` and

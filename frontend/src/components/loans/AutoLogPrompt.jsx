@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatCAD as formatCurrency } from '../../utils/formatters';
 import './AutoLogPrompt.css';
 
@@ -20,6 +20,12 @@ const AutoLogPrompt = ({
 }) => {
   const [processingId, setProcessingId] = useState(null);
   const [failure, setFailure] = useState(null);
+  const logButtonRef = useRef(null);
+
+  // The button is disabled while the payment is logged, which drops keyboard focus
+  useEffect(() => {
+    if (failure) logButtonRef.current?.focus();
+  }, [failure]);
 
   if (!suggestions || suggestions.length === 0) {
     return null;
@@ -167,6 +173,7 @@ const AutoLogPrompt = ({
         {/* Actions */}
         <div className="auto-log-prompt-actions">
           <button
+            ref={logButtonRef}
             className="auto-log-btn auto-log-btn-primary"
             onClick={handleLogPayment}
             disabled={loading || isProcessing}

@@ -863,8 +863,9 @@ automatic payment each read, write and rebuild in one transaction. With made-up 
 follow-up now store the same result as running the requests one after the other. **Behaviour change (user decision):** a
 failed rebuild undoes the change and answers 500 with a fixed message; it was logged and the change kept. Events and
 broadcasts are sent after the commit, so a change that was undone isn't announced; their number and content are otherwise
-unchanged. A refused payment also undoes the Plaid bank confirmation that asked for it:
-recording the payment and naming it on the confirmation is one transaction instead of a create and a compensating delete.
+unchanged. Confirming a fixed expense from the bank (Plaid) is one transaction
+too: its checks, the confirmation, the updated amount and the loan payment are saved together or not at all. It used
+compensating undo steps, which could leave the fixed expense at the new amount after the payment was refused.
 The check for an existing payment moved into the automatic-payment transaction, so two overlapping requests log one
 payment, not two. The auto-log prompt and the rate editor show why a change was refused; the prompt hid it, and with
 several suggestions it could skip one or crash. `POST` and `PUT
@@ -875,11 +876,17 @@ unchanged. Every added overlap and undo test fails on the old code. Synthetic da
 edit of the oldest payment 90.8/91.2 → 70.9/55.6 ms (129 both), delete 85.5/71.9 → 72.2/53.5 ms (130 both), payment with
 a balance override 74.0/60.8 → 48.0/37.8 ms (29 → 27), rate update 35.0/31.0 → 27.5/22.4 ms (15 both). The runs were
 noisy, so read this as "no slower", not as a gain, and not as production latency. Controller catches 94 → 92,
-`status(400)` 179 → 177; lint warnings stay at the CI limit of 459. SECURITYRESULT Implementation model: Claude Opus 5.6; reviewer
-model: GPT-6.3 Astra. REVIEWRESULT The affected suites ran locally and the full suites in CI, as the user asked.
-**Found, not fixed:** `loanBalanceRepository.upsert` returns a
-stale `id` when the month already exists, `loanBalanceController.deleteBalance` never recalculates later estimated
-months, and `preserveAmount` in `loanPaymentRepository.update` now only decides the shape of the result (TECH-DEBT).
+`status(400)` 179 → 177; lint warnings stay at the CI limit of 459. Implementation model: Claude Opus 5.6; reviewer
+model: GPT-6.3 Astra. The review found two High, four Medium and one Low issue (a focus test that could pass without the
+fix) over four rounds, all fixed. The security review found no vulnerabilities and one Low (a fixed expense kept the bank amount after its payment was
+refused), fixed at the user's request. The browser check (both themes, 375/800/1280 px, keyboard) found that the prompt
+lost focus after an error, outgrew a phone screen and had low error contrast in the dark theme; all fixed. The affected
+suites ran locally and the full suites in CI, as the user asked.
+**Found, not fixed (TECH-DEBT):** `loanBalanceRepository.upsert` returns a stale `id` when the month already exists,
+`loanBalanceController.deleteBalance` never recalculates later estimated months, `preserveAmount` in
+`loanPaymentRepository.update` now only decides the shape of the result, confirming income from the bank still undoes by
+hand and shows raw error text, the rate editor loses focus after an error, and a skipped auto-log suggestion comes back
+on the next live refresh.
 
 **P1-T atomic mortgage snapshot rebuilds (#51, merged 2026-12-31 as b8160223).** Characterization was committed before the
 implementation. `recomputeMortgageSnapshots` now loads the loan, reads its history and writes the snapshots inside

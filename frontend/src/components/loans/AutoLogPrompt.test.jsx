@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AutoLogPrompt from './AutoLogPrompt';
 
@@ -47,6 +47,24 @@ describe('AutoLogPrompt', () => {
 
     expect(shownExpense()).toBe('Synthetic expense 2');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('gives keyboard focus back to the button after every failure', async () => {
+    const user = userEvent.setup();
+    let rejectPayment;
+    render(<PromptHost ids={[1]} logPayment={() => new Promise((_, reject) => { rejectPayment = reject; })} />);
+    logButton().focus();
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await user.keyboard('{Enter}');
+      // A browser takes focus off a disabled button; jsdom doesn't do it reliably
+      document.activeElement.blur();
+      expect(document.body).toHaveFocus();
+
+      await act(async () => rejectPayment(new Error('This change was not saved')));
+
+      expect(logButton()).toHaveFocus();
+    }
   });
 
   it('does not carry a failure over to the next suggestion when it is skipped', async () => {

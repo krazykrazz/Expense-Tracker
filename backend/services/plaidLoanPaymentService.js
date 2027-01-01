@@ -1,4 +1,3 @@
-const { withSharedDatabaseTransaction } = require('../database/db');
 const plaidLinkRepository = require('../repositories/plaidLinkRepository');
 const loanRepository = require('../repositories/loanRepository');
 const loanPaymentService = require('./loanPaymentService');
@@ -6,7 +5,6 @@ const { shiftDate, dayDiff } = require('../utils/plaidMatching');
 const { LOAN_PAYMENT_WINDOW_DAYS, pickExistingPayment } = require('../utils/loanPaymentOffer');
 const { hasCanonicalCents } = require('../utils/money');
 const { fail, round2 } = require('./plaidInboxSupport');
-const activityLogService = require('./activityLogService');
 
 /**
  * Loan payments from bank payments (spec 3.5). A bank payment that confirms a fixed expense linked to a loan can
@@ -50,7 +48,8 @@ class PlaidLoanPaymentService {
   }
 
   /**
-   * Check a request to record or link a loan payment before anything is changed.
+   * Check a request to record or link a loan payment, in the transaction that carries it out, so the loan and the
+   * payment can't change in between.
    * @param {{name: string, linkedLoanId: (number|null)}} fixed the fixed expense being confirmed
    * @param {{date: string}} txn the bank row
    * @param {{loanPayment?: ('log'|'link'|'none'), loanPaymentId?: number}} choice
@@ -80,36 +79,28 @@ class PlaidLoanPaymentService {
   }
 
   /**
-   * Do what `plan` returned, once the bank payment confirms the fixed expense: record the payment at the bank's
-   * date and amount (through loanPaymentService, so validation, a mortgage's balances and the log apply) or link
-   * the logged one, and name it on the confirmation. One transaction: nothing is left behind when a step fails.
-   * @returns {Promise<{id: number, loanId: number, loanName: string, amount: number, date: string, created: boolean}>}
+   * Carry out the plan once the bank payment confirms the fixed expense: record the payment at the bank's date and
+   * amount (through loanPaymentService, so validation and a mortgage's balances apply) or link the logged one, and
+   * name it on the confirmation. Call it in the transaction `plan` ran in and log the returned events after it commits.
+   * @param {object} txn the bank row
+   * @param {{name: string}} fixed the fixed expense it confirms
+   * @param {{mode: ('log'|'link'), loan: object, payment?: object}} plan from `plan`
+   * @returns {Promise<{loanPayment: {id: number, loanId: number, loanName: string, amount: number, date: string, created: boolean},
+   *   events: Array<Array>}>}
    */
-  async apply(txn, fixed, plan) {
-    const created = plan.mode === 'log';
-    const { payment, events } = await withSharedDatabaseTransaction(async () => {
-      const recorded = created
-        ? await loanPaymentService.recordPayment(plan.loan.id, {
-          amount: round2(txn.amount),
-          payment_date: txn.date,
-          notes: `Recorded from bank: ${fixed.name}`.slice(0, 500)
-        })
-        : { payment: plan.payment, events: [] };
-      if (!(await plaidLinkRepository.setLoanPayment(txn.id, recorded.payment.id))) {
-        throw fail('That fixed expense is no longer confirmed by this bank transaction', 409);
-      }
-      return recorded;
-    }).catch((err) => {
-      if (err.message && err.message.includes('UNIQUE constraint failed')) {
-        throw fail('That loan payment is already confirmed by another bank payment', 409);
-      }
-      throw err;
-    });
-    for (const event of events) {
-      await activityLogService.logEvent(...event);
-    }
+  async apply(txn, fixed, { mode, loan, payment: existing }) {
+    const created = mode === 'log';
+    const { payment, events } = created
+      ? await loanPaymentService.recordPayment(loan.id, {
+        amount: round2(txn.amount),
+        payment_date: txn.date,
+        notes: `Recorded from bank: ${fixed.name}`.slice(0, 500)
+      })
+      : { payment: existing, events: [] };
+    await plaidLinkRepository.setLoanPayment(txn.id, payment.id);
     return {
-      id: payment.id, loanId: plan.loan.id, loanName: plan.loan.name, amount: payment.amount, date: payment.payment_date, created
+      loanPayment: { id: payment.id, loanId: loan.id, loanName: loan.name, amount: payment.amount, date: payment.payment_date, created },
+      events
     };
   }
 }

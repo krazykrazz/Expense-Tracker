@@ -22,6 +22,7 @@ const activityLogService = require('./activityLogService');
 const plaidInboxService = require('./plaidInboxService');
 const plaidReviewService = require('./plaidReviewService');
 const loanPaymentService = require('./loanPaymentService');
+const fixedExpenseService = require('./fixedExpenseService');
 const plaidLinkRepository = require('../repositories/plaidLinkRepository');
 
 const DEBIT = 2;
@@ -202,45 +203,86 @@ describe('confirming a fixed expense linked to a loan', () => {
     expect(await all('SELECT id FROM loan_payments ORDER BY id')).toEqual(before);
   });
 
-  test.each([
-    ['fails', (spy) => spy.mockRejectedValue(new Error('boom')), 'boom'],
-    ['finds no confirmation', (spy) => spy.mockResolvedValue(false), 'no longer confirmed by this bank transaction']
-  ])('if naming the payment on the confirmation %s, nothing is recorded or announced', async (_name, breakNaming, message) => {
+  /** Confirming with a loan payment fails and leaves everything as it was, with nothing announced */
+  async function expectNothingSaved(choice, error) {
     const loan = await addLoan({ type: 'mortgage' });
     await run("INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source) VALUES (?, 2026, 9, 90000, 5, 'manual')", [loan]);
-    const mortgage = await addFixed({ loanId: loan });
-    const id = await stage('t-bill');
-    breakNaming(jest.spyOn(plaidLinkRepository, 'setLoanPayment'));
-    const balancesOf = () => all('SELECT * FROM loan_balances WHERE loan_id = ? ORDER BY year, month', [loan]);
-    const balances = await balancesOf();
+    const fixed = await addFixed({ loanId: loan, amount: 1500 });
+    const id = await stage('t-bill', { amount: 1510 });
+    const stored = async () => ({
+      fixed: await get('SELECT * FROM fixed_expenses WHERE id = ?', [fixed]),
+      balances: await all('SELECT * FROM loan_balances WHERE loan_id = ? ORDER BY year, month', [loan]),
+      payments: await paymentsOf(loan),
+      link: await linkOf(fixed),
+      status: await statusOf(id)
+    });
+    const before = await stored();
 
-    await expect(plaidReviewService.matchToFixedExpense(id, mortgage, null, { loanPayment: 'log' })).rejects.toThrow(message);
+    await expect(plaidReviewService.matchToFixedExpense(id, fixed, null, choice)).rejects.toMatchObject(error);
 
-    expect(await paymentsOf(loan)).toEqual([]);
-    expect(await balancesOf()).toEqual(balances);
-    expect(await statusOf(id)).toBe('new');
-    expect(await linkOf(mortgage)).toBeUndefined();
-    expect(events('loan_payment_added')).toEqual([]);
+    expect(await stored()).toEqual(before);
+    expect(activityLogService.logEvent).not.toHaveBeenCalled();
+  }
+
+  test('if naming the payment on the confirmation fails, nothing is saved or announced', async () => {
+    jest.spyOn(plaidLinkRepository, 'setLoanPayment').mockRejectedValue(new Error('boom'));
+
+    await expectNothingSaved({ loanPayment: 'log' }, { message: 'boom' });
   });
 
-  test('if the mortgage balances cannot be rebuilt, no payment is recorded and the confirmation is undone', async () => {
-    const loan = await addLoan({ type: 'mortgage' });
-    const mortgage = await addFixed({ loanId: loan });
-    const id = await stage('t-bill');
-    await run("INSERT INTO loan_balances (loan_id, year, month, remaining_balance, rate, source) VALUES (?, 2026, 9, 90000, 5, 'manual')", [loan]);
-    await run("CREATE TRIGGER synthetic_rebuild_failure BEFORE INSERT ON loan_balances BEGIN SELECT RAISE(ABORT, 'synthetic rebuild failure'); END");
+  test('if the mortgage balances cannot be rebuilt, the confirmation, the new amount and the payment are all undone', async () => {
+    await run("CREATE TRIGGER synthetic_rebuild_failure BEFORE INSERT ON loan_balances WHEN NEW.month = 10 BEGIN SELECT RAISE(ABORT, 'synthetic rebuild failure'); END");
 
     try {
-      await expect(plaidReviewService.matchToFixedExpense(id, mortgage, null, { loanPayment: 'log' }))
-        .rejects.toMatchObject({ statusCode: 500, message: expect.stringMatching(/could not be recalculated/) });
+      await expectNothingSaved({ loanPayment: 'log' }, { statusCode: 500, message: expect.stringMatching(/could not be recalculated/) });
     } finally {
       await run('DROP TRIGGER synthetic_rebuild_failure');
     }
+  });
 
-    expect(await paymentsOf(loan)).toEqual([]);
-    expect(await statusOf(id)).toBe('new');
-    expect(await linkOf(mortgage)).toBeUndefined();
-    expect(events('loan_payment_added')).toEqual([]);
+  test('if the new amount cannot be saved, the confirmation is undone and the raw database error is left for the generic 500', async () => {
+    await run("CREATE TRIGGER synthetic_amount_failure BEFORE UPDATE ON fixed_expenses BEGIN SELECT RAISE(ABORT, 'synthetic amount failure'); END");
+
+    try {
+      await expectNothingSaved({ loanPayment: 'log' }, { code: 'SQLITE_CONSTRAINT' });
+    } finally {
+      await run('DROP TRIGGER synthetic_amount_failure');
+    }
+  });
+
+  test.each([
+    ['the payment', 'findUnclaimedLoanPayment', (logged) => loanPaymentService.deletePayment(logged),
+      { payments: 0, link: { id: null }, status: 'matched' }],
+    ['the fixed expense', 'findFixedExpenseForMatching', (_logged, fixed) => fixedExpenseService.deleteFixedExpense(fixed),
+      { payments: 1, link: undefined, status: 'new' }]
+  ])('deleting %s while it is being confirmed waits for the confirmation', async (_name, lookup, deleteIt, expected) => {
+    const loan = await addLoan();
+    const logged = await logPayment(loan, '2026-10-01');
+    const fixed = await addFixed({ loanId: loan });
+    const id = await stage('t-bill');
+    const find = plaidLinkRepository[lookup].bind(plaidLinkRepository);
+    let lookedUp;
+    const found = new Promise(resolve => { lookedUp = resolve; });
+    let release;
+    const released = new Promise(resolve => { release = resolve; });
+    jest.spyOn(plaidLinkRepository, lookup).mockImplementationOnce(async (...args) => {
+      const answer = await find(...args);
+      lookedUp();
+      await released;
+      return answer;
+    });
+
+    const confirmation = plaidReviewService.matchToFixedExpense(id, fixed, null, { loanPayment: 'link', loanPaymentId: logged });
+    await found;
+    const deletion = deleteIt(logged, fixed);
+    await Promise.race([deletion, new Promise(resolve => setTimeout(resolve, 250))]);
+    release();
+
+    await expect(confirmation).resolves.toMatchObject({ fixedExpense: { loanPayment: { id: logged } } });
+    await deletion;
+    expect(await paymentsOf(loan)).toHaveLength(expected.payments);
+    expect(await linkOf(fixed)).toEqual(expected.link);
+    expect(await statusOf(id)).toBe(expected.status);
   });
 });
 

@@ -8,7 +8,8 @@ import { getAllInvestments, createInvestment, updateInvestment, deleteInvestment
 import { getPaymentMethods, getPaymentMethod, setPaymentMethodActive } from '../../services/paymentMethodApi';
 import { getCurrentCycleStatus } from '../../services/creditCardApi';
 import { authAwareFetch } from '../../utils/fetchProvider';
-import { useSyncEvent } from '../../hooks/useSyncEvent';
+import { useSyncEvent, useSyncReload } from '../../hooks/useSyncEvent';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
 import { useBankAccountLinks } from '../../hooks/useBankAccountLinks';
 import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
 import { useTrackedBankAccounts } from '../../hooks/useTrackedBankAccounts';
@@ -421,7 +422,7 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
 const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtChange, onTotalPropertyValueChange, onLoansChange, openItemId = null, onOpenItemHandled }) => {
   const [loans, setLoans] = useState([]);
   const [activeTab, setActiveTab] = useState('active');
-  const [loading, setLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(false);
   const [error, setError] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingLoanId, setEditingLoanId] = useState(null);
@@ -439,9 +440,17 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
   const [validationErrors, setValidationErrors] = useState({});
   const [originalRenewalDate, setOriginalRenewalDate] = useState('');
 
-  const fetchLoans = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const trackLoanList = useReloadTracker();
+  // A background reload finishing must not re-enable the form while a write is still pending
+  const [saving, setSaving] = useState(false);
+  const loading = listLoading || saving;
+
+  const fetchLoans = useCallback(async (background) => {
+    const load = trackLoanList(background);
+    if (!load.quiet) {
+      setListLoading(true);
+      setError(null);
+    }
     try {
       const [data, debtTotal] = await Promise.all([
         getAllLoans(),
@@ -450,32 +459,36 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
           return null;
         })
       ]);
+      // An older response must not put stale records back into the open detail view
+      if (!load.isLatest()) return;
       const loanList = data || [];
       setLoans(loanList);
       // Badge counts fill in when they arrive; the list and totals don't wait on one request per loan
-      fetchFixedExpenseCounts(loanList);
-      if (onTotalDebtChange) onTotalDebtChange(debtTotal?.totalOutstandingDebt ?? null);
+      fetchFixedExpenseCounts(loanList, load);
+      if (onTotalDebtChange && (debtTotal || !load.quiet)) onTotalDebtChange(debtTotal?.totalOutstandingDebt ?? null);
       if (onTotalPropertyValueChange) onTotalPropertyValueChange(sumActivePropertyValue(loanList));
       if (onLoansChange) onLoansChange(loanList);
+      load.loaded();
     } catch (err) {
-      setError(err.message || 'Unable to load loans.');
+      if (!load.isLatest()) return;
+      if (!load.quiet) setError(err.message || 'Unable to load loans.');
       logger.error('Error fetching loans:', err);
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setListLoading(false);
     }
-  }, [onTotalDebtChange, onTotalPropertyValueChange, onLoansChange]);
+  }, [onTotalDebtChange, onTotalPropertyValueChange, onLoansChange, trackLoanList]);
 
-  const fetchFixedExpenseCounts = async (loansList) => {
+  const fetchFixedExpenseCounts = async (loansList, load) => {
     const counts = {};
     await Promise.all(loansList.map(async (loan) => {
       try {
         const fixedExpenses = await getFixedExpensesByLoan(loan.id);
         counts[loan.id] = new Set(fixedExpenses.map(fe => fe.name)).size;
       } catch {
-        counts[loan.id] = 0;
+        // Left out, so the loan keeps the count already shown
       }
     }));
-    setLoanFixedExpenseCounts(counts);
+    if (load.isLatest()) setLoanFixedExpenseCounts((shown) => ({ ...shown, ...counts }));
   };
 
   useEffect(() => { fetchLoans(); }, [fetchLoans]);
@@ -488,7 +501,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
   }, [openItemId, loans, onOpenItemHandled]);
 
   // Loan payments/balances and linked fixed expenses changed in another tab
-  useSyncEvent(['loan', 'fixed_expense'], () => fetchLoans());
+  useSyncReload(['loan', 'fixed_expense', 'plaid'], () => fetchLoans(true));
 
   const clearForm = () => {
     setFormData({
@@ -537,7 +550,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
   const handleCreateLoan = async () => {
     setError(null);
     if (!validateForm()) { setError('Please fix validation errors.'); return; }
-    setLoading(true);
+    setSaving(true);
     try {
       const loanData = {
         name: formData.name.trim(),
@@ -563,7 +576,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
       setError(err.message || 'Unable to create loan.');
       logger.error('Error creating loan:', err);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
@@ -578,7 +591,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
     }
     setValidationErrors(errors);
     if (Object.keys(errors).length > 0) { setError('Please fix validation errors.'); return; }
-    setLoading(true);
+    setSaving(true);
     try {
       const updateData = { name: formData.name.trim(), notes: formData.notes.trim() || null };
       if (formData.loan_type === 'loan') updateData.fixed_interest_rate = formData.fixed_interest_rate !== '' ? parseFloat(formData.fixed_interest_rate) : null;
@@ -596,7 +609,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
       setError(err.message || 'Unable to update loan.');
       logger.error('Error updating loan:', err);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
@@ -607,7 +620,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
       message: 'Delete this loan? This will also delete all balance entries.',
       onConfirm: async () => {
         setConfirmState(prev => ({ ...prev, open: false }));
-        setLoading(true);
+        setSaving(true);
         setError(null);
         try {
           await deleteLoan(loan.id);
@@ -616,7 +629,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
           setError(err.message || 'Unable to delete loan.');
           logger.error('Error deleting loan:', err);
         } finally {
-          setLoading(false);
+          setSaving(false);
         }
       },
     });
@@ -860,7 +873,7 @@ const LoansSection = ({ year, month, onUpdate, highlightIds = [], onTotalDebtCha
 const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsChange, onInvestmentsChange, openItemId = null, onOpenItemHandled }) => {
   const bankLinks = useInvestmentBankLinks();
   const [investments, setInvestments] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(false);
   const [error, setError] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingInvestmentId, setEditingInvestmentId] = useState(null);
@@ -869,22 +882,32 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
   const [validationErrors, setValidationErrors] = useState({});
   const [confirmState, setConfirmState] = useState({ open: false, title: '', message: '', onConfirm: null });
 
-  const fetchInvestments = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const trackInvestmentList = useReloadTracker();
+  const [saving, setSaving] = useState(false);
+  const loading = listLoading || saving;
+
+  const fetchInvestments = useCallback(async (background) => {
+    const load = trackInvestmentList(background);
+    if (!load.quiet) {
+      setListLoading(true);
+      setError(null);
+    }
     try {
       const data = await getAllInvestments();
+      if (!load.isLatest()) return;
       const list = data || [];
       setInvestments(list);
       if (onTotalInvestmentsChange) onTotalInvestmentsChange(netWorthInvestmentTotal(list));
       if (onInvestmentsChange) onInvestmentsChange(list);
+      load.loaded();
     } catch (err) {
-      setError(err.message || 'Unable to load investments.');
+      if (!load.isLatest()) return;
+      if (!load.quiet) setError(err.message || 'Unable to load investments.');
       logger.error('Error fetching investments:', err);
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setListLoading(false);
     }
-  }, [onTotalInvestmentsChange, onInvestmentsChange]);
+  }, [onTotalInvestmentsChange, onInvestmentsChange, trackInvestmentList]);
 
   useEffect(() => { fetchInvestments(); }, [fetchInvestments]);
 
@@ -906,7 +929,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
     form.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }, [showAddForm, editingInvestmentId]);
 
-  useSyncEvent('investment', () => fetchInvestments());
+  useSyncReload(['investment', 'plaid'], () => fetchInvestments(true));
 
   const clearForm = () => { setFormData({ name: '', type: 'TFSA', initial_value: '' }); setValidationErrors({}); };
 
@@ -931,7 +954,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
   const handleCreate = async () => {
     setError(null);
     if (!validateForm()) { setError('Please fix validation errors.'); return; }
-    setLoading(true);
+    setSaving(true);
     try {
       await createInvestment({ name: formData.name.trim(), type: formData.type, initial_value: parseFloat(formData.initial_value) });
       await fetchInvestments();
@@ -941,7 +964,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
       setError(err.message || 'Unable to create investment.');
       logger.error('Error creating investment:', err);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
@@ -952,7 +975,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
     if (nameError) errors.name = nameError;
     if (!['TFSA', 'RRSP', 'RESP'].includes(formData.type)) errors.type = 'Must be TFSA, RRSP or RESP';
     if (Object.keys(errors).length > 0) { setValidationErrors(errors); setError('Please fix validation errors.'); return; }
-    setLoading(true);
+    setSaving(true);
     try {
       await updateInvestment(editingInvestmentId, { name: formData.name.trim(), type: formData.type, initial_value: parseFloat(formData.initial_value) });
       await fetchInvestments();
@@ -964,7 +987,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
       setError(err.message || 'Unable to update investment.');
       logger.error('Error updating investment:', err);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
@@ -975,7 +998,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
       message: 'Delete this investment? This will also delete all value entries.',
       onConfirm: async () => {
         setConfirmState(prev => ({ ...prev, open: false }));
-        setLoading(true);
+        setSaving(true);
         setError(null);
         try {
           await deleteInvestment(investment.id);
@@ -984,7 +1007,7 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
           setError(err.message || 'Unable to delete investment.');
           logger.error('Error deleting investment:', err);
         } finally {
-          setLoading(false);
+          setSaving(false);
         }
       },
     });
@@ -1001,8 +1024,9 @@ const InvestmentsSection = ({ onUpdate, highlightIds = [], onTotalInvestmentsCha
     setSelectedInvestmentId(investment.id);
   };
 
-  if (selectedInvestmentId) {
-    const selectedInvestment = investments.find(i => i.id === selectedInvestmentId);
+  // An investment deleted elsewhere drops out of the list, which closes its detail view
+  const selectedInvestment = investments.find(i => i.id === selectedInvestmentId);
+  if (selectedInvestment) {
     return (
       <InvestmentDetailView
         investment={selectedInvestment}

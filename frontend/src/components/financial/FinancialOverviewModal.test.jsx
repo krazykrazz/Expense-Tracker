@@ -9,7 +9,7 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 
 // Mock config
 vi.mock('../../config', () => ({
@@ -71,7 +71,9 @@ vi.mock('../../utils/formatters', () => ({
 
 // Mock child components
 vi.mock('../loans/LoanDetailView', () => ({
-  default: ({ isOpen, onClose }) => isOpen ? <div data-testid="loan-detail-view"><button onClick={onClose}>Close</button></div> : null
+  default: ({ loan, isOpen, onClose }) => isOpen ? (
+    <div data-testid="loan-detail-view" data-balance={loan.currentBalance}><button onClick={onClose}>Close</button></div>
+  ) : null
 }));
 
 vi.mock('../loans/TotalDebtView', () => ({
@@ -79,7 +81,9 @@ vi.mock('../loans/TotalDebtView', () => ({
 }));
 
 vi.mock('../loans/InvestmentDetailView', () => ({
-  default: ({ isOpen, onClose }) => isOpen ? <div data-testid="investment-detail-view"><button onClick={onClose}>Close</button></div> : null
+  default: ({ investment, isOpen, onClose }) => isOpen ? (
+    <div data-testid="investment-detail-view" data-value={investment.currentValue}><button onClick={onClose}>Close</button></div>
+  ) : null
 }));
 
 vi.mock('../credit-cards/PaymentMethodForm', () => ({
@@ -136,6 +140,7 @@ import { useInvestmentBankLinks } from '../../hooks/useInvestmentBankLinks';
 import { useTrackedBankAccounts } from '../../hooks/useTrackedBankAccounts';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
 import FinancialOverviewModal from './FinancialOverviewModal';
+import { connectDataSync } from '../../test-utils/dataSync';
 
 const mockLoans = [
   { id: 1, name: 'Car Loan', loan_type: 'loan', currentBalance: 10000, currentRate: 5, start_date: '2022-01-01', is_paid_off: false, initial_balance: 15000 }
@@ -184,6 +189,68 @@ afterEach(() => {
 });
 
 describe('FinancialOverviewModal', () => {
+  describe('live refresh of an open detail view', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('passes the loan detail view the loan as changed elsewhere', async () => {
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} />);
+      fireEvent.click(screen.getByRole('tab', { name: /Loans/ }));
+      fireEvent.click(await screen.findByText('Car Loan'));
+      expect(screen.getByTestId('loan-detail-view')).toHaveAttribute('data-balance', '10000');
+
+      loanApi.getAllLoans.mockResolvedValue([{ ...mockLoans[0], currentBalance: 9000 }]);
+      await remoteChange('loan');
+
+      await waitFor(() => expect(screen.getByTestId('loan-detail-view')).toHaveAttribute('data-balance', '9000'));
+    });
+
+    it('passes the investment detail view the investment as changed elsewhere', async () => {
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} />);
+      fireEvent.click(screen.getByRole('tab', { name: /Investments/ }));
+      fireEvent.click(await screen.findByText('My TFSA'));
+      expect(screen.getByTestId('investment-detail-view')).toHaveAttribute('data-value', '25000');
+
+      investmentApi.getAllInvestments.mockResolvedValue([{ ...mockInvestments[0], currentValue: 26000 }]);
+      await remoteChange('investment');
+
+      await waitFor(() => expect(screen.getByTestId('investment-detail-view')).toHaveAttribute('data-value', '26000'));
+    });
+
+    it('keeps the linked expense count when a background reload of it fails', async () => {
+      fixedExpenseApi.getFixedExpensesByLoan.mockResolvedValue([{ name: 'Car payment' }]);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} />);
+      fireEvent.click(screen.getByRole('tab', { name: /Loans/ }));
+      expect(await screen.findByTestId('fixed-expense-badge')).toHaveTextContent('1');
+
+      fixedExpenseApi.getFixedExpensesByLoan.mockClear().mockRejectedValue(new Error('offline'));
+      await remoteChange('fixed_expense');
+
+      await waitFor(() => expect(fixedExpenseApi.getFixedExpensesByLoan).toHaveBeenCalled());
+      expect(screen.getByTestId('fixed-expense-badge')).toHaveTextContent('1');
+    });
+
+    it('keeps the add form disabled when a background reload finishes before the create does', async () => {
+      let finishCreate;
+      investmentApi.createInvestment.mockReturnValue(new Promise((resolve) => { finishCreate = resolve; }));
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
+      const section = await screen.findByTestId('investments-section');
+      await within(section).findByTitle('View details for My TFSA');
+      fireEvent.click(section.querySelector('.financial-section-add-button'));
+      fireEvent.change(screen.getByPlaceholderText('e.g., My TFSA'), { target: { value: 'Kids RESP' } });
+      fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '0' } });
+      fireEvent.click(screen.getByText('Create Investment'));
+
+      await remoteChange('investment');
+
+      expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
+      await act(async () => { finishCreate({ id: 2 }); });
+    });
+  });
+
   it('keeps the server debt total when the Loans tab reloads individually rounded balances', async () => {
     loanApi.getAllLoans.mockResolvedValue([
       { ...mockLoans[0], id: 1, currentBalance: 0.01 },
@@ -1049,6 +1116,18 @@ describe('FinancialOverviewModal', () => {
       fireEvent.click(screen.getByText('Create Investment'));
 
       expect(await screen.findByRole('tab', { name: 'Investments 2' })).toBeInTheDocument();
+    });
+
+    it('closes the open investment when it is deleted elsewhere', async () => {
+      render(<FinancialOverviewModal {...defaultProps} initialTab="investments" />);
+      const section = await screen.findByTestId('investments-section');
+      fireEvent.click(await within(section).findByTitle('View details for My TFSA'));
+      await waitFor(() => expect(screen.queryByTestId('investments-section')).not.toBeInTheDocument());
+
+      investmentApi.getAllInvestments.mockResolvedValue([]);
+      window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'investment' } }));
+
+      expect(await screen.findByTestId('investments-section')).toBeInTheDocument();
     });
 
     it('updates the net worth header from another browser tab whichever tab is showing', async () => {

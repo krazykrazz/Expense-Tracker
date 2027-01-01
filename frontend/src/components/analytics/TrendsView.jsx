@@ -10,6 +10,9 @@ import './TrendsView.css';
 import { getTrends } from '../../services/analyticsApi';
 import { formatCurrency, getMonthNameShort } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
+import { ANALYTICS_SYNC_TYPES } from './analyticsSyncTypes';
 
 const logger = createLogger('TrendsView');
 
@@ -18,23 +21,33 @@ const TrendsView = ({ year, month }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const track = useReloadTracker();
+
   useEffect(() => {
     fetchData();
   }, [year, month]);
 
-  const fetchData = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchData = async (background) => {
+    const load = track(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = await getTrends(year, month);
+      if (!load.isLatest()) return;
       setData(result);
+      load.loaded();
     } catch (err) {
-      setError('Unable to load trends data. Please try again.');
+      if (!load.isLatest()) return;
       logger.error('Error fetching trends:', err);
+      if (!load.quiet) setError('Unable to load trends data. Please try again.');
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setLoading(false);
     }
   };
+
+  useSyncReload(ANALYTICS_SYNC_TYPES, () => fetchData(true));
 
   const getConfidenceClass = (level) => {
     switch (level) {

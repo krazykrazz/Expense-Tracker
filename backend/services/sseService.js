@@ -44,6 +44,22 @@ function writeKeepalive(clientId, res) {
 }
 
 /**
+ * Write the initial "connected" frame and report whether the connection is usable.
+ * @param {string} clientId - Unique client identifier
+ * @param {object} res - Express response object
+ * @returns {boolean}
+ */
+function writeConnected(clientId, res) {
+  try {
+    res.write(`data: ${JSON.stringify({ type: 'connected', timestamp: new Date().toISOString() })}\n\n`);
+    return true;
+  } catch (err) {
+    logger.warn('SSE: Initial write failed, closing stream', { clientId, err: err.message });
+    return false;
+  }
+}
+
+/**
  * Broadcast a sync event to all connected clients
  * @param {string} entityType - The entity type that changed
  * @param {string|null} tabId - Originating tab ID (may be null)
@@ -73,6 +89,7 @@ async function broadcast(entityType, tabId) {
 
   // Count who actually received the frame, then drop clients whose write failed
   for (const clientId of deadClients) {
+    endStream(clientId, clients.get(clientId));
     clients.delete(clientId);
   }
   logger.debug('SSE: Broadcast sync event', { entityType, tabId, delivered: clients.size });
@@ -107,15 +124,28 @@ function closeAll() {
   const count = clients.size;
 
   for (const [clientId, res] of clients) {
-    try {
-      res.end();
-    } catch (error) {
-      logger.debug('SSE: Error closing client during shutdown', { clientId, error: error.message });
-    }
+    endStream(clientId, res);
   }
 
   clients.clear();
   return count;
 }
 
-module.exports = { addClient, removeClient, writeKeepalive, broadcast, getConnectionCount, closeAll };
+/** End a client's stream so its browser reconnects; a stream that cannot be ended is already gone. */
+function endStream(clientId, res) {
+  try {
+    res.end();
+  } catch (error) {
+    logger.debug('SSE: Error closing client stream', { clientId, error: error.message });
+  }
+}
+
+module.exports = {
+  addClient,
+  removeClient,
+  writeConnected,
+  writeKeepalive,
+  broadcast,
+  getConnectionCount,
+  closeAll
+};

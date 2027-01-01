@@ -10,6 +10,9 @@ import './ActivityInsightsView.css';
 import { getActivityInsights } from '../../services/analyticsApi';
 import { formatDateTime } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
+import { ACTIVITY_SYNC_TYPES } from './analyticsSyncTypes';
 
 const logger = createLogger('ActivityInsightsView');
 
@@ -18,23 +21,34 @@ const ActivityInsightsView = ({ year, month }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const track = useReloadTracker();
+
   useEffect(() => {
     fetchData();
   }, [year, month]);
 
-  const fetchData = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchData = async (background) => {
+    const load = track(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = await getActivityInsights(year, month);
+      if (!load.isLatest()) return;
       setData(result);
+      load.loaded();
     } catch (err) {
-      setError('Unable to load activity insights. Please try again.');
+      if (!load.isLatest()) return;
       logger.error('Error fetching activity insights:', err);
+      if (!load.quiet) setError('Unable to load activity insights. Please try again.');
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setLoading(false);
     }
   };
+
+  // Recent changes lists every kind of record, not only spending
+  useSyncReload(ACTIVITY_SYNC_TYPES, () => fetchData(true));
 
   const isEmpty = (d) => {
     if (!d) return true;

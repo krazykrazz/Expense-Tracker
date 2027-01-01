@@ -2,7 +2,8 @@
  * useDataSync with a password set: the stream is opened with a single-use ticket, never with the access token.
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import { useDataSync } from './useDataSync';
 
 const authAwareFetch = vi.fn();

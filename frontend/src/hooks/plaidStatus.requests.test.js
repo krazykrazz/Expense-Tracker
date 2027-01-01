@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { waitFor, act } from '@testing-library/react';
-import { renderHook } from '../test-utils/queryWrapper';
+import { renderHook, announceSync } from '../test-utils/queryWrapper';
 
 vi.mock('../utils/apiClient.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -21,7 +21,7 @@ import { useLoanBankDraws } from './useLoanBankDraws';
 
 const statusCalls = () => apiGet.mock.calls.filter(([url]) => url === API_ENDPOINTS.PLAID_STATUS).length;
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 30)));
-const sync = (entityType) => window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType } }));
+const sync = announceSync;
 const settingsChanged = () => window.dispatchEvent(new CustomEvent(PLAID_SETTINGS_CHANGED_EVENT));
 
 describe('Plaid status requests with all four status hooks mounted', () => {

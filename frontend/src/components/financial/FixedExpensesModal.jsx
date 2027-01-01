@@ -18,6 +18,8 @@ import ConfirmDialog from '../shared/ConfirmDialog';
 import { fixedConfirmationState, fixedConfirmationTitle, bankPillProps } from '../bank-import/bankConfirmation';
 import '../bank-import/BankImport.css';
 import UnlinkFromBank from '../bank-import/UnlinkFromBank';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
 
 const fixedBankPill = (fixedExpense) => bankPillProps(fixedConfirmationState(fixedExpense), fixedConfirmationTitle(fixedExpense));
 
@@ -97,8 +99,8 @@ const getLoanTypeLabel = (type) => {
 };
 
 const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
-  const [fixedExpenses, setFixedExpenses] = useState([]);
-  const [totalFixed, setTotalFixed] = useState(0);
+  const [list, setList] = useState({ items: [], total: 0 });
+  const { items: fixedExpenses, total: totalFixed } = list;
   const [isAdding, setIsAdding] = useState(false);
   const [newExpenseName, setNewExpenseName] = useState('');
   const [newExpenseAmount, setNewExpenseAmount] = useState('');
@@ -145,6 +147,10 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
     editDueDay: ''
   });
 
+  const trackPaymentMethods = useReloadTracker();
+  const trackLoans = useReloadTracker();
+  const trackFixedExpenses = useReloadTracker();
+
   // Fetch fixed expenses when modal opens or year/month changes
   useEffect(() => {
     if (isOpen) {
@@ -154,12 +160,25 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
     }
   }, [isOpen, year, month]);
 
+  // `plaid`: the list shows each expense's bank confirmation
+  useSyncReload(['fixed_expense', 'plaid'], () => {
+    if (isOpen) fetchFixedExpenses(true);
+  });
+  useSyncReload('payment_method', () => {
+    if (isOpen) fetchPaymentMethods(true);
+  });
+  useSyncReload('loan', () => {
+    if (isOpen) fetchLoans(true);
+  });
+
   // Fetch active payment methods from API (Requirements 5.1)
   // Filter out credit cards - fixed expenses should only use Cash, Debit, Cheque
-  const fetchPaymentMethods = async () => {
-    setPaymentMethodsLoading(true);
+  const fetchPaymentMethods = async (background) => {
+    const load = trackPaymentMethods(background);
+    if (!load.quiet) setPaymentMethodsLoading(true);
     try {
       const methods = await getActivePaymentMethods();
+      if (!load.isLatest()) return;
       // Filter out credit card payment methods for fixed expenses
       const nonCreditCardMethods = (methods || []).filter(m => m.type !== 'credit_card');
       setPaymentMethods(nonCreditCardMethods);
@@ -170,19 +189,23 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
         methodsMap[m.id] = m;
       });
       setPaymentMethodsMap(methodsMap);
+      load.loaded();
     } catch (err) {
+      if (!load.isLatest()) return;
       logger.error('Error fetching payment methods:', err);
-      setPaymentMethods([]);
+      if (!load.quiet) setPaymentMethods([]);
     } finally {
-      setPaymentMethodsLoading(false);
+      if (load.isLatest()) setPaymentMethodsLoading(false);
     }
   };
 
   // Fetch loans from API for loan linkage (Requirements 2.1, 2.2)
-  const fetchLoans = async () => {
-    setLoansLoading(true);
+  const fetchLoans = async (background) => {
+    const load = trackLoans(background);
+    if (!load.quiet) setLoansLoading(true);
     try {
       const allLoans = await getAllLoans();
+      if (!load.isLatest()) return;
       // Filter to only active loans (is_paid_off = 0) for the dropdown
       const activeLoans = (allLoans || []).filter(loan => !loan.is_paid_off);
       setLoans(activeLoans);
@@ -193,11 +216,13 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
         loanMap[loan.id] = loan;
       });
       setLoansMap(loanMap);
+      load.loaded();
     } catch (err) {
+      if (!load.isLatest()) return;
       logger.error('Error fetching loans:', err);
-      setLoans([]);
+      if (!load.quiet) setLoans([]);
     } finally {
-      setLoansLoading(false);
+      if (load.isLatest()) setLoansLoading(false);
     }
   };
 
@@ -230,25 +255,37 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
     checkInactivePaymentMethods();
   }, [fixedExpenses, paymentMethodsMap, paymentMethodsLoading]);
 
-  const fetchFixedExpenses = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchFixedExpenses = async (background) => {
+    const load = trackFixedExpenses(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       const data = await getMonthlyFixedExpenses(year, month);
-      setFixedExpenses(data.items || []);
-      setTotalFixed(data.total || 0);
+      if (!load.isLatest()) return;
+      setList({ items: data.items || [], total: data.total || 0 });
+      load.loaded();
     } catch (err) {
-      const errorMessage = err.message || 'Network error. Unable to load fixed expenses. Please check your connection and try again.';
-      setError(errorMessage);
+      if (!load.isLatest()) return;
       logger.error('Error fetching fixed expenses:', err);
+      if (!load.quiet) setError(err.message || 'Network error. Unable to load fixed expenses. Please check your connection and try again.');
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setLoading(false);
     }
   };
 
   const calculateTotal = (expenses) => {
     return expenses.reduce((sum, expense) => sum + parseFloat(expense.amount || 0), 0);
+  };
+
+  // Applied to the list as it is now: it may have been reloaded while the write was pending
+  const applyToList = (change) => {
+    setList(current => {
+      const items = change(current.items);
+      return { items, total: calculateTotal(items) };
+    });
   };
 
   const clearValidationErrors = () => {
@@ -337,9 +374,9 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
       });
       
       // Update local state
-      const updatedExpenses = [...fixedExpenses, createdExpense];
-      setFixedExpenses(updatedExpenses);
-      setTotalFixed(calculateTotal(updatedExpenses));
+      applyToList(items => [...items.filter(expense => expense.id !== createdExpense.id), createdExpense]);
+      // A background reload may have been in flight with the list from before this change
+      fetchFixedExpenses(true);
 
       // Reset form
       setNewExpenseName('');
@@ -422,11 +459,10 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
       });
       
       // Update local state (the update response has no bank confirmation; editing never changes it)
-      const updatedExpenses = fixedExpenses.map(expense =>
+      applyToList(items => items.map(expense =>
         expense.id === editingId ? { ...updatedExpense, bankConfirmation: expense.bankConfirmation ?? null } : expense
-      );
-      setFixedExpenses(updatedExpenses);
-      setTotalFixed(calculateTotal(updatedExpenses));
+      ));
+      fetchFixedExpenses(true);
 
       // Reset edit state
       setEditingId(null);
@@ -469,9 +505,8 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
         setError(null);
         try {
           await deleteFixedExpense(id);
-          const updatedExpenses = fixedExpenses.filter(expense => expense.id !== id);
-          setFixedExpenses(updatedExpenses);
-          setTotalFixed(calculateTotal(updatedExpenses));
+          applyToList(items => items.filter(expense => expense.id !== id));
+          fetchFixedExpenses(true);
         } catch (err) {
           const errorMessage = err.message || 'Network error. Unable to delete fixed expense. Please check your connection and try again.';
           setError(errorMessage);

@@ -15,7 +15,8 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import fc from 'fast-check';
 import { pbtOptions } from '../test/pbtArbitraries';
 import { computeBackoff, useDataSync } from './useDataSync';
@@ -143,8 +144,8 @@ describe('Property 2a — Entity Routing', () => {
             }
           }
 
-          // No syncEvent window events for context entity types
-          expect(dispatchedEvents).toHaveLength(0);
+          // The change is also announced, for screens that read their own copy of this data
+          expect(dispatchedEvents.map((e) => e.detail.entityType)).toEqual([entityType]);
 
           window.removeEventListener('syncEvent', listener);
           unmount();

@@ -4,6 +4,9 @@ import { getTopMerchants, getPeriodDisplayName, getSortByDisplayName } from '../
 import { formatCurrency } from '../../utils/formatters';
 import MerchantDetailView from './MerchantDetailView';
 import { createLogger } from '../../utils/logger';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
+import { ANALYTICS_SYNC_TYPES } from './analyticsSyncTypes';
 
 const logger = createLogger('MerchantAnalyticsModal');
 
@@ -18,6 +21,8 @@ const MerchantAnalyticsModal = ({ isOpen, onClose, onViewExpenses, embedded = fa
   const [sortBy, setSortBy] = useState('total');
   const [includeFixedExpenses, setIncludeFixedExpenses] = useState(false);
 
+  const track = useReloadTracker();
+
   // Fetch merchants when modal opens or filters change
   useEffect(() => {
     if (isOpen) {
@@ -25,21 +30,30 @@ const MerchantAnalyticsModal = ({ isOpen, onClose, onViewExpenses, embedded = fa
     }
   }, [isOpen, period, sortBy, includeFixedExpenses]);
 
-  const fetchMerchants = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchMerchants = async (background) => {
+    const load = track(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       const data = await getTopMerchants(period, sortBy, includeFixedExpenses);
+      if (!load.isLatest()) return;
       setMerchants(data || []);
+      load.loaded();
     } catch (err) {
-      const errorMessage = err.message || 'Network error. Unable to load merchant analytics. Please check your connection and try again.';
-      setError(errorMessage);
+      if (!load.isLatest()) return;
       logger.error('Error fetching merchants:', err);
+      if (!load.quiet) setError(err.message || 'Network error. Unable to load merchant analytics. Please check your connection and try again.');
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setLoading(false);
     }
   };
+
+  useSyncReload(ANALYTICS_SYNC_TYPES, () => {
+    if (isOpen) fetchMerchants(true);
+  });
 
   const handleMerchantClick = (merchant) => {
     setSelectedMerchant(merchant);

@@ -8,7 +8,8 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import { useDataSync, computeBackoff } from './useDataSync';
 
 vi.mock('../utils/tabId.js', () => ({

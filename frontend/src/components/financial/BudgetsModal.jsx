@@ -21,6 +21,8 @@ import BudgetPlanTab from './BudgetPlanTab';
 import ConfirmDialog from '../shared/ConfirmDialog';
 import './BudgetsModal.css';
 import Icon from '../shared/Icon';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
 
 const logger = createLogger('BudgetsModal');
 
@@ -64,33 +66,44 @@ const ManageTabContent = ({ year, month, onBudgetUpdated, focusedCategory }) => 
     }
   }, [year, month, focusedCategory]);
 
-  const loadBudgets = async () => {
+  const trackBudgets = useReloadTracker();
+
+  const loadBudgets = async (load = trackBudgets(true)) => {
     const data = await getBudgets(year, month);
     const loaded = data.budgets || [];
-    setBudgets(loaded);
-    setSummary(await getBudgetSummary(year, month));
+    const nextSummary = await getBudgetSummary(year, month);
+    if (load.isLatest()) {
+      setBudgets(loaded);
+      setSummary(nextSummary);
+      load.loaded();
+    }
     return loaded;
   };
 
-  const fetchBudgets = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchBudgets = async (background) => {
+    const load = trackBudgets(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
-      await loadBudgets();
+      await loadBudgets(load);
     } catch (err) {
-      setError(err.message || 'Network error. Unable to load budgets.');
       logger.error('Error fetching budgets:', err);
+      if (!load.quiet && load.isLatest()) setError(err.message || 'Network error. Unable to load budgets.');
     } finally {
-      setLoading(false);
+      if (!load.quiet) setLoading(false);
     }
   };
+
+  useSyncReload(['budget', 'expense'], () => fetchBudgets(true));
 
   const { previousMonth, ensurePersisted } = useCarryForward({
     year,
     month,
     rows: budgets,
     copyFn: copyBudgets,
-    reload: loadBudgets
+    reload: () => loadBudgets()
   });
 
   const clearValidationErrors = () => setValidationErrors({});
@@ -464,23 +477,33 @@ const HistoryTabContent = ({ year, month }) => {
   const [error, setError] = useState(null);
   const [periodMonths, setPeriodMonths] = useState(6);
 
+  const trackHistory = useReloadTracker();
+
   useEffect(() => {
     fetchHistoryData();
   }, [year, month, periodMonths]);
 
-  const fetchHistoryData = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchHistoryData = async (background) => {
+    const load = trackHistory(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const data = await getBudgetHistory(year, month, periodMonths);
+      if (!load.isLatest()) return;
       setHistoryData(data);
+      load.loaded();
     } catch (err) {
-      setError(err.message || 'Failed to load budget history');
+      if (!load.isLatest()) return;
       logger.error('Error fetching budget history:', err);
+      if (!load.quiet) setError(err.message || 'Failed to load budget history');
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setLoading(false);
     }
   };
+
+  useSyncReload(['budget', 'expense', 'income', 'fixed_expense'], () => fetchHistoryData(true));
 
   const handleExportCSV = () => {
     if (!historyData || !historyData.categories) return;

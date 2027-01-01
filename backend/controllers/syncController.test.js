@@ -39,6 +39,7 @@ describe('syncController.handleSSEConnection', () => {
     res = {
       setHeader: jest.fn(),
       write: jest.fn(),
+      end: jest.fn(),
       on: jest.fn((event, handler) => {
         if (event === 'error') resErrorHandler = handler;
       }),
@@ -273,6 +274,20 @@ describe('syncController.handleSSEConnection', () => {
       jest.advanceTimersByTime(15000);
 
       expect(sseService.removeClient).toHaveBeenCalledWith(clientId);
+      expect(res.end).toHaveBeenCalled();
+    });
+  });
+
+  describe('failing initial write', () => {
+    it('unregisters and ends the stream without starting keepalives', () => {
+      res.write.mockImplementation(() => { throw new Error('write EPIPE'); });
+
+      handleSSEConnection(req, res);
+
+      const clientId = sseService.addClient.mock.calls[0][0];
+      expect(sseService.removeClient).toHaveBeenCalledWith(clientId);
+      expect(res.end).toHaveBeenCalled();
+      expect(jest.getTimerCount()).toBe(0);
     });
   });
 });

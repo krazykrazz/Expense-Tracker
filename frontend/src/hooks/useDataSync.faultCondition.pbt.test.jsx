@@ -14,7 +14,8 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import fc from 'fast-check';
 import { pbtOptions } from '../test/pbtArbitraries';
 import { useDataSync } from './useDataSync';

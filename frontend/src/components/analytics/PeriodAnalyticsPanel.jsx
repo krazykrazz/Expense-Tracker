@@ -16,6 +16,8 @@ import { shiftMonth } from '../../utils/yearMonth';
 import SpendingView from './SpendingView';
 import CashFlowView from './CashFlowView';
 import './PeriodViews.css';
+import { useSyncReload } from '../../hooks/useSyncEvent';
+import { ANALYTICS_SYNC_TYPES } from './analyticsSyncTypes';
 
 const logger = createLogger('PeriodAnalyticsPanel');
 
@@ -71,6 +73,10 @@ const PeriodAnalyticsPanel = ({ view, period, onPeriodChange, onViewCategory }) 
   const requestKey = `${start}|${end}|${reloadKey}`;
   const [result, setResult] = useState({ key: null, data: null, error: null });
 
+  // Outside requestKey, so a sync refresh neither dims the view nor replaces it on failure
+  const [syncVersion, setSyncVersion] = useState(0);
+  useSyncReload(ANALYTICS_SYNC_TYPES, () => setSyncVersion(v => v + 1));
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -81,11 +87,13 @@ const PeriodAnalyticsPanel = ({ view, period, onPeriodChange, onViewCategory }) 
       .catch(err => {
         if (controller.signal.aborted || err.name === 'AbortError') return;
         logger.error('Error fetching period summary:', err);
-        setResult({ key: requestKey, data: null, error: 'Unable to load data for this period.' });
+        setResult(previous => previous.key === requestKey && previous.data
+          ? previous
+          : { key: requestKey, data: null, error: 'Unable to load data for this period.' });
       });
 
     return () => controller.abort();
-  }, [start, end, requestKey]);
+  }, [start, end, requestKey, syncVersion]);
 
   const loading = result.key !== requestKey;
   const { data, error } = result;

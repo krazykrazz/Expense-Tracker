@@ -6,6 +6,7 @@ import { getPayments, deletePayment, getCalculatedBalance, getBalanceHistory as 
 import { getFixedExpensesByLoan } from '../../services/fixedExpenseApi';
 import { unlinkLoanBalance } from '../../services/plaidApi';
 import { useLoanBankDraws } from '../../hooks/useLoanBankDraws';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
 import LoanDrawsIndicator from '../bank-import/LoanDrawsIndicator';
 import { validateName, validateAmount } from '../../utils/validation';
 import { formatCurrency, formatDate, formatMonthYear } from '../../utils/formatters';
@@ -62,7 +63,11 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
   const [calculatedBalanceData, setCalculatedBalanceData] = useState(null);
   // Mortgages: per-payment balance/interest/principal from the server
   const [paymentBalanceHistory, setPaymentBalanceHistory] = useState(null);
-  const paymentDataRequestIdRef = useRef(0);
+  const trackBalances = useReloadTracker();
+  const trackPayments = useReloadTracker();
+  const trackFixedExpenses = useReloadTracker();
+  const trackInsights = useReloadTracker();
+  const loadedLoanIdRef = useRef(null);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [editingPayment, setEditingPayment] = useState(null);
   const [loadingPayments, setLoadingPayments] = useState(false);
@@ -89,76 +94,92 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
   // Requirement 5.2: lines of credit use balance tracking
   const usesPaymentTracking = loanData?.loan_type === 'loan' || loanData?.loan_type === 'mortgage';
 
-  // Fetch balance history when modal opens or loan changes
+  // Fetch when the view opens or its loan changes. The same loan arriving again (the parent list reloaded after a
+  // change here or in another tab) reloads quietly and leaves whatever form is open alone.
   useEffect(() => {
-    if (isOpen && loan) {
-      setLoanData(loan);
+    if (!isOpen || !loan) {
+      loadedLoanIdRef.current = null;
+      return;
+    }
+    const sameLoan = loadedLoanIdRef.current === loan.id;
+    loadedLoanIdRef.current = loan.id;
+    setLoanData(loan);
+    if (!sameLoan) {
       setEditingPayment(null);
       setShowPaymentForm(false);
       setLoanFormData({
         name: loan.name,
         notes: loan.notes || ''
       });
-      
-      // Fetch appropriate data based on loan type
-      if (loan.loan_type === 'line_of_credit') {
-        fetchBalanceHistory();
-        fetchPaymentData();
-      } else {
-        // For loans and mortgages, fetch payment data
-        fetchPaymentData();
-        // Also fetch balance history for historical reference
-        fetchBalanceHistory();
-      }
-      
-      // Fetch linked fixed expenses
-      fetchLinkedFixedExpenses();
     }
+
+    fetchPaymentData(sameLoan);
+    // Lines of credit track balances; loans and mortgages keep them as historical reference
+    fetchBalanceHistory(sameLoan);
+    fetchLinkedFixedExpenses(sameLoan);
+    // Another loan's insights are fetched by the effect below
+    if (sameLoan && loan.loan_type === 'mortgage') fetchMortgageInsights(true);
   }, [isOpen, loan]);
 
-  const fetchBalanceHistory = async () => {
+  const fetchBalanceHistory = async (background) => {
     if (!loan || !loan.id) return;
     
-    setLoading(true);
-    setError(null);
+    const load = trackBalances(background);
+    // `loading` also marks a save in progress, so a background reload leaves it alone
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       const data = await getBalanceHistory(loan.id);
+      if (!load.isLatest()) return;
       setBalanceHistory(data || []);
+      load.loaded();
     } catch (err) {
-      const errorMessage = err.message || 'Failed to load balance history';
-      setError(errorMessage);
+      if (!load.isLatest()) return;
       logger.error('Error fetching balance history:', err);
+      if (!load.quiet) setError(err.message || 'Failed to load balance history');
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setLoading(false);
     }
   };
 
   // Fetch payment data for loans and mortgages
   // Requirements: 1.2, 2.1
-  const fetchPaymentData = async () => {
+  const fetchPaymentData = async (background) => {
     if (!loan || !loan.id) return;
     
-    const requestId = ++paymentDataRequestIdRef.current;
-    setLoadingPayments(true);
-    setError(null);
-    setPayments([]);
-    setCalculatedBalanceData(null);
-    setPaymentBalanceHistory(null);
+    const load = trackPayments(background);
+    if (!load.quiet) {
+      setLoadingPayments(true);
+      setError(null);
+      setPayments([]);
+      setCalculatedBalanceData(null);
+      setPaymentBalanceHistory(null);
+    }
 
     try {
       const isMortgage = loan.loan_type === 'mortgage';
       const usesPaymentTracking = loan.loan_type === 'loan' || isMortgage;
       const paymentsData = await getPayments(loan.id);
-      if (requestId !== paymentDataRequestIdRef.current) return;
-      setPayments(paymentsData || []);
+      if (!load.isLatest()) return;
+      if (!load.quiet) setPayments(paymentsData || []);
 
       const [balanceResult, historyResult] = await Promise.allSettled([
         getCalculatedBalance(loan.id),
         usesPaymentTracking ? getPaymentBalanceHistory(loan.id) : Promise.resolve(null)
       ]);
-      if (requestId !== paymentDataRequestIdRef.current) return;
+      if (!load.isLatest()) return;
 
+      const errors = [balanceResult, historyResult]
+        .filter(result => result.status === 'rejected')
+        .map(result => result.reason);
+      errors.forEach(err => logger.error('Error fetching derived payment data:', err));
+      // A background reload replaces the figures only as a set, so new payments never sit beside old totals
+      if (load.quiet && errors.length > 0) return;
+
+      setPayments(paymentsData || []);
       setCalculatedBalanceData(
         balanceResult.status === 'fulfilled' ? balanceResult.value : null
       );
@@ -167,31 +188,30 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
           ? (historyResult.value || [])
           : null
       );
-      const errors = [balanceResult, historyResult]
-        .filter(result => result.status === 'rejected')
-        .map(result => result.reason);
-      if (errors.length > 0) {
-        errors.forEach(err => logger.error('Error fetching derived payment data:', err));
-        setError(errors[0].message || 'Failed to load calculated payment data');
+      if (errors.length === 0) {
+        load.loaded();
+        return;
       }
+      setError(errors[0].message || 'Failed to load calculated payment data');
     } catch (err) {
-      if (requestId !== paymentDataRequestIdRef.current) return;
-      const errorMessage = err.message || 'Failed to load payment data';
-      setError(errorMessage);
+      if (!load.isLatest()) return;
       logger.error('Error fetching payment data:', err);
+      if (!load.quiet) setError(err.message || 'Failed to load payment data');
     } finally {
-      if (requestId === paymentDataRequestIdRef.current) setLoadingPayments(false);
+      if (!load.quiet && load.isLatest()) setLoadingPayments(false);
     }
   };
 
   // Fetch linked fixed expenses
-  const fetchLinkedFixedExpenses = async () => {
+  const fetchLinkedFixedExpenses = async (background) => {
     if (!loan || !loan.id) return;
     
-    setLoadingFixedExpenses(true);
+    const load = trackFixedExpenses(background);
+    if (!load.quiet) setLoadingFixedExpenses(true);
 
     try {
       const fixedExpenses = await getFixedExpensesByLoan(loan.id);
+      if (!load.isLatest()) return;
       // Get unique expense names, preferring current month's entry over future months
       const now = new Date();
       const currentYear = now.getFullYear();
@@ -217,21 +237,26 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
       const uniqueExpenses = Array.from(expensesByName.values());
       
       setLinkedFixedExpenses(uniqueExpenses);
+      load.loaded();
     } catch (err) {
+      if (!load.isLatest()) return;
       logger.error('Error fetching linked fixed expenses:', err);
-      setLinkedFixedExpenses([]);
+      if (!load.quiet) setLinkedFixedExpenses([]);
     } finally {
-      setLoadingFixedExpenses(false);
+      if (!load.quiet && load.isLatest()) setLoadingFixedExpenses(false);
     }
   };
 
   // Fetch mortgage insights - Requirement 2.1
   // Uses authAwareFetch directly (lifted from MortgageInsightsPanel)
-  const fetchMortgageInsights = useCallback(async () => {
+  const fetchMortgageInsights = useCallback(async (background) => {
     if (!loanData?.id) return;
 
-    setInsightsLoading(true);
-    setInsightsError(null);
+    const load = trackInsights(background);
+    if (!load.quiet) {
+      setInsightsLoading(true);
+      setInsightsError(null);
+    }
 
     try {
       const response = await authAwareFetch(API_ENDPOINTS.LOAN_INSIGHTS(loanData.id));
@@ -240,14 +265,17 @@ const LoanDetailView = ({ loan, isOpen, onClose, onUpdate }) => {
         throw new Error(errorText || 'Failed to load mortgage insights');
       }
       const data = await response.json();
+      if (!load.isLatest()) return;
       setMortgageInsights(data);
+      load.loaded();
     } catch (err) {
+      if (!load.isLatest()) return;
       logger.error('Error fetching mortgage insights:', err);
-      setInsightsError(err.message || 'Failed to load mortgage insights');
+      if (!load.quiet) setInsightsError(err.message || 'Failed to load mortgage insights');
     } finally {
-      setInsightsLoading(false);
+      if (!load.quiet && load.isLatest()) setInsightsLoading(false);
     }
-  }, [loanData?.id]);
+  }, [loanData?.id, trackInsights]);
 
   // Reload everything derived from a mortgage's payments, rate and snapshots, and let the parent
   // list refresh. Payment and rate changes rebuild the balances from the affected month on.

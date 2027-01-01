@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 // Note: SyncToast uses useSyncExternalStore to subscribe to toast changes
 import { API_ENDPOINTS } from '../config.js';
 import { getTabId } from '../utils/tabId.js';
 import { notifyInvoicesChanged } from '../utils/invoiceEvents.js';
 import { PLAID_SETTINGS_CHANGED_EVENT } from '../services/plaidApi.js';
 import { authAwareFetch } from '../utils/fetchProvider.js';
+import { announceSyncChange } from '../queries/announceSyncChange.js';
 
 /**
  * Ask the server for a single-use ticket to open the SSE stream (see connect()).
@@ -77,8 +79,11 @@ export function normalizeEntityType(entityType) {
 /** Entity types that call context refresh callbacks */
 const CONTEXT_ENTITY_TYPES = new Set(['expense', 'budget', 'people', 'payment_method', 'invoice']);
 
-/** Entity types that dispatch window custom events (consumed via useSyncEvent) */
-const WINDOW_EVENT_ENTITY_TYPES = new Set(['loan', 'income', 'investment', 'fixed_expense', 'credit_card', 'plaid']);
+/** Entity types with no shared context: each screen that shows them reloads them itself */
+const SCREEN_ENTITY_TYPES = new Set(['loan', 'income', 'investment', 'fixed_expense', 'credit_card', 'plaid']);
+
+/** Every routing key that stands for data; all of them are refreshed when a hidden tab returns */
+const DATA_ENTITY_TYPES = [...CONTEXT_ENTITY_TYPES, ...SCREEN_ENTITY_TYPES];
 
 /**
  * `settings_updated` events (Bank Import keys and auto sync) reach other tabs as the same window event the
@@ -87,8 +92,9 @@ const WINDOW_EVENT_ENTITY_TYPES = new Set(['loan', 'income', 'investment', 'fixe
 const SETTINGS_ENTITY_TYPE = 'settings';
 
 /**
- * useDataSync — subscribes to the SSE sync endpoint and dispatches targeted
- * context refreshes when remote data changes arrive.
+ * useDataSync — subscribes to the SSE sync endpoint and, when remote data changes arrive, refreshes what holds that
+ * data: context callbacks, the TanStack queries keyed by the entity type, and (for screens whose reads aren't
+ * queries yet) a window `syncEvent` for useSyncEvent. Needs a QueryProvider above it.
  *
  * @param {Object} props
  * @param {Function} props.refreshExpenses
@@ -109,6 +115,7 @@ export function useDataSync({
   getAccessToken,
   isPasswordRequired,
 } = {}) {
+  const queryClient = useQueryClient();
   const [connectionStatus, setConnectionStatus] = useState('connecting');
 
   // Toast state — ref-based to avoid triggering parent re-renders
@@ -172,36 +179,41 @@ export function useDataSync({
     }, 2000);
   }, [notifyToastListeners]);
 
+  /** Tell everything that reads an entity type outside the contexts that it changed */
+  const announceChange = useCallback(
+    (entityType) => announceSyncChange(queryClient, entityType),
+    [queryClient]
+  );
+
   /** Route an entity type to the correct refresh action (reads from refs for stability) */
   const routeEntityType = useCallback(
     (entityType) => {
-      if (CONTEXT_ENTITY_TYPES.has(entityType)) {
-        switch (entityType) {
-          case 'expense':
-            refreshExpensesRef.current?.();
-            break;
-          case 'invoice': // invoice changes affect expense list (receipt badges)
-            refreshExpensesRef.current?.();
-            notifyInvoicesChanged();
-            break;
-          case 'budget':
-            refreshBudgetsRef.current?.();
-            break;
-          case 'people':
-            refreshPeopleRef.current?.();
-            break;
-          case 'payment_method':
-            refreshPaymentMethodsRef.current?.();
-            break;
-        }
-      } else if (WINDOW_EVENT_ENTITY_TYPES.has(entityType)) {
-        window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType } }));
-      } else if (entityType === SETTINGS_ENTITY_TYPE) {
+      switch (entityType) {
+        case 'expense':
+          refreshExpensesRef.current?.();
+          break;
+        case 'invoice': // invoice changes affect expense list (receipt badges)
+          refreshExpensesRef.current?.();
+          notifyInvoicesChanged();
+          break;
+        case 'budget':
+          refreshBudgetsRef.current?.();
+          break;
+        case 'people':
+          refreshPeopleRef.current?.();
+          break;
+        case 'payment_method':
+          refreshPaymentMethodsRef.current?.();
+          break;
+      }
+      if (entityType === SETTINGS_ENTITY_TYPE) {
         window.dispatchEvent(new CustomEvent(PLAID_SETTINGS_CHANGED_EVENT));
+      } else {
+        announceChange(entityType);
       }
       addToast(entityType);
     },
-    [addToast]
+    [addToast, announceChange]
   );
 
   /** Schedule a debounced refresh for the given entity type (500ms window) */
@@ -257,23 +269,16 @@ export function useDataSync({
         attemptRef.current = 0; // reset backoff on successful connection
         setConnectionStatus('connected');
 
-        // If reconnecting after visibility change, refresh all data to catch up
-        if (visibilityReconnectRef.current) {
+        // Nothing is replayed, so after any gap (hidden tab or dropped stream) refresh all data to catch up
+        if (isReconnection) {
           visibilityReconnectRef.current = false;
           // Refresh context-based entity types
           refreshExpensesRef.current?.();
           refreshBudgetsRef.current?.();
           refreshPeopleRef.current?.();
           refreshPaymentMethodsRef.current?.();
-          // Dispatch window events for modal-based entity types
-          for (const entityType of WINDOW_EVENT_ENTITY_TYPES) {
-            window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType } }));
-          }
+          DATA_ENTITY_TYPES.forEach(announceChange);
           window.dispatchEvent(new CustomEvent(PLAID_SETTINGS_CHANGED_EVENT));
-        }
-
-        // Fire onReconnect callback on reconnections (not initial connect)
-        if (isReconnection) {
           onReconnectRef.current?.();
         }
       };
@@ -296,7 +301,7 @@ export function useDataSync({
         // Only route known entity types
         if (
           CONTEXT_ENTITY_TYPES.has(entityType) ||
-          WINDOW_EVENT_ENTITY_TYPES.has(entityType) ||
+          SCREEN_ENTITY_TYPES.has(entityType) ||
           entityType === SETTINGS_ENTITY_TYPE
         ) {
           scheduleDebounced(entityType);
@@ -335,7 +340,7 @@ export function useDataSync({
         if (superseded()) return;
         scheduleReconnect();
       });
-  }, [scheduleDebounced]);
+  }, [scheduleDebounced, announceChange]);
 
   const handleVisibilityChange = useCallback(() => {
     if (unmountedRef.current) return;

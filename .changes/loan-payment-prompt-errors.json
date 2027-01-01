@@ -1,4 +1,0 @@
-{
-  "type": "fixed",
-  "summary": "The prompt to log a due loan payment now says why a payment couldn't be logged, no longer skips a loan or crashes when several are due, and can't log the same payment twice when two people confirm it at once"
-}

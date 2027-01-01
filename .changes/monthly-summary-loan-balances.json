@@ -1,1 +1,0 @@
-{ "type": "fixed", "summary": "The monthly summary API returns loan and mortgage balances as of the end of the requested month; past months no longer subtract payments made later" }

@@ -1,5 +1,36 @@
 # Changelog
 
+## [2.0.3] - 2027-01-01
+
+### Changed
+
+- If a mortgage's balances can't be recalculated after a payment, balance or rate change, the change is now undone and you see an error, instead of the change being kept with outdated balances
+
+### Fixed
+
+- An empty activity-log settings update now returns a validation error instead of an internal-server error.
+- Fixed expenses no longer carry forward partially when an error interrupts the copy.
+- Clearing the backup time no longer makes backups run nonstop; the settings page now says the time is invalid. Backup downloads that are cancelled or fail no longer leave files behind or stop the server, and two downloads at once both work.
+- When a bank payment you confirm can't also be recorded as a loan payment, the planned amount of the fixed expense is no longer changed
+- Saving a card payment with notes over 500 characters now says the notes are too long instead of reporting a server error
+- Prevent partially saved expenses when assigning people or creating future months fails
+- Fixed expense validation now reports invalid entries clearly and handles unexpected errors safely.
+- Fixed expense totals stay accurate to the cent
+- Invalid income requests now show clear errors without exposing internal failure details.
+- Investment value updates now report server failures without exposing internal error details.
+- Loan and mortgage balances stay consistent across summaries and payment history, including older fractional-cent payments; rates take effect in their recorded month and new payments are limited to cents
+- Loan payment totals now consistently round to the nearest cent.
+- The prompt to log a due loan payment now says why a payment couldn't be logged, no longer skips a loan or crashes when several are due, and can't log the same payment twice when two people confirm it at once
+- The monthly summary API returns loan and mortgage balances as of the end of the requested month; past months no longer subtract payments made later
+- Changing a mortgage's payments, balance or interest rate at almost the same moment from two places no longer brings back an old rate, replaces a balance you entered or leaves a deleted payment in earlier months
+- Recording two mortgage payments at almost the same moment no longer leaves one of them out of the saved monthly balance.
+- A statement download that fails part way now stops with an error instead of loading forever, and a full disk is reported without internal file paths
+- A failed transaction no longer discards unrelated updates made at the same time.
+
+### Security
+
+- Backup and restore use an updated archive library that fixes several security flaws in how archives are read
+
 ## [2.0.2] - 2026-12-24
 
 ### Fixed

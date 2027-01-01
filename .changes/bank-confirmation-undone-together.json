@@ -1,4 +1,0 @@
-{
-  "type": "fixed",
-  "summary": "When a bank payment you confirm can't also be recorded as a loan payment, the planned amount of the fixed expense is no longer changed"
-}

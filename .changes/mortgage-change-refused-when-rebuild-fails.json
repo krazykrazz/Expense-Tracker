@@ -1,4 +1,0 @@
-{
-  "type": "changed",
-  "summary": "If a mortgage's balances can't be recalculated after a payment, balance or rate change, the change is now undone and you see an error, instead of the change being kept with outdated balances"
-}

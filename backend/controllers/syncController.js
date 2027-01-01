@@ -32,23 +32,33 @@ const handleSSEConnection = asyncHandler(async (req, res) => {
   res.setHeader('X-Accel-Buffering', 'no');
 
   const clientId = crypto.randomUUID();
+  let keepalive;
   let cleaned = false;
 
+  // Ending the response is what makes the browser reconnect: a stream that is dropped from the registry but left
+  // open looks healthy to the client and never receives another event
   function cleanup() {
     if (cleaned) return;
     cleaned = true;
     clearInterval(keepalive);
     sseService.removeClient(clientId);
+    if (!res.writableEnded) res.end();
   }
+
+  // Safety net: catch connection errors that don't trigger req 'close'
+  res.on('error', () => cleanup());
+  req.on('close', () => cleanup());
 
   sseService.addClient(clientId, res);
 
-  // Send initial connected event
-  res.write(`data: ${JSON.stringify({ type: 'connected', timestamp: new Date().toISOString() })}\n\n`);
+  if (!sseService.writeConnected(clientId, res)) {
+    cleanup();
+    return;
+  }
 
   // Keepalive every 15s — detects dead connections faster after page refreshes
   // Also checks socket state proactively since res.write() may silently buffer
-  const keepalive = setInterval(() => {
+  keepalive = setInterval(() => {
     if (req.destroyed || res.writableEnded || res.destroyed) {
       cleanup();
       return;
@@ -57,11 +67,6 @@ const handleSSEConnection = asyncHandler(async (req, res) => {
       cleanup();
     }
   }, 15000);
-
-  // Safety net: catch connection errors that don't trigger req 'close'
-  res.on('error', () => cleanup());
-
-  req.on('close', () => cleanup());
 });
 
 module.exports = { handleSSEConnection, issueTicket };

@@ -30,7 +30,8 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import fc from 'fast-check';
 import { pbtOptions } from '../test/pbtArbitraries';
 import { useDataSync, computeBackoff } from './useDataSync';
@@ -314,7 +315,7 @@ describe('Feature: sse-visibility-optimization, Property 5: Full data refresh on
      *
      * For any hook that was disconnected due to tab-hidden, when the tab becomes
      * visible and the EventSource onopen fires, all 4 context refresh callbacks
-     * are called exactly once, all 5 syncEvent window events are dispatched,
+     * are called exactly once, every data type is announced as a syncEvent,
      * and no toast notifications are shown.
      */
     fc.assert(
@@ -354,8 +355,11 @@ describe('Feature: sse-visibility-optimization, Property 5: Full data refresh on
           expect(callbacks.refreshPeople).toHaveBeenCalledTimes(1);
           expect(callbacks.refreshPaymentMethods).toHaveBeenCalledTimes(1);
 
-          // 6 syncEvent window events dispatched
-          expect(syncEvents).toHaveLength(6);
+          // One syncEvent per kind of data
+          expect(syncEvents).toHaveLength(11);
+          for (const entityType of ['expense', 'budget', 'people', 'payment_method', 'invoice']) {
+            expect(syncEvents).toContain(entityType);
+          }
           expect(syncEvents).toContain('loan');
           expect(syncEvents).toContain('income');
           expect(syncEvents).toContain('investment');

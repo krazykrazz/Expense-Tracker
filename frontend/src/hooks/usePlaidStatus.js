@@ -7,8 +7,8 @@ import { refreshPlaidStatus } from '../queries/plaidStatusRefresh';
 /**
  * Plaid status for UI that reacts to bank connections: `null` until first loaded, `{ enabled: false }` when Plaid isn't
  * configured. A failed refresh keeps the last answer, so an open screen doesn't vanish. All callers share one cached
- * copy, which QueryProvider refreshes when Plaid settings change and on any `plaid` sync event (sync results, sync
- * failures, reconnects), so a bank that needs the user shows up without a reload.
+ * copy, which is refreshed when Plaid settings change (QueryProvider) and on any `plaid` sync event (useDataSync: sync
+ * results, sync failures, reconnects), so a bank that needs the user shows up without a reload.
  * @param {{enabled?: boolean}} [options] enabled false: don't request it (the caller has no use for it)
  * @returns {[object|null, () => void, number, boolean]} status; a reload for changes made in this tab (the server
  *   doesn't send a tab its own sync events); when the status was last confirmed, 0 while it is being checked again or

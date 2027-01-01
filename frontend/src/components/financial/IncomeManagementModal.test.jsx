@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { connectDataSync } from '../../test-utils/dataSync';
 import IncomeManagementModal from './IncomeManagementModal';
 import * as incomeApi from '../../services/incomeApi';
 import { savePlannedSavingsFromPreviousMonth } from '../../services/budgetApi';
@@ -45,6 +46,28 @@ describe('IncomeManagementModal', () => {
     vi.clearAllMocks();
     incomeApi.getMonthlyIncomeSources.mockResolvedValue(mockIncomeSources);
     savePlannedSavingsFromPreviousMonth.mockResolvedValue(null);
+  });
+
+  describe('Live refresh', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('shows income added elsewhere, and keeps the list when a later reload fails', async () => {
+      const remoteChange = connectDataSync();
+      render(<IncomeManagementModal {...defaultProps} />);
+      await screen.findByText('Main Job');
+
+      incomeApi.getMonthlyIncomeSources.mockResolvedValue({
+        ...mockIncomeSources,
+        sources: [...mockIncomeSources.sources, { id: 3, name: 'Rebate', amount: 25, category: 'Other' }]
+      });
+      await remoteChange('income');
+      expect(await screen.findByText('Rebate')).toBeInTheDocument();
+
+      incomeApi.getMonthlyIncomeSources.mockRejectedValue(new Error('offline'));
+      await remoteChange('income');
+      expect(screen.getByText('Rebate')).toBeInTheDocument();
+      expect(screen.queryByText('Loading income sources...')).not.toBeInTheDocument();
+    });
   });
 
   describe('Rendering', () => {

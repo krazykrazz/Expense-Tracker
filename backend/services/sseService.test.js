@@ -61,8 +61,9 @@ describe('sseService — edge cases', () => {
   describe('dead client removal', () => {
     it('removes a client that throws on write and continues to other clients', async () => {
       const goodWrites = [];
+      const endBad = jest.fn();
 
-      sseService.addClient('bad', { write: () => { throw new Error('broken pipe'); } });
+      sseService.addClient('bad', { write: () => { throw new Error('broken pipe'); }, end: endBad });
       sseService.addClient('good', { write: (d) => goodWrites.push(d) });
 
       await sseService.broadcast('loan', null);
@@ -71,6 +72,8 @@ describe('sseService — edge cases', () => {
       expect(goodWrites).toHaveLength(1);
       // Bad client was removed — only good client remains
       expect(sseService.getConnectionCount()).toBe(1);
+      // and its stream ended, so the browser reconnects instead of waiting on a silent one
+      expect(endBad).toHaveBeenCalled();
     });
   });
 });

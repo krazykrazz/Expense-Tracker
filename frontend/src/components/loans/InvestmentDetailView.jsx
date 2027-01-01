@@ -9,6 +9,7 @@ import BankLinkedBadge from '../bank-import/BankLinkedBadge';
 import BankBalance from '../bank-import/BankBalance';
 import Icon from '../shared/Icon';
 import InvestmentContributions from './InvestmentContributions';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
 
 const BANK_VALUE_TITLE = 'From the bank: kept up to date after each sync until the month ends.\nEditing it keeps your value instead; deleting it lets the bank fill it again.';
 
@@ -41,34 +42,50 @@ const InvestmentDetailView = ({ investment, isOpen, onClose, onUpdate, bankAccou
   
   const [validationErrors, setValidationErrors] = useState({});
 
-  // Fetch value history when modal opens or investment changes
+  const trackHistory = useReloadTracker();
+  const loadedInvestmentIdRef = useRef(null);
+
+  // Fetch when the view opens or its investment changes. The same investment arriving again (the parent list reloaded
+  // after a change here or in another tab) reloads the history quietly and leaves the details being edited alone.
   useEffect(() => {
-    if (isOpen && investment) {
-      setInvestmentData(investment);
+    if (!isOpen || !investment) {
+      loadedInvestmentIdRef.current = null;
+      return;
+    }
+    const sameInvestment = loadedInvestmentIdRef.current === investment.id;
+    loadedInvestmentIdRef.current = investment.id;
+    setInvestmentData(investment);
+    if (!sameInvestment) {
       setInvestmentFormData({
         name: investment.name,
         type: investment.type,
         initial_value: investment.initial_value.toString()
       });
-      fetchValueHistory();
     }
+    fetchValueHistory(sameInvestment);
   }, [isOpen, investment]);
 
-  const fetchValueHistory = async () => {
+  const fetchValueHistory = async (background) => {
     if (!investment || !investment.id) return;
     
-    setLoading(true);
-    setError(null);
+    const load = trackHistory(background);
+    // `loading` also marks a save in progress, so a background reload leaves it alone
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       const data = await getValueHistory(investment.id);
+      if (!load.isLatest()) return;
       setValueHistory(data || []);
+      load.loaded();
     } catch (err) {
-      const errorMessage = err.message || 'Failed to load value history';
-      setError(errorMessage);
+      if (!load.isLatest()) return;
       logger.error('Error fetching value history:', err);
+      if (!load.quiet) setError(err.message || 'Failed to load value history');
     } finally {
-      setLoading(false);
+      if (!load.quiet && load.isLatest()) setLoading(false);
     }
   };
 

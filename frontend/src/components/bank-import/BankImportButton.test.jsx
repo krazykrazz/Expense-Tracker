@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor, act, fireEvent } from '@testing-library/react';
-import { render } from '../../test-utils/queryWrapper';
+import { render, announceSync } from '../../test-utils/queryWrapper';
 import BankImportButton from './BankImportButton';
 import { getPlaidStatus, syncBanksIfStale } from '../../services/plaidApi';
 
@@ -138,7 +138,7 @@ describe('BankImportButton inbox count badge', () => {
     await waitFor(() => expect(syncBanksIfStale).toHaveBeenCalled());
 
     getPlaidStatus.mockResolvedValue(status({ toReview: 4 }));
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
 
     await waitFor(() => expect(screen.getByTestId('bank-review-count')).toHaveTextContent('4'));
   });
@@ -229,7 +229,7 @@ describe('BankImportButton when a bank needs attention', () => {
     await screen.findByRole('button', { name: 'Bank import' });
 
     getPlaidStatus.mockResolvedValueOnce(expired);
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
 
     expect(await screen.findByTestId('bank-attention-dot')).toBeInTheDocument();
   });

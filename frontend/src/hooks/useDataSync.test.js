@@ -8,7 +8,8 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import { useDataSync } from './useDataSync';
 
 vi.mock('../utils/tabId.js', () => ({
@@ -62,6 +63,21 @@ const defaultCallbacks = {
 };
 
 // ── Tests ────────────────────────────────────────────────────────────────────
+
+describe('useDataSync catch-up', () => {
+  test('refreshes everything after a dropped stream reconnects, but not on the first connect', () => {
+    const callbacks = { ...defaultCallbacks, refreshExpenses: vi.fn() };
+    renderHook(() => useDataSync(callbacks));
+    act(() => { MockEventSource.latest().onopen(); });
+    expect(callbacks.refreshExpenses).not.toHaveBeenCalled();
+
+    act(() => { MockEventSource.latest().onerror(); });
+    act(() => { vi.advanceTimersByTime(60000); });
+    act(() => { MockEventSource.latest().onopen(); });
+
+    expect(callbacks.refreshExpenses).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('useDataSync lifecycle', () => {
   test('EventSource is constructed with API_ENDPOINTS.SYNC_EVENTS URL on mount', () => {
@@ -294,7 +310,10 @@ describe('useDataSync visibility behavior', () => {
     expect(callbacks.refreshPeople).toHaveBeenCalledTimes(1);
     expect(callbacks.refreshPaymentMethods).toHaveBeenCalledTimes(1);
 
-    expect(syncEvents).toHaveLength(6);
+    expect(syncEvents).toHaveLength(11);
+    for (const entityType of ['expense', 'budget', 'people', 'payment_method', 'invoice']) {
+      expect(syncEvents).toContain(entityType);
+    }
     expect(syncEvents).toContain('loan');
     expect(syncEvents).toContain('income');
     expect(syncEvents).toContain('investment');

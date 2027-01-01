@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { render } from '../../test-utils/queryWrapper';
 import LoanDetailView from './LoanDetailView';
 import { authAwareFetch } from '../../utils/fetchProvider';
@@ -260,6 +260,17 @@ describe('LoanDetailView integration tests', () => {
     });
   });
 
+  it('closes an open payment form and loads the other loan when the selection changes', async () => {
+    const { rerender } = render(<LoanDetailView loan={makeLoan()} isOpen onClose={() => {}} onUpdate={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Log Payment' }));
+    expect(screen.getByTestId('loan-payment-form')).toBeInTheDocument();
+
+    rerender(<LoanDetailView loan={makeLoan({ id: 3, name: 'Second Loan' })} isOpen onClose={() => {}} onUpdate={() => {}} />);
+
+    await waitFor(() => expect(getPayments).toHaveBeenCalledWith(3));
+    expect(screen.queryByTestId('loan-payment-form')).not.toBeInTheDocument();
+  });
+
   it('passes the server current balance to the ordinary-loan payment summary', async () => {
     getPayments.mockResolvedValue([{ id: 1, amount: 1.005, payment_date: '2024-02-01' }]);
     getCalculatedBalance.mockResolvedValue({ currentBalance: 1.01, totalPayments: 1.01 });
@@ -277,5 +288,20 @@ describe('LoanDetailView integration tests', () => {
     await waitFor(() => {
       expect(screen.getByTestId('loan-payment-history')).toHaveAttribute('data-current-balance', '1.01');
     });
+  });
+});
+
+describe('LoanDetailView live refresh', () => {
+  // The loans list reloads on the sync event and passes the same loan down again
+  it('reloads when its loan arrives again, without closing the form being filled in', async () => {
+    getPaymentBalanceHistory.mockResolvedValue([{ id: 1, runningBalance: 9000 }]);
+    const { rerender } = render(<LoanDetailView loan={makeLoan()} isOpen onClose={() => {}} onUpdate={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Log Payment' }));
+
+    getPaymentBalanceHistory.mockResolvedValue([{ id: 1, runningBalance: 9000 }, { id: 2, runningBalance: 8000 }]);
+    rerender(<LoanDetailView loan={makeLoan()} isOpen onClose={() => {}} onUpdate={() => {}} />);
+
+    await waitFor(() => expect(screen.getByTestId('loan-payment-history')).toHaveAttribute('data-history-count', '2'));
+    expect(screen.getByTestId('loan-payment-form')).toBeInTheDocument();
   });
 });

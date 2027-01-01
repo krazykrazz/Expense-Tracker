@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { connectDataSync } from '../../test-utils/dataSync';
 import InvestmentContributions from './InvestmentContributions';
 import { getContributions, createContribution, deleteContribution } from '../../services/investmentContributionApi';
 
@@ -22,7 +23,10 @@ describe('InvestmentContributions', () => {
     getContributions.mockResolvedValue(listed([bankRow, handRow]));
   });
 
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it('shows this year\'s and all-time totals and marks contributions recorded from the bank', async () => {
     render(<InvestmentContributions investmentId={30} />);
@@ -35,6 +39,19 @@ describe('InvestmentContributions', () => {
     expect(within(rows[0]).getByTestId('investment-contribution-bank')).toHaveAttribute('aria-label', expect.stringContaining('From the bank: Transfer out'));
     expect(within(rows[1]).queryByTestId('investment-contribution-bank')).not.toBeInTheDocument();
     expect(getContributions).toHaveBeenCalledWith(30);
+  });
+
+  it('ignores the response of the first load when a change elsewhere was answered before it', async () => {
+    let answerFirstRequest;
+    getContributions.mockReturnValueOnce(new Promise((resolve) => { answerFirstRequest = resolve; }));
+    const remoteChange = connectDataSync();
+    render(<InvestmentContributions investmentId={30} />);
+
+    await remoteChange('investment');
+    expect(await screen.findAllByTestId('investment-contribution-row')).toHaveLength(2);
+    await act(async () => { answerFirstRequest(listed([handRow])); });
+
+    expect(screen.getAllByTestId('investment-contribution-row')).toHaveLength(2);
   });
 
   it('says how to add one when there are none', async () => {

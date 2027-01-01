@@ -270,9 +270,8 @@ Past confirmed-true patterns on THIS repo:
   listened for the window `syncEvent` it dispatched. Now: `ENTITY_TYPE_ALIASES` maps them,
   `useSyncEvent` subscribes components (SummaryPanel, FinancialOverviewModal sections).
   When adding an event/entity type or a screen that shows server data, check both ends:
-  does the entity type route, and does a consumer actually refresh? Remaining stale-until-
-  reopened surfaces: loan/investment/credit-card detail views, Income/Fixed Expenses
-  editors, Budgets modal tabs, Annual Summary, Analytics Hub.
+  does the entity type route, and does a consumer actually refresh? The last stale-until-reopened
+  screens (detail views, editors, Budgets tabs, Annual Summary, Analytics Hub) were wired in P2.2.
 - **Per-service tab id plumbing was incomplete** (28 logged endpoints, e.g. loans,
   investments, credit cards, invoices, income copy, passed none), so the sending tab also
   got its own event. Fixed centrally with `utils/requestContext.js` (AsyncLocalStorage set
@@ -391,10 +390,12 @@ Past confirmed-true patterns on THIS repo:
   `updatePlaceNamesTransaction` rejects with ``new Error(`Transaction failed: ${err.message}`)``, which drops
   `err.code`, so `errorHandler` can no longer translate a constraint violation. Reject with the original error (or
   pass it as `cause` and keep `code`).
-- **SSE cleanup can leave an apparently open but unsubscribed stream** (found 2026-12, P1-E sync):
-  a keepalive `write()` returning `false` removes the client from the broadcast registry but does not close its
-  response. Backpressure is not itself a closed connection; check that a removed client reconnects. A failed
-  initial write also occurs after registration but before cleanup listeners are attached → P2.2.
+- **SSE cleanup could leave an apparently open but unsubscribed stream** (found 2026-12, P1-E sync; fixed in P2.2):
+  every path that drops a client from the broadcast registry must also end its response, or the browser never
+  reconnects. Register close/error listeners before the first write.
+- **Background reload reusing the foreground loader** (found 2026-12, P2.2): a loader that clears data, sets the
+  spinner or resets a form is wrong for a sync-driven reload. Use `useReloadTracker` so it keeps data on failure, ignores
+  overtaken responses and leaves open forms alone.
 - **`setTimeout` with a computed `NaN` delay runs at once** (found 2026-12, P1-E backup): a cleared backup time was saved
   as `''`, the next run became an invalid date, and a scheduler that re-arms itself then looped about 90 times a second.
   Validate a stored time or interval both when it is saved and when it is loaded.

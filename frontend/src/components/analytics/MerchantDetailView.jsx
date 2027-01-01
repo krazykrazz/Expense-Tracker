@@ -1,45 +1,14 @@
-import { useState, useEffect } from 'react';
 import './MerchantDetailView.css';
-import { getMerchantDetails, getMerchantTrend } from '../../services/merchantAnalyticsApi';
 import { formatCurrency, formatDate } from '../../utils/formatters';
-import { createLogger } from '../../utils/logger';
-
-const logger = createLogger('MerchantDetailView');
+import { useMerchantData } from './useMerchantData';
 
 const MerchantDetailView = ({ merchantName, period, includeFixedExpenses, isOpen, onClose, onViewExpenses }) => {
-  const [merchantDetails, setMerchantDetails] = useState(null);
-  const [trendData, setTrendData] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  // Fetch merchant details and trend data when component opens
-  useEffect(() => {
-    if (isOpen && merchantName) {
-      fetchMerchantData();
-    }
-  }, [isOpen, merchantName, period, includeFixedExpenses]);
-
-  const fetchMerchantData = async () => {
-    setLoading(true);
-    setError(null);
-
-    try {
-      // Fetch both details and trend data in parallel
-      const [detailsData, trendDataResult] = await Promise.all([
-        getMerchantDetails(merchantName, period, includeFixedExpenses),
-        getMerchantTrend(merchantName, 12, includeFixedExpenses)
-      ]);
-      
-      setMerchantDetails(detailsData);
-      setTrendData(trendDataResult || []);
-    } catch (err) {
-      const errorMessage = err.message || 'Network error. Unable to load merchant details. Please check your connection and try again.';
-      setError(errorMessage);
-      logger.error('Error fetching merchant data:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { merchantDetails, trendData, loading, error, reload, reset } = useMerchantData({
+    merchantName,
+    period,
+    includeFixedExpenses,
+    isOpen
+  });
 
   const handleViewAllExpenses = () => {
     if (onViewExpenses) {
@@ -48,11 +17,7 @@ const MerchantDetailView = ({ merchantName, period, includeFixedExpenses, isOpen
   };
 
   const handleClose = () => {
-    // Reset state
-    setMerchantDetails(null);
-    setTrendData([]);
-    setError(null);
-    
+    reset();
     onClose();
   };
 
@@ -85,7 +50,7 @@ const MerchantDetailView = ({ merchantName, period, includeFixedExpenses, isOpen
             <div>{error}</div>
             <button 
               className="merchant-detail-error-retry-button" 
-              onClick={fetchMerchantData}
+              onClick={() => reload()}
             >
               Retry
             </button>

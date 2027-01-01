@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { waitFor, act } from '@testing-library/react';
-import { renderHook } from '../test-utils/queryWrapper';
+import { renderHook, announceSync } from '../test-utils/queryWrapper';
 import { useBankAccountLinks } from './useBankAccountLinks';
 import { useInvestmentBankLinks } from './useInvestmentBankLinks';
 import { useTrackedBankAccounts } from './useTrackedBankAccounts';
@@ -78,7 +78,7 @@ describe('useBankAccountLinks', () => {
     const { result } = renderHook(() => useBankAccountLinks());
     await waitFor(() => expect(getBankConnections).toHaveBeenCalledTimes(1));
 
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
     await waitFor(() => expect(result.current.size).toBe(1));
     await act(async () => { failFirst(new Error('offline')); });
 
@@ -135,7 +135,7 @@ describe('useInvestmentBankLinks (spec 4.1a)', () => {
     expect(result.current.size).toBe(0);
 
     getBankConnections.mockResolvedValue({ items: investmentItems });
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
 
     await waitFor(() => expect(result.current.size).toBe(2));
   });

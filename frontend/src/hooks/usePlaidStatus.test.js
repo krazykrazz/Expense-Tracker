@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { waitFor, act } from '@testing-library/react';
-import { renderHook } from '../test-utils/queryWrapper';
+import { renderHook, announceSync } from '../test-utils/queryWrapper';
 import { usePlaidStatus, banksNeedingAttention, banksWithStaleData } from './usePlaidStatus';
 import { getPlaidStatus } from '../services/plaidApi';
 
@@ -34,7 +34,7 @@ describe('usePlaidStatus', () => {
 
     const flagged = { enabled: true, needsAttention: [{ id: 1, institutionName: 'CIBC', status: 'needs_login' }] };
     getPlaidStatus.mockResolvedValueOnce(flagged);
-    act(() => { window.dispatchEvent(new CustomEvent('syncEvent', { detail: { entityType: 'plaid' } })); });
+    act(() => announceSync('plaid'));
 
     await waitFor(() => expect(result.current[0]).toEqual(flagged));
   });

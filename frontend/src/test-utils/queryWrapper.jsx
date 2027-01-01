@@ -6,6 +6,9 @@ import React from 'react';
 import { render as baseRender, renderHook as baseRenderHook } from '@testing-library/react';
 import { QueryProvider } from '../queries/QueryProvider';
 import { createQueryClient } from '../queries/queryClient';
+import { announceSyncChange } from '../queries/announceSyncChange';
+
+let latestClient;
 
 export const createTestQueryClient = () => createQueryClient({ retry: false });
 
@@ -13,7 +16,8 @@ export const createQueryWrapper = (client = createTestQueryClient()) =>
   ({ children }) => <QueryProvider client={client}>{children}</QueryProvider>;
 
 const withQuery = ({ wrapper: Inner, ...options } = {}) => {
-  const Query = createQueryWrapper();
+  latestClient = createTestQueryClient();
+  const Query = createQueryWrapper(latestClient);
   const wrapper = Inner
     ? ({ children }) => <Query><Inner>{children}</Inner></Query>
     : Query;
@@ -23,3 +27,6 @@ const withQuery = ({ wrapper: Inner, ...options } = {}) => {
 export const render = (ui, options) => baseRender(ui, withQuery(options));
 
 export const renderHook = (hook, options) => baseRenderHook(hook, withQuery(options));
+
+/** What useDataSync does when another tab changes data, for the latest render / renderHook. */
+export const announceSync = (entityType) => announceSyncChange(latestClient, entityType);

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
 vi.mock('../../services/investmentValueApi', () => ({
@@ -53,6 +53,18 @@ describe('InvestmentDetailView bank balance (spec 4.1a)', () => {
     expect(await screen.findByTestId('bank-balance')).toHaveTextContent('(may be out of date)');
   });
 
+  it('loads the history of the newly selected investment', async () => {
+    const { rerender } = render(<InvestmentDetailView investment={investment} isOpen onClose={() => {}} />);
+    await screen.findByText('Investment Summary');
+    expect(getValueHistory).toHaveBeenCalledTimes(1);
+
+    rerender(<InvestmentDetailView investment={{ ...investment, id: 2, name: 'Second Fund' }} isOpen onClose={() => {}} />);
+
+    await screen.findByText('Investment Summary');
+    expect(getValueHistory).toHaveBeenLastCalledWith(2);
+    expect(screen.getByRole('heading', { name: /Second Fund/ })).toBeInTheDocument();
+  });
+
   it('sums several linked accounts into one balance', async () => {
     render(<InvestmentDetailView
       investment={investment}
@@ -77,6 +89,21 @@ describe('InvestmentDetailView value history from the bank (spec 4.1b)', () => {
     expect(icons).toHaveLength(1);
     expect(icons[0].closest('tr')).toHaveTextContent('$188,130.49');
     expect(icons[0]).toHaveAttribute('title', expect.stringContaining('From the bank'));
+  });
+});
+
+describe('InvestmentDetailView live refresh', () => {
+  // The investments list reloads on the sync event and passes the same investment down again
+  it('reloads when its investment arrives again', async () => {
+    const { rerender } = render(<InvestmentDetailView investment={investment} isOpen onClose={() => {}} />);
+    await screen.findByText('Investment Summary');
+
+    getValueHistory.mockResolvedValue([
+      { id: 3, investment_id: 1, year: 2026, month: 10, value: 199999.99, source: 'manual', valueChange: 0, percentageChange: 0 }
+    ]);
+    rerender(<InvestmentDetailView investment={{ ...investment }} isOpen onClose={() => {}} />);
+
+    expect((await screen.findAllByText('$199,999.99')).length).toBeGreaterThan(0);
   });
 });
 

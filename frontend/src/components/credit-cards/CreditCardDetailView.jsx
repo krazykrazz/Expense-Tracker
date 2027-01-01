@@ -12,6 +12,8 @@ import { CardBankBalanceLine, CardBankBalanceCauses, CardBankLimitAction } from 
 import CardCycleChecks from '../bank-import/CardCycleChecks';
 import CardPaymentBankBadge from '../bank-import/CardPaymentBankBadge';
 import { useCardBalanceChecks } from '../../hooks/useCardBalanceChecks';
+import { useReloadTracker } from '../../hooks/useReloadTracker';
+import { useSyncReload } from '../../hooks/useSyncEvent';
 import './CreditCardDetailView.css';
 import '../financial/FinancialOverviewModal.css';
 
@@ -97,21 +99,25 @@ const CreditCardDetailView = ({
 
   // Fetch all data via unified endpoint. Only the newest request may update the view, so a slow response for a
   // card that was closed or switched away can't overwrite the current one.
-  const fetchIdRef = useRef(0);
-  useEffect(() => () => { fetchIdRef.current += 1; }, []);
+  const trackCard = useReloadTracker();
+  // A response still in flight at unmount is dropped
+  useEffect(() => () => { trackCard(); }, [trackCard]);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (background) => {
     if (!paymentMethodId) return;
 
-    const fetchId = ++fetchIdRef.current;
-    const isLatest = () => fetchId === fetchIdRef.current;
-    setLoading(true);
-    setError(null);
-    setPartialErrors([]);
+    const load = trackCard(background);
+    if (!load.quiet) {
+      setLoading(true);
+      setError(null);
+      setPartialErrors([]);
+    }
 
     try {
       const data = await getCreditCardDetail(paymentMethodId);
-      if (!isLatest()) return;
+      if (!load.isLatest()) return;
+      // A failed section comes back empty, so a background reload with one keeps everything on screen
+      if (load.quiet && data.errors?.length) return;
 
       setPaymentMethod(data.cardDetails);
       setPayments(data.payments || []);
@@ -120,17 +126,20 @@ const CreditCardDetailView = ({
       setUnifiedBillingCycles(data.billingCycles || []);
 
       // Show non-blocking warnings for partial failures
-      if (data.errors && data.errors.length > 0) {
-        setPartialErrors(data.errors);
-      }
+      setPartialErrors(data.errors || []);
+      load.loaded();
     } catch (err) {
-      if (!isLatest()) return;
+      if (!load.isLatest()) return;
       logger.error('Failed to fetch credit card data:', err);
-      setError(err.message || 'Failed to load credit card details');
+      if (!load.quiet) setError(err.message || 'Failed to load credit card details');
     } finally {
-      if (isLatest()) setLoading(false);
+      if (load.isLatest()) setLoading(false);
     }
-  }, [paymentMethodId]);
+  }, [paymentMethodId, trackCard]);
+
+  useSyncReload(['credit_card', 'expense', 'payment_method', 'plaid'], () => {
+    if (isOpen) fetchData(true);
+  });
 
   // Fetch data when modal opens
   useEffect(() => {

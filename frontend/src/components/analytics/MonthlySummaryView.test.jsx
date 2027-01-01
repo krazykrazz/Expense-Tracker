@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { connectDataSync } from '../../test-utils/dataSync';
 
 vi.mock('../../services/analyticsApi', () => ({
   getMonthlySummary: vi.fn(),
@@ -76,6 +77,19 @@ describe('MonthlySummaryView', () => {
     // Section titles
     expect(screen.getByText('Top Categories')).toBeInTheDocument();
     expect(screen.getByText('Top Merchants')).toBeInTheDocument();
+  });
+
+  it('reloads when the data changes elsewhere', async () => {
+    getMonthlySummary.mockResolvedValue(fullData);
+    const remoteChange = connectDataSync();
+    render(<MonthlySummaryView year={2025} month={1} />);
+    await screen.findByText('Costco');
+
+    getMonthlySummary.mockResolvedValue({ ...fullData, topMerchants: [{ merchant: 'Corner Shop', total: 12 }] });
+    await remoteChange('expense');
+
+    expect(await screen.findByText('Corner Shop')).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it('should show error state with retry button', async () => {

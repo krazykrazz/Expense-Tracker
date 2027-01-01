@@ -163,7 +163,7 @@ const AutoLogPrompt = ({
             The payment will be recorded with a note indicating it was auto-logged from this fixed expense.
           </p>
 
-          {failure?.fixedExpenseId === currentSuggestion.fixedExpenseId && (
+          {failure && failure.fixedExpenseId === currentSuggestion.fixedExpenseId && (
             <div className="auto-log-prompt-error" role="alert">
               {failure.message}
             </div>

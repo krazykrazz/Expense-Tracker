@@ -2,23 +2,29 @@ import { createContext, useContext, useState, useMemo, useCallback } from 'react
 import { CATEGORIES } from '../utils/constants';
 import { formatLocalDate } from '../utils/formatters';
 import { createLogger } from '../utils/logger';
+import { usePaymentMethodLabels } from '../queries/paymentMethods';
 
 const logger = createLogger('FilterContext');
 
 const FilterContext = createContext(null);
+
+const NO_METHOD = { id: null, display_name: '' };
 
 /**
  * FilterProvider - Manages all filter and view mode state
  * 
  * @param {Object} props
  * @param {React.ReactNode} props.children - Child components
- * @param {string[]} props.paymentMethods - Available payment methods for validation
  */
-export function FilterProvider({ children, paymentMethods = [] }) {
+export function FilterProvider({ children }) {
+  const paymentMethods = usePaymentMethodLabels();
+
   // Filter state
   const [searchText, setSearchText] = useState('');
   const [filterType, setFilterType] = useState('');
-  const [filterMethod, setFilterMethod] = useState('');
+  const [chosenMethod, setChosenMethod] = useState(NO_METHOD);
+  // Follows the method when it is renamed while chosen
+  const filterMethod = paymentMethods.find(({ id }) => id === chosenMethod.id)?.display_name ?? chosenMethod.display_name;
   const [filterYear, setFilterYear] = useState('');
   const [filterInsurance, setFilterInsurance] = useState('');
   // Inclusive YYYY-MM-DD bounds; an empty end means "through today"
@@ -71,14 +77,15 @@ export function FilterProvider({ children, paymentMethods = [] }) {
     setFilterType(type);
   }, []);
 
-  // Handler: filterMethod change with validation
-  const handleFilterMethodChange = useCallback((method) => {
-    if (method && paymentMethods.length > 0 && !paymentMethods.includes(method)) {
-      logger.warn(`Invalid payment method selected: ${method}. Resetting to empty.`);
-      setFilterMethod('');
+  // Handler: filterMethod change with validation (any method is accepted until the methods have loaded)
+  const handleFilterMethodChange = useCallback((name) => {
+    const method = paymentMethods.find(({ display_name }) => display_name === name);
+    if (name && paymentMethods.length > 0 && !method) {
+      logger.warn(`Invalid payment method selected: ${name}. Resetting to empty.`);
+      setChosenMethod(NO_METHOD);
       return;
     }
-    setFilterMethod(method);
+    setChosenMethod(method ?? { id: null, display_name: name });
   }, [paymentMethods]);
 
   // Handler: filterYear change
@@ -102,7 +109,7 @@ export function FilterProvider({ children, paymentMethods = [] }) {
   const handleClearFilters = useCallback(() => {
     setSearchText('');
     setFilterType('');
-    setFilterMethod('');
+    setChosenMethod(NO_METHOD);
     setFilterYear('');
     setFilterInsurance('');
     setFilterStartDate('');
@@ -113,7 +120,7 @@ export function FilterProvider({ children, paymentMethods = [] }) {
   const handleReturnToMonthlyView = useCallback(() => {
     setSearchText('');
     setFilterType('');
-    setFilterMethod('');
+    setChosenMethod(NO_METHOD);
     setFilterYear('');
     setFilterInsurance('');
     setFilterStartDate('');

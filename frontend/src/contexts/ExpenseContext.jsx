@@ -4,11 +4,27 @@ import { useFilterContext } from './FilterContext';
 import { authAwareFetch } from '../utils/fetchProvider';
 import { getTodayLocalDate } from '../utils/formatters';
 import { useSyncEvent } from '../hooks/useSyncEvent';
+import { usePaymentMethodLabels } from '../queries/paymentMethods';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('ExpenseContext');
 
 const ExpenseContext = createContext(null);
+
+/**
+ * Loaded expenses carry their payment method's name. Renaming a method changes it on the server without an expense
+ * event, so show the current name: otherwise the list keeps the old one and filtering by the new one finds nothing.
+ */
+function useCurrentMethodNames(expenses) {
+  const methods = usePaymentMethodLabels();
+  return useMemo(() => {
+    const names = new Map(methods.map(({ id, display_name }) => [id, display_name]));
+    const currentName = (expense) => names.get(expense.payment_method_id) ?? expense.method;
+    return expenses.some((expense) => currentName(expense) !== expense.method)
+      ? expenses.map((expense) => (currentName(expense) === expense.method ? expense : { ...expense, method: currentName(expense) }))
+      : expenses;
+  }, [expenses, methods]);
+}
 
 /**
  * ExpenseProvider - Manages expense data, fetching, CRUD, and filtering
@@ -22,7 +38,8 @@ export function ExpenseProvider({ children }) {
   } = useFilterContext();
 
   // Core expense state
-  const [expenses, setExpenses] = useState([]);
+  const [loadedExpenses, setExpenses] = useState([]);
+  const expenses = useCurrentMethodNames(loadedExpenses);
   const [loading, setLoading] = useState(false);
   // True once the first fetch has settled (success or error)
   const [hasLoaded, setHasLoaded] = useState(false);

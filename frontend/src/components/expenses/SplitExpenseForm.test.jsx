@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { createTestQueryClient, render } from '../../test-utils/queryWrapper';
+import { queryKeys } from '../../queries/keys';
 
 vi.mock('../../services/expenseApi', () => ({
   createSplitExpenses: vi.fn(),
@@ -21,6 +23,7 @@ vi.mock('./ExpenseForm', () => ({
 }));
 
 import { createSplitExpenses } from '../../services/expenseApi';
+import { getActivePaymentMethods, getPaymentMethod } from '../../services/paymentMethodApi';
 import SplitExpenseForm from './SplitExpenseForm';
 import NewExpense from './NewExpense';
 
@@ -46,6 +49,28 @@ describe('SplitExpenseForm', () => {
     expect(screen.getByLabelText('Place')).toHaveValue('Costco');
     expect(screen.getByLabelText('Category 1 *')).toHaveValue('Groceries');
     await waitFor(() => expect(screen.getByLabelText('Payment Method *')).toHaveValue('4'));
+  });
+
+  it('keeps the method chosen in the expense form when it is no longer active', async () => {
+    getPaymentMethod.mockResolvedValueOnce({ id: 8, display_name: 'Old Card', type: 'credit_card', is_active: 0 });
+    await renderSplit({ initial: { ...initial, payment_method_id: 8 } });
+
+    await screen.findByRole('option', { name: 'Old Card (inactive)' });
+    expect(screen.getByLabelText('Payment Method *')).toHaveDisplayValue('Old Card (inactive)');
+  });
+
+  it('does not start with a method from an earlier form that could not be checked again', async () => {
+    const client = createTestQueryClient();
+    client.setQueryData(queryKeys.paymentMethods.active(), [{ id: 1, display_name: 'Cash', type: 'cash' }]);
+    await client.invalidateQueries({ queryKey: queryKeys.paymentMethods.all });
+    getActivePaymentMethods.mockRejectedValueOnce(new Error('offline'));
+    render(
+      <SplitExpenseForm initial={{ ...initial, payment_method_id: null }} onBack={vi.fn()} onExpensesAdded={vi.fn()} />,
+      { client }
+    );
+    await waitFor(() => expect(client.getQueryState(queryKeys.paymentMethods.active()).status).toBe('error'));
+
+    expect(screen.getByLabelText('Payment Method *')).toHaveValue('');
   });
 
   it('saves only when the parts add up to the receipt total, and says what is left', async () => {

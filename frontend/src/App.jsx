@@ -32,13 +32,13 @@ import { API_ENDPOINTS } from './config';
 import { authAwareFetch } from './utils/fetchProvider';
 import { changelogEntries } from './utils/changelog';
 import { CATEGORIES } from './utils/constants';
-import { getPaymentMethods } from './services/paymentMethodApi';
 import { FilterProvider, useFilterContext } from './contexts/FilterContext';
 import { ExpenseProvider, useExpenseContext } from './contexts/ExpenseContext';
 import { ModalProvider, useModalContext } from './contexts/ModalContext';
 import { SharedDataProvider, useSharedDataContext } from './contexts/SharedDataContext';
 import { AuthProvider, useAuthContext } from './contexts/AuthContext';
 import { QueryProvider } from './queries/QueryProvider';
+import { usePaymentMethodNames } from './queries/paymentMethods';
 import LoginScreen from './components/system/LoginScreen';
 import UserMenu from './components/system/UserMenu';
 import BankImportButton from './components/bank-import/BankImportButton';
@@ -52,48 +52,18 @@ const logger = createLogger('App');
 const THEME_COLORS = { light: '#ffffff', dark: '#020617' };
 
 function App() {
-  // Payment methods state - needed as prop for FilterProvider
-  const [paymentMethods, setPaymentMethods] = useState([]);
-  const [paymentMethodsRefreshTrigger, setPaymentMethodsRefreshTrigger] = useState(0);
-
-  // Fetch payment methods for global filtering (includes inactive for historical data)
-  useEffect(() => {
-    let isMounted = true;
-
-    const fetchPaymentMethodsData = async () => {
-      try {
-        const methods = await getPaymentMethods();
-        if (isMounted) {
-          setPaymentMethods(methods.map(m => m.display_name) || []);
-        }
-      } catch (err) {
-        if (isMounted) {
-          logger.error('Error fetching payment methods:', err);
-        }
-      }
-    };
-
-    fetchPaymentMethodsData();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [paymentMethodsRefreshTrigger]);
-
   return (
     <ErrorBoundary name="AppShell">
       <AuthProvider>
         <AuthGate>
           {/* Inside the gate, so logging out discards everything the session cached */}
           <QueryProvider>
-            <FilterProvider paymentMethods={paymentMethods}>
+            <FilterProvider>
               <ExpenseProvider>
                 <ModalProvider>
-                  <SharedDataBridge
-                    onPaymentMethodsUpdate={() => {
-                      setPaymentMethodsRefreshTrigger(prev => prev + 1);
-                    }}
-                  />
+                  <SharedDataProvider>
+                    <AppContent />
+                  </SharedDataProvider>
                 </ModalProvider>
               </ExpenseProvider>
             </FilterProvider>
@@ -125,27 +95,7 @@ function AuthGate({ children }) {
   return children;
 }
 
-/**
- * SharedDataBridge - Bridge component that reads selectedYear/selectedMonth
- * from FilterContext and passes them as props to SharedDataProvider.
- * 
- * This is needed because SharedDataProvider needs year/month for budget fetching,
- * but those values come from FilterContext which is above SharedDataProvider
- * in the component tree.
- */
-function SharedDataBridge({ onPaymentMethodsUpdate }) {
-  const { selectedYear, selectedMonth } = useFilterContext();
-
-  return (
-    <SharedDataProvider selectedYear={selectedYear} selectedMonth={selectedMonth}>
-      <AppContent
-        onPaymentMethodsUpdate={onPaymentMethodsUpdate}
-      />
-    </SharedDataProvider>
-  );
-}
-
-function AppContent({ onPaymentMethodsUpdate }) {
+function AppContent() {
   // Warm the two heaviest modals once the page is idle so the first open doesn't wait on a chunk download
   useEffect(() => {
     const prefetch = () => { loadFinancialOverviewModal().catch(() => {}); loadAnnualSummary().catch(() => {}); };
@@ -233,12 +183,12 @@ function AppContent({ onPaymentMethodsUpdate }) {
 
   // Consume shared data from context (Phase 4 - SharedDataContext)
   const {
-    paymentMethods,
     people,
     refreshBudgets,
     refreshPeople,
-    refreshPaymentMethods,
   } = useSharedDataContext();
+
+  const paymentMethods = usePaymentMethodNames();
 
   // Container update detection — captures baseline version on init, checks on SSE reconnect
   const { showBanner, newVersion, dismissBanner, onSseReconnect } = useContainerUpdateCheck();
@@ -258,7 +208,6 @@ function AppContent({ onPaymentMethodsUpdate }) {
     refreshExpenses,
     refreshBudgets: refreshBudgetsAndSummary,
     refreshPeople,
-    refreshPaymentMethods,
     onReconnect: onSseReconnect,
     getAccessToken,
     isPasswordRequired,
@@ -675,7 +624,6 @@ function AppContent({ onPaymentMethodsUpdate }) {
           year={selectedYear}
           month={selectedMonth}
           onUpdate={triggerRefresh}
-          onPaymentMethodsUpdate={onPaymentMethodsUpdate}
           initialTab={financialOverviewInitialTab}
         />
         </ErrorBoundary>

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
+import { queryKeys } from '../../queries/keys';
+import { connectDataSync } from '../../test-utils/dataSync';
 import {
   createExpenseApiMock,
   createPaymentMethodApiMock,
@@ -104,6 +107,7 @@ describe('ExpenseForm - Edit Mode with Backend Data Formats', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
     
     global.fetch.mockImplementation((url) => {
       if (url.includes('/api/categories')) {
@@ -140,6 +144,65 @@ describe('ExpenseForm - Edit Mode with Backend Data Formats', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('keeps the posted date when the expense was paid with a credit card that is now inactive', async () => {
+    paymentMethodApi.getPaymentMethod.mockResolvedValue({ id: 9, display_name: 'Old Card', type: 'credit_card', is_active: 0 });
+    expenseApi.updateExpense.mockResolvedValue({ id: 124 });
+    render(<ExpenseForm expense={{
+      id: 124, date: '2025-01-10', posted_date: '2025-01-13', place: 'Corner Shop', amount: 20, type: 'Groceries', payment_method_id: 9
+    }} />);
+    await screen.findByRole('option', { name: 'Old Card (inactive)' });
+
+    fireEvent.click(screen.getByRole('button', { name: /update expense/i }));
+
+    await waitFor(() => expect(expenseApi.updateExpense).toHaveBeenCalled());
+    expect(expenseApi.updateExpense.mock.calls[0][1]).toMatchObject({ payment_method_id: 9, posted_date: '2025-01-13' });
+  });
+
+  it('keeps the posted date when the inactive credit card cannot be looked up', async () => {
+    paymentMethodApi.getPaymentMethod.mockRejectedValue(new Error('offline'));
+    expenseApi.updateExpense.mockResolvedValue({ id: 124 });
+    render(<ExpenseForm expense={{
+      id: 124, date: '2025-01-10', posted_date: '2025-01-13', place: 'Corner Shop', amount: 20, type: 'Groceries',
+      payment_method_id: 9, method: 'Old Card'
+    }} />);
+    await waitFor(() => expect(screen.getByLabelText(/^Payment Method/)).toHaveDisplayValue('Old Card'));
+
+    fireEvent.click(screen.getByRole('button', { name: /update expense/i }));
+
+    await waitFor(() => expect(expenseApi.updateExpense).toHaveBeenCalled());
+    expect(expenseApi.updateExpense.mock.calls[0][1]).toMatchObject({ payment_method_id: 9, posted_date: '2025-01-13' });
+  });
+
+  it('does not start a new expense with a last-used method that was deactivated since the previous form', async () => {
+    localStorage.setItem('expense-tracker-last-payment-method-id', '2');
+    const { client } = connectDataSync();
+    client.setQueryData(queryKeys.paymentMethods.active(), [
+      { id: 1, display_name: 'Cash', type: 'cash' }, { id: 2, display_name: 'Visa', type: 'credit_card' }
+    ]);
+    await client.invalidateQueries({ queryKey: queryKeys.paymentMethods.all });
+    paymentMethodApi.getActivePaymentMethods.mockResolvedValue([{ id: 1, display_name: 'Cash', type: 'cash' }]);
+
+    render(<ExpenseForm />, { client });
+
+    await waitFor(() => expect(screen.getByLabelText(/^Payment Method/)).toHaveValue('1'));
+    localStorage.clear();
+  });
+
+  it('leaves the choice to the user when the methods of the previous form could not be checked again', async () => {
+    const { client } = connectDataSync();
+    client.setQueryData(queryKeys.paymentMethods.active(), [{ id: 1, display_name: 'Cash', type: 'cash' }]);
+    await client.invalidateQueries({ queryKey: queryKeys.paymentMethods.all });
+    paymentMethodApi.getActivePaymentMethods.mockRejectedValue(new Error('offline'));
+
+    render(<ExpenseForm />, { client });
+    await waitFor(() => expect(client.getQueryState(queryKeys.paymentMethods.active()).status).toBe('error'));
+
+    const method = screen.getByLabelText(/^Payment Method/);
+    expect(method).toHaveValue('');
+    fireEvent.change(method, { target: { value: '1' } });
+    expect(method).toHaveValue('1');
   });
 
   /**

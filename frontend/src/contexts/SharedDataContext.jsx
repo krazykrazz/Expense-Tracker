@@ -1,8 +1,8 @@
 import { createContext, useContext, useState, useCallback, useMemo, useEffect } from 'react';
-import { getPaymentMethods } from '../services/paymentMethodApi';
 import { getPeople } from '../services/peopleApi';
 import { getBudgets } from '../services/budgetApi';
 import { createLogger } from '../utils/logger';
+import { useFilterContext } from './FilterContext';
 
 const logger = createLogger('SharedDataContext');
 
@@ -10,15 +10,12 @@ const SharedDataContext = createContext(null);
 
 /**
  * SharedDataProvider - Manages shared data fetching state
- * (payment methods, people, budgets)
+ * (people, budgets)
  *
- * Independent of FilterContext, ExpenseContext, and ModalContext.
- * Nested inside ModalProvider for component tree access.
+ * Needs a FilterProvider above it: budgets are fetched for the selected month.
  */
-export function SharedDataProvider({ children, selectedYear, selectedMonth }) {
-  // Payment methods state
-  const [paymentMethods, setPaymentMethods] = useState([]);
-  const [paymentMethodsRefreshTrigger, setPaymentMethodsRefreshTrigger] = useState(0);
+export function SharedDataProvider({ children }) {
+  const { selectedYear, selectedMonth } = useFilterContext();
 
   // People state
   const [people, setPeople] = useState([]);
@@ -27,28 +24,6 @@ export function SharedDataProvider({ children, selectedYear, selectedMonth }) {
   // Budgets state
   const [budgets, setBudgets] = useState([]);
   const [budgetRefreshTrigger, setBudgetRefreshTrigger] = useState(0);
-
-  // --- Payment Methods Fetching ---
-  useEffect(() => {
-    let isMounted = true;
-
-    const fetchPaymentMethodsData = async () => {
-      try {
-        const methods = await getPaymentMethods();
-        if (isMounted) {
-          setPaymentMethods(methods.map(m => m.display_name) || []);
-        }
-      } catch (err) {
-        if (isMounted) {
-          logger.error('Error fetching payment methods:', err);
-        }
-      }
-    };
-
-    fetchPaymentMethodsData();
-
-    return () => { isMounted = false; };
-  }, [paymentMethodsRefreshTrigger]);
 
   // --- People Fetching ---
   useEffect(() => {
@@ -105,16 +80,11 @@ export function SharedDataProvider({ children, selectedYear, selectedMonth }) {
   }, []);
 
   // --- Callbacks ---
-  const refreshPaymentMethods = useCallback(() => setPaymentMethodsRefreshTrigger(prev => prev + 1), []);
   const refreshPeople = useCallback(() => setPeopleRefreshTrigger(prev => prev + 1), []);
   const refreshBudgets = useCallback(() => setBudgetRefreshTrigger(prev => prev + 1), []);
 
   // --- Context Value ---
   const value = useMemo(() => ({
-    // Payment Methods
-    paymentMethods,
-    refreshPaymentMethods,
-
     // People
     people,
     refreshPeople,
@@ -123,8 +93,6 @@ export function SharedDataProvider({ children, selectedYear, selectedMonth }) {
     budgets,
     refreshBudgets,
   }), [
-    paymentMethods,
-    refreshPaymentMethods,
     people,
     refreshPeople,
     budgets,

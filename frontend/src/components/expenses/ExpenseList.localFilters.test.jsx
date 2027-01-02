@@ -9,7 +9,8 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import ExpenseList from './ExpenseList';
 
 // Mock fetch globally
@@ -141,10 +142,10 @@ describe('ExpenseList - Local Filtering (Monthly View)', () => {
     expect(categorySelect.value).toBe('Groceries');
 
     // Change payment method filter (using smart filter encoding)
-    fireEvent.change(paymentMethodSelect, { target: { value: 'method:Debit' } });
+    fireEvent.change(paymentMethodSelect, { target: { value: 'method:2' } });
 
     // Verify the select value changed locally
-    expect(paymentMethodSelect.value).toBe('method:Debit');
+    expect(paymentMethodSelect.value).toBe('method:2');
 
     // Verify no parent callbacks were called (filters are local only)
     // This is the key test - local filters should NOT trigger parent state changes
@@ -222,7 +223,7 @@ describe('ExpenseList - Local Filtering (Monthly View)', () => {
 
     // Apply payment method filter for "Debit" using smart filter encoding
     const paymentMethodSelect = container.querySelector('.smart-method-filter');
-    fireEvent.change(paymentMethodSelect, { target: { value: 'method:Debit' } });
+    fireEvent.change(paymentMethodSelect, { target: { value: 'method:2' } });
 
     // Wait for filter to apply
     await waitFor(() => {
@@ -269,7 +270,7 @@ describe('ExpenseList - Local Filtering (Monthly View)', () => {
 
     // Apply payment method filter for "VISA" using smart filter encoding
     const paymentMethodSelect = container.querySelector('.smart-method-filter');
-    fireEvent.change(paymentMethodSelect, { target: { value: 'method:VISA' } });
+    fireEvent.change(paymentMethodSelect, { target: { value: 'method:3' } });
 
     // Wait for filters to apply
     await waitFor(() => {
@@ -315,7 +316,7 @@ describe('ExpenseList - Local Filtering (Monthly View)', () => {
     const paymentMethodSelect = container.querySelector('.smart-method-filter');
     
     fireEvent.change(categorySelect, { target: { value: 'Groceries' } });
-    fireEvent.change(paymentMethodSelect, { target: { value: 'method:Debit' } });
+    fireEvent.change(paymentMethodSelect, { target: { value: 'method:2' } });
 
     // Wait for clear button to appear
     await waitFor(() => {

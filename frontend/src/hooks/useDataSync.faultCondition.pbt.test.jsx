@@ -77,7 +77,6 @@ describe('Property 1 — Fault Condition: Double Fetch', () => {
           const refreshExpenses = vi.fn();
           const refreshBudgets = vi.fn();
           const refreshPeople = vi.fn();
-          const refreshPaymentMethods = vi.fn();
 
           // Track expensesUpdated window events
           const expensesUpdatedEvents = [];
@@ -85,7 +84,7 @@ describe('Property 1 — Fault Condition: Double Fetch', () => {
           window.addEventListener('expensesUpdated', listener);
 
           const { unmount } = renderHook(() =>
-            useDataSync({ refreshExpenses, refreshBudgets, refreshPeople, refreshPaymentMethods })
+            useDataSync({ refreshExpenses, refreshBudgets, refreshPeople })
           );
 
           const es = MockEventSource.latest();
@@ -145,7 +144,6 @@ describe('Property 1 — Fault Condition: Callback Stability', () => {
             refreshExpenses: vi.fn(),
             refreshBudgets: vi.fn(),
             refreshPeople: vi.fn(),
-            refreshPaymentMethods: vi.fn(),
           });
 
           let currentCallbacks = makeCallbacks();
@@ -191,10 +189,8 @@ describe('Property 1 — Fault Condition: Callback Stability', () => {
             expect(currentCallbacks.refreshBudgets).toHaveBeenCalledTimes(1);
           } else if (entityType === 'people') {
             expect(currentCallbacks.refreshPeople).toHaveBeenCalledTimes(1);
-          } else if (entityType === 'payment_method') {
-            expect(currentCallbacks.refreshPaymentMethods).toHaveBeenCalledTimes(1);
           }
-          // For window event types (loan, income, investment, fixed_expense),
+          // For window event types (payment_method, loan, income, investment, fixed_expense),
           // the routing doesn't depend on callback identity, so skip assertion.
 
           unmount();
@@ -220,11 +216,10 @@ describe('Property 1 — Fault Condition: Toast Isolation', () => {
           const refreshExpenses = vi.fn();
           const refreshBudgets = vi.fn();
           const refreshPeople = vi.fn();
-          const refreshPaymentMethods = vi.fn();
 
           const { result, unmount } = renderHook(() => {
             hookRenderCount++;
-            return useDataSync({ refreshExpenses, refreshBudgets, refreshPeople, refreshPaymentMethods });
+            return useDataSync({ refreshExpenses, refreshBudgets, refreshPeople });
           });
 
           const es = MockEventSource.latest();

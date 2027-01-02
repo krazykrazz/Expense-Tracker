@@ -69,15 +69,13 @@ const ALL_ENTITY_TYPES = [
   'loan', 'income', 'investment', 'fixed_expense', 'credit_card',
 ];
 
-const CONTEXT_ENTITY_TYPES = ['expense', 'budget', 'people', 'payment_method'];
-const WINDOW_EVENT_ENTITY_TYPES = ['loan', 'income', 'investment', 'fixed_expense', 'credit_card'];
+const CONTEXT_ENTITY_TYPES = ['expense', 'budget', 'people'];
+const WINDOW_EVENT_ENTITY_TYPES = ['payment_method', 'loan', 'income', 'investment', 'fixed_expense', 'credit_card'];
 
 const CALLBACK_MAP = {
   expense: 'refreshExpenses',
   budget: 'refreshBudgets',
-  people: 'refreshPeople',
-  payment_method: 'refreshPaymentMethods',
-};
+  people: 'refreshPeople',};
 
 const EXPECTED_TOAST_LABELS = {
   expense: '↻ Expenses updated',
@@ -98,7 +96,6 @@ function buildCallbacks() {
     refreshExpenses: vi.fn(),
     refreshBudgets: vi.fn(),
     refreshPeople: vi.fn(),
-    refreshPaymentMethods: vi.fn(),
   };
 }
 
@@ -184,7 +181,6 @@ describe('Property 2a — Entity Routing', () => {
           expect(callbacks.refreshExpenses).not.toHaveBeenCalled();
           expect(callbacks.refreshBudgets).not.toHaveBeenCalled();
           expect(callbacks.refreshPeople).not.toHaveBeenCalled();
-          expect(callbacks.refreshPaymentMethods).not.toHaveBeenCalled();
 
           window.removeEventListener('syncEvent', listener);
           unmount();
@@ -223,7 +219,6 @@ describe('Property 2b — Self-Update Suppression', () => {
           expect(callbacks.refreshExpenses).not.toHaveBeenCalled();
           expect(callbacks.refreshBudgets).not.toHaveBeenCalled();
           expect(callbacks.refreshPeople).not.toHaveBeenCalled();
-          expect(callbacks.refreshPaymentMethods).not.toHaveBeenCalled();
 
           // Zero window events
           expect(dispatchedEvents).toHaveLength(0);

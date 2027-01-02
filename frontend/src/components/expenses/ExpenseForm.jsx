@@ -93,12 +93,23 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
   const {
     paymentMethods,
     loading: paymentMethodsLoading,
+    canPickDefault: canPickDefaultMethod,
     error: paymentMethodsError,
-    inactivePaymentMethod: editingInactivePaymentMethod,
+    inactivePaymentMethod,
     getLastUsedId,
     saveLastUsed,
     defaultPaymentMethodId,
-  } = usePaymentMethods({ expensePaymentMethodId: expense?.payment_method_id || null });
+  } = usePaymentMethods({
+    expensePaymentMethodId: expense?.payment_method_id || null,
+    selectedPaymentMethodId: formData.payment_method_id || null
+  });
+
+  const selectedPaymentMethod = paymentMethods.find(pm => pm.id === formData.payment_method_id) || inactivePaymentMethod;
+  // The expense's own method, inactive and impossible to look up right now: saving must still keep it
+  const holdsUnknownMethod = Boolean(expense?.payment_method_id)
+    && !selectedPaymentMethod && formData.payment_method_id === expense.payment_method_id;
+  // Only card charges have a posted date, so it tells the type of an unknown method
+  const isCreditCard = holdsUnknownMethod ? Boolean(expense.posted_date) : selectedPaymentMethod?.type === 'credit_card';
 
   // Invoice management hook for fetching invoices (Requirements 3.6, 7.1)
   const { fetchInvoices: hookFetchInvoices } = useInvoiceManagement();
@@ -120,17 +131,14 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
   // manual control (postedDateAutoManaged === false).
   useEffect(() => {
     if (!postedDateAutoManaged) return;
-    const selectedMethod = paymentMethods.find(pm => pm.id === formData.payment_method_id)
-      || editingInactivePaymentMethod;
-    const creditCard = selectedMethod?.type === 'credit_card';
-    if (creditCard && formData.date && !isBusinessDay(formData.date)) {
+    if (isCreditCard && formData.date && !isBusinessDay(formData.date)) {
       const suggested = nextBusinessDay(formData.date);
       setPostedDate(prev => (prev === suggested ? prev : suggested));
     } else {
       setPostedDate(prev => (prev === '' ? prev : ''));
     }
     setPostedDateError('');
-  }, [formData.date, formData.payment_method_id, postedDateAutoManaged, paymentMethods, editingInactivePaymentMethod]);
+  }, [formData.date, postedDateAutoManaged, isCreditCard]);
 
   // Section expansion state management (Requirements 1.3, 11.2, 11.5)
   // Calculate initial expansion states based on mode and existing data
@@ -244,10 +252,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
     isEditing,
     expense,
     isMedicalExpense: formData.type === 'Tax - Medical',
-    isCreditCard: (() => {
-      const selectedMethod = paymentMethods.find(pm => pm.id === formData.payment_method_id);
-      return selectedMethod?.type === 'credit_card';
-    })(),
+    isCreditCard,
     isTaxDeductible: formData.type === 'Tax - Medical' || formData.type === 'Tax - Donation',
     selectedPeople,
     insuranceEligible,
@@ -369,7 +374,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
 
   // Set initial payment method when hook data loads (not editing mode)
   useEffect(() => {
-    if (paymentMethodsLoading || isEditing || formData.payment_method_id) return;
+    if (!canPickDefaultMethod || isEditing || formData.payment_method_id) return;
     
     if (paymentMethods.length > 0) {
       const lastUsedId = getLastUsedId(paymentMethods);
@@ -381,7 +386,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
         setFormData(prev => ({ ...prev, payment_method_id: defaultMethod.id }));
       }
     }
-  }, [paymentMethods, paymentMethodsLoading, isEditing, getLastUsedId, defaultPaymentMethodId]);
+  }, [paymentMethods, canPickDefaultMethod, isEditing, getLastUsedId, defaultPaymentMethodId]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -607,11 +612,6 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
   const isMedicalExpense = formData.type === 'Tax - Medical';
   const isDonationExpense = formData.type === 'Tax - Donation';
   const isTaxDeductible = isMedicalExpense || isDonationExpense;
-  
-  // Check if selected payment method is a credit card (Requirements 1.1, 6.1, 6.4, 6.5)
-  const selectedPaymentMethod = paymentMethods.find(pm => pm.id === formData.payment_method_id) 
-    || editingInactivePaymentMethod;
-  const isCreditCard = selectedPaymentMethod?.type === 'credit_card';
 
   // Determine when to show generic reimbursement UI (Requirements 1.1, 1.2)
   // Show for non-medical expenses, OR medical expenses without insurance tracking enabled
@@ -1044,7 +1044,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
         <div className="form-group">
           <label htmlFor="payment_method_id">
             Payment Method *
-            {editingInactivePaymentMethod && (
+            {inactivePaymentMethod && (
               <span className="inactive-warning" title="This payment method is inactive">
                 ⚠️ inactive
               </span>
@@ -1054,7 +1054,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
             <div className="payment-methods-loading">Loading payment methods...</div>
           ) : paymentMethodsError ? (
             <div className="payment-methods-error">{paymentMethodsError}</div>
-          ) : paymentMethods.length === 0 && !editingInactivePaymentMethod ? (
+          ) : paymentMethods.length === 0 && !inactivePaymentMethod && !holdsUnknownMethod ? (
             <div className="payment-methods-empty">
               <span>No payment methods configured.</span>
               <button 
@@ -1077,6 +1077,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
               disabled={paymentMethodsLoading}
             >
               <option value="">Select payment method...</option>
+              {holdsUnknownMethod && <option value={expense.payment_method_id}>{expense.method}</option>}
               {/* Group payment methods by type */}
               {['cash', 'debit', 'cheque', 'credit_card'].map(type => {
                 const methodsOfType = paymentMethods.filter(m => m.type === type);
@@ -1099,14 +1100,14 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
                   </optgroup>
                 );
               })}
-              {/* Show inactive payment method when editing (disabled for new selection) */}
-              {editingInactivePaymentMethod && (
+              {/* A method this form already holds; it can't be chosen again once another is selected */}
+              {inactivePaymentMethod && (
                 <optgroup label="Inactive">
                   <option 
-                    value={editingInactivePaymentMethod.id}
-                    disabled={formData.payment_method_id !== editingInactivePaymentMethod.id}
+                    value={inactivePaymentMethod.id}
+                    disabled={formData.payment_method_id !== inactivePaymentMethod.id}
                   >
-                    {editingInactivePaymentMethod.display_name} (inactive)
+                    {inactivePaymentMethod.display_name} (inactive)
                   </option>
                 </optgroup>
               )}

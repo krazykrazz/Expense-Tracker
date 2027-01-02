@@ -66,7 +66,6 @@ function makeCallbacks(onReconnect) {
     refreshExpenses: vi.fn(),
     refreshBudgets: vi.fn(),
     refreshPeople: vi.fn(),
-    refreshPaymentMethods: vi.fn(),
     onReconnect,
   };
 }
@@ -149,7 +148,6 @@ describe('useDataSync onReconnect callback', () => {
       refreshExpenses: vi.fn(),
       refreshBudgets: vi.fn(),
       refreshPeople: vi.fn(),
-      refreshPaymentMethods: vi.fn(),
     };
     const { unmount } = renderHook(() => useDataSync(callbacks));
 

@@ -18,6 +18,7 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Transient failures worth another attempt: a retryable HTTP status, or no status at all (network error). */
 export const isRetryableError = (error) => {
+  if (error.name === 'AbortError') return false;
   const status = error.status || 0;
   return status === 0 || RETRY_CONFIG.retryableStatuses.includes(status);
 };

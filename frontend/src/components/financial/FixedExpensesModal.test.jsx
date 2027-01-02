@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import { connectDataSync } from '../../test-utils/dataSync';
 import FixedExpensesModal from './FixedExpensesModal';
 import * as fixedExpenseApi from '../../services/fixedExpenseApi';
@@ -94,6 +95,71 @@ describe('FixedExpensesModal', () => {
       expect(await screen.findByText('Water')).toBeInTheDocument();
     });
 
+    describe('of payment methods', () => {
+      const openEditForm = async (client) => {
+        render(<FixedExpensesModal {...defaultProps} />, { client });
+        await screen.findByText('Rent');
+        fireEvent.click(screen.getAllByTitle('Edit')[0]);
+        return screen.findByDisplayValue('Debit');
+      };
+
+      it('offers a method added elsewhere without touching an edit in progress', async () => {
+        const remoteChange = connectDataSync();
+        const select = await openEditForm(remoteChange.client);
+        fireEvent.change(screen.getByDisplayValue('Rent'), { target: { value: 'Rent and parking' } });
+        fireEvent.change(select, { target: { value: 'Cheque' } });
+        expect(paymentMethodApi.getActivePaymentMethods).toHaveBeenCalledTimes(1);
+
+        paymentMethodApi.getActivePaymentMethods.mockResolvedValue([...mockPaymentMethods, { id: 6, type: 'debit', display_name: 'Joint Debit', is_active: true }]);
+        await remoteChange('payment_method');
+
+        expect(await screen.findByRole('option', { name: 'Joint Debit' })).toBeInTheDocument();
+        expect(select).toHaveValue('Cheque');
+        expect(screen.getByDisplayValue('Rent and parking')).toBeInTheDocument();
+        expect(paymentMethodApi.getActivePaymentMethods).toHaveBeenCalledTimes(2);
+      });
+
+      it('still shows the method chosen for a new expense after it is deactivated elsewhere', async () => {
+        const remoteChange = connectDataSync();
+        const { container } = render(<FixedExpensesModal {...defaultProps} />, { client: remoteChange.client });
+        await screen.findByText('Rent');
+        fireEvent.click(screen.getByRole('button', { name: /add .*expense/i }));
+        const select = await waitFor(() => {
+          const option = screen.getByRole('option', { name: 'Cheque' });
+          return option.closest('select');
+        });
+        fireEvent.change(select, { target: { value: 'Cheque' } });
+
+        paymentMethodApi.getActivePaymentMethods.mockResolvedValue(mockPaymentMethods.filter((m) => m.display_name !== 'Cheque'));
+        await remoteChange('payment_method');
+
+        expect(container.ownerDocument.body).toContainElement(select);
+        await waitFor(() => expect(select).toHaveDisplayValue('Cheque (inactive)'));
+      });
+
+      it('keeps the loaded methods when a background reload fails', async () => {
+        const remoteChange = connectDataSync();
+        const select = await openEditForm(remoteChange.client);
+
+        paymentMethodApi.getActivePaymentMethods.mockRejectedValue(new Error('offline'));
+        await remoteChange('payment_method');
+
+        expect(select).toHaveValue('Debit');
+        expect(screen.getByRole('option', { name: 'Cheque' })).toBeInTheDocument();
+      });
+    });
+
+    it('looks up a method used by an expense that is no longer active', async () => {
+      fixedExpenseApi.getMonthlyFixedExpenses.mockResolvedValue({
+        items: [{ ...mockFixedExpenses.items[0], payment_method_id: 9, payment_type: 'Old Debit' }], total: 1500
+      });
+      paymentMethodApi.getPaymentMethod.mockResolvedValue({ id: 9, type: 'debit', display_name: 'Old Debit', is_active: false });
+      render(<FixedExpensesModal {...defaultProps} />);
+
+      expect(await screen.findByTitle(/inactive/i)).toBeInTheDocument();
+      expect(paymentMethodApi.getPaymentMethod).toHaveBeenCalledTimes(1);
+      expect(paymentMethodApi.getPaymentMethod).toHaveBeenCalledWith(9, expect.anything());
+    });
     it('does not let a background reload started before a delete bring the expense back', async () => {
       const remoteChange = connectDataSync();
       fixedExpenseApi.deleteFixedExpense.mockResolvedValue(undefined);

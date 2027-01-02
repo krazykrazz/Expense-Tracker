@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { render } from '../../test-utils/queryWrapper';
+import { usePaymentMethodList } from '../../queries/paymentMethods';
 
 // Mock config
 vi.mock('../../config', () => ({
@@ -44,6 +45,7 @@ vi.mock('../../services/creditCardApi', () => ({
 }));
 
 vi.mock('../../services/paymentMethodApi', () => ({
+  getPaymentMethods: vi.fn().mockResolvedValue([]),
   setPaymentMethodActive: vi.fn()
 }));
 
@@ -427,6 +429,27 @@ describe('CreditCardDetailView', () => {
       // Verify detail view was closed and parent was notified
       expect(onClose).toHaveBeenCalled();
       expect(onUpdate).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a deactivation', () => {
+        fireEvent.click(screen.getByRole('button', { name: /deactivate/i }));
+        fireEvent.click(screen.getAllByRole('button', { name: /deactivate/i })[1]);
+      }],
+      ['a payment', () => {
+        fireEvent.click(screen.getByRole('button', { name: /log payment/i }));
+        fireEvent.click(screen.getByTestId('payment-submit'));
+      }]
+    ])('refreshes the payment method list shown elsewhere after %s', async (_change, makeChange) => {
+      paymentMethodApi.setPaymentMethodActive.mockResolvedValue({ success: true });
+      const OtherScreen = () => { usePaymentMethodList(); return null; };
+      render(<><OtherScreen /><CreditCardDetailView {...defaultProps} /></>);
+      await screen.findByText('Test Card');
+      expect(paymentMethodApi.getPaymentMethods).toHaveBeenCalledTimes(1);
+
+      makeChange();
+
+      await waitFor(() => expect(paymentMethodApi.getPaymentMethods).toHaveBeenCalledTimes(2));
     });
 
     it('should cancel deactivation when Cancel button is clicked', async () => {

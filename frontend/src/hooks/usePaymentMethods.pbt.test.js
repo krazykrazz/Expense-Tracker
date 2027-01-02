@@ -10,7 +10,8 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, waitFor, act } from '@testing-library/react';
+import { waitFor, act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import fc from 'fast-check';
 import { pbtOptions } from '../test/pbtArbitraries';
 import usePaymentMethods from './usePaymentMethods';

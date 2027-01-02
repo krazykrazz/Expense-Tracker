@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import './PaymentMethodForm.css';
-import { createPaymentMethod, updatePaymentMethod, getDisplayNames, setPaymentMethodActive } from '../../services/paymentMethodApi';
+import {
+  NONE_LOADED, usePaymentMethodDisplayNames, useSavePaymentMethod, useSetPaymentMethodActive
+} from '../../queries/paymentMethods';
 import { createLogger } from '../../utils/logger';
 import HelpTooltip from '../shared/HelpTooltip';
 
@@ -31,9 +33,11 @@ const PaymentMethodForm = ({ isOpen, method, onSave, onCancel }) => {
   });
   
   const [validationErrors, setValidationErrors] = useState({});
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [existingDisplayNames, setExistingDisplayNames] = useState([]);
+  const { data: existingDisplayNames = NONE_LOADED } = usePaymentMethodDisplayNames({ enabled: isOpen });
+  const save = useSavePaymentMethod();
+  const setActive = useSetPaymentMethodActive();
+  const loading = save.isPending || setActive.isPending;
 
   // Initialize form data when editing
   useEffect(() => {
@@ -66,22 +70,6 @@ const PaymentMethodForm = ({ isOpen, method, onSave, onCancel }) => {
     setValidationErrors({});
     setError(null);
   }, [method]);
-
-  // Fetch existing display names for uniqueness validation
-  useEffect(() => {
-    const fetchDisplayNames = async () => {
-      try {
-        const names = await getDisplayNames();
-        setExistingDisplayNames(names || []);
-      } catch (err) {
-        logger.error('Error fetching display names:', err);
-      }
-    };
-    
-    if (isOpen) {
-      fetchDisplayNames();
-    }
-  }, [isOpen]);
 
   // Handle input change
   const handleChange = (field, value) => {
@@ -183,7 +171,6 @@ const PaymentMethodForm = ({ isOpen, method, onSave, onCancel }) => {
       return;
     }
     
-    setLoading(true);
     setError(null);
     
     try {
@@ -223,19 +210,12 @@ const PaymentMethodForm = ({ isOpen, method, onSave, onCancel }) => {
         }
       }
       
-      if (isEditing) {
-        await updatePaymentMethod(method.id, payload);
-      } else {
-        await createPaymentMethod(payload);
-      }
-      
+      await save.mutateAsync({ id: method?.id, values: payload });
       onSave();
     } catch (err) {
       const errorMessage = err.message || 'Unable to save payment method.';
       setError(errorMessage);
       logger.error('Error saving payment method:', err);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -246,19 +226,15 @@ const PaymentMethodForm = ({ isOpen, method, onSave, onCancel }) => {
       return;
     }
 
-    setLoading(true);
     setError(null);
 
     try {
-      const newActiveStatus = !method.is_active;
-      await setPaymentMethodActive(method.id, newActiveStatus);
-      onSave(); // Refresh the payment methods list
+      await setActive.mutateAsync({ id: method.id, isActive: !method.is_active });
+      onSave();
     } catch (err) {
       const errorMessage = err.message || 'Unable to change payment method status.';
       setError(errorMessage);
       logger.error('Error changing payment method status:', err);
-    } finally {
-      setLoading(false);
     }
   };
 

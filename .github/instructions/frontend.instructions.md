@@ -19,7 +19,7 @@ applyTo: "frontend/src/**"
 - Files: use `uploadWithProgress`, `fetchFile` and `saveFile` from `utils/fileTransfer.js`. A link, iframe, page navigation or `XMLHttpRequest` to `/api` carries no token, so it fails once a password is set (the same CI check refuses these).
 - URLs come from `API_ENDPOINTS` in `config.js` (prefixed by `VITE_API_BASE_URL`, empty = same origin). No hard-coded hosts or ports.
 - Per-domain API helpers live in `services/*Api.js`. Prefer `apiClient` for mutations: it adds the `X-Tab-ID` header that lets the originating tab ignore its own sync broadcast.
-- Server state is moving to TanStack Query (Phase 2 of the modernization spec): query functions wrap `services/*Api.js`, keys live in `queries/keys.js`, and tests render through `test-utils/queryWrapper.jsx`. Queries already retry transient failures, so don't wrap them in `fetchWithRetry`.
+- Server state is moving to TanStack Query (Phase 2 of the modernization spec): query functions wrap `services/*Api.js`, keys live in `queries/keys.js`, and tests render through `test-utils/queryWrapper.jsx`. Queries already retry transient failures, so don't wrap them in `fetchWithRetry`. Each migrated domain has one module in `queries/` with its query and mutation hooks (`queries/paymentMethods.js` is the example); components use those, not the service. After a write, call `refreshChangedData(client, entityType)`, and list what else the change affects in its `DERIVED_QUERIES`.
 
 ## Logging
 

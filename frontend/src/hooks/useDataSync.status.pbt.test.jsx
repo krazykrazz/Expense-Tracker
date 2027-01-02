@@ -69,7 +69,6 @@ describe('Property 10 — connectionStatus is always a valid enum value', () => 
               refreshExpenses: vi.fn(),
               refreshBudgets: vi.fn(),
               refreshPeople: vi.fn(),
-              refreshPaymentMethods: vi.fn(),
             })
           );
 

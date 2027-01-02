@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import './TaxDeductible.css';
 import { formatAmount, formatLocalDate, getMonthNameShort } from '../../utils/formatters';
 import { getCategories } from '../../services/categoriesApi';
@@ -13,7 +13,7 @@ import useYoYComparison from '../../hooks/useYoYComparison';
 import PersonAllocationModal from './PersonAllocationModal';
 import InvoiceIndicator from './InvoiceIndicator';
 import InvoiceList from './InvoiceList';
-import { toEditFormData, buildExpenseUpdate, findHiddenValueConflict } from './taxExpenseEdit';
+import { buildExpenseUpdate, findHiddenValueConflict, storedMethodName, toEditFormData } from './taxExpenseEdit';
 import InsuranceStatusIndicator from '../expenses/InsuranceStatusIndicator';
 import QuickStatusUpdate from '../expenses/QuickStatusUpdate';
 import { TAX_RATES } from '../../utils/taxRatesConfig';
@@ -43,9 +43,6 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
   const [people, setPeople] = useState([]);
   const [categories, setCategories] = useState([]);
   
-  // Payment methods via custom hook
-  const { paymentMethods } = usePaymentMethods();
-
   // Insurance status management via custom hook
   const {
     updateStatus: hookUpdateInsuranceStatus,
@@ -59,6 +56,21 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
   const [expenseToEdit, setExpenseToEdit] = useState(null);
   const [storedExpenseLoaded, setStoredExpenseLoaded] = useState(false);
   const [editFormData, setEditFormData] = useState({});
+  // Changes with every Edit click and cancel, so a load or save that finishes late can't touch a newer form
+  const editSession = useRef(0);
+
+  const { paymentMethods, inactivePaymentMethod } = usePaymentMethods({
+    expensePaymentMethodId: expenseToEdit?.payment_method_id,
+    selectedPaymentMethodId: editFormData.newMethod?.id
+  });
+  // Expenses from before methods had ids only carry a name
+  const savedMethodId = expenseToEdit?.payment_method_id
+    ?? paymentMethods.find((method) => method.display_name === expenseToEdit?.method)?.id ?? null;
+  const editMethodId = editFormData.newMethod?.id ?? savedMethodId;
+  const findOfferedMethod = (id) => [...paymentMethods, inactivePaymentMethod].find((method) => method?.id === id);
+  // A newly chosen method is remembered whole: it can be deactivated, and impossible to look up, before the save
+  const editMethod = findOfferedMethod(editMethodId) ?? editFormData.newMethod;
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editMessage, setEditMessage] = useState({ text: '', type: '' });
   const [selectedPeople, setSelectedPeople] = useState([]);
@@ -202,6 +214,9 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
 
   // Edit modal handlers
   const handleEditClick = useCallback(async (expense) => {
+    const session = ++editSession.current;
+    // A form still open behind this click could otherwise be saved as part of the new session
+    setShowEditModal(false);
     // The stored record and its people: the tax report rows don't carry every field a save has to send back
     let stored = null;
     try {
@@ -209,6 +224,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
     } catch (error) {
       logger.error('Failed to load expense for editing:', error);
     }
+    if (editSession.current !== session) return;
 
     setExpenseToEdit(stored || expense);
     setStoredExpenseLoaded(Boolean(stored));
@@ -224,7 +240,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
     const { name, value } = e.target;
     setEditFormData(prev => ({
       ...prev,
-      [name]: value
+      [name]: name === 'newMethod' ? paymentMethods.find((method) => method.id === Number(value)) ?? null : value
     }));
     
     // Clear people selection when changing away from medical expenses
@@ -248,7 +264,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
 
   const isEditingMedicalExpense = editFormData.type === 'Tax - Medical';
   const pendingUpdate = showEditModal && storedExpenseLoaded
-    ? buildExpenseUpdate(expenseToEdit, editFormData, paymentMethods)
+    ? buildExpenseUpdate(expenseToEdit, editFormData, editMethodId === savedMethodId ? null : editMethod)
     : null;
   const insuredOriginalCost = pendingUpdate?.insurance_eligible
     ? pendingUpdate.original_cost ?? pendingUpdate.amount
@@ -271,6 +287,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
       return;
     }
 
+    const session = editSession.current;
     setIsSubmitting(true);
 
     try {
@@ -302,11 +319,13 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
       // Dispatch event to notify other components
       window.dispatchEvent(new CustomEvent('expensesUpdated'));
       
+      if (editSession.current !== session) return;
       setShowEditModal(false);
       setExpenseToEdit(null);
       setSelectedPeople([]);
     } catch (error) {
       logger.error('Error updating expense:', error);
+      if (editSession.current !== session) return;
       setEditMessage({ text: error.message, type: 'error' });
     } finally {
       setIsSubmitting(false);
@@ -314,6 +333,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
   };
 
   const handleCancelEdit = () => {
+    editSession.current += 1;
     setShowEditModal(false);
     setExpenseToEdit(null);
     setEditFormData({});
@@ -1439,14 +1459,25 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
                   <label htmlFor="edit-method">Payment Method *</label>
                   <select
                     id="edit-method"
-                    name="method"
-                    value={editFormData.method}
+                    name="newMethod"
+                    value={editMethodId ?? ''}
                     onChange={handleEditChange}
-                    required
                   >
+                    {/* Without an option for the selected method, the first one would show instead */}
+                    {!findOfferedMethod(savedMethodId) && (
+                      <option value={savedMethodId ?? ''}>
+                        {storedMethodName(expenseToEdit)}{expenseToEdit.payment_method_is_active === 0 && ' (inactive)'}
+                      </option>
+                    )}
+                    {editMethodId !== savedMethodId && !findOfferedMethod(editMethodId) && (
+                      <option value={editMethodId}>{editMethod.display_name}</option>
+                    )}
                     {paymentMethods.map((method) => (
-                      <option key={method.id} value={method.display_name}>{method.display_name}</option>
+                      <option key={method.id} value={method.id}>{method.display_name}</option>
                     ))}
+                    {inactivePaymentMethod && (
+                      <option value={inactivePaymentMethod.id}>{inactivePaymentMethod.display_name} (inactive)</option>
+                    )}
                   </select>
                 </div>
               </div>

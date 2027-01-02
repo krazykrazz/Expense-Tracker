@@ -51,7 +51,7 @@ vi.mock('../utils/tabId', () => ({
   TAB_ID: 'test-tab-id'
 }));
 
-import { apiPost, apiDelete, ApiError } from '../utils/apiClient';
+import { apiGet, apiPost, apiDelete, ApiError } from '../utils/apiClient';
 import { fetchWithRetry, apiGetWithRetry } from '../utils/fetchWithRetry';
 import { getFetchFn } from '../utils/fetchProvider';
 import {
@@ -206,6 +206,16 @@ describe('creditCardApi — GET operations (apiGetWithRetry)', () => {
     expect(url).toContain('/api/payment-methods/5/billing-cycles/current');
     expect(operation).toBe('fetch current cycle status');
     expect(result).toEqual(mockData);
+  });
+
+  test('getCurrentCycleStatus can be cancelled, and a cancelled request is not reported as a failure', async () => {
+    const aborted = new DOMException('The operation was aborted', 'AbortError');
+    apiGet.mockRejectedValue(aborted);
+    apiGetWithRetry.mockImplementation((get, url, operation) => get(url, operation));
+    const { signal } = new AbortController();
+
+    await expect(getCurrentCycleStatus(5, { signal })).rejects.toBe(aborted);
+    expect(apiGet.mock.calls[0][2].signal).toBe(signal);
   });
 
   test('getCurrentCycleStatus wraps errors', async () => {

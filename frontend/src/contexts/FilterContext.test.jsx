@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { renderHook, act, cleanup } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import { FilterProvider, useFilterContext } from './FilterContext';
 
 describe('FilterContext Unit Tests', () => {

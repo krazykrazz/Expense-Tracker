@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import './FixedExpensesModal.css';
 import {
   getMonthlyFixedExpenses,
@@ -7,7 +8,7 @@ import {
   deleteFixedExpense,
   carryForwardFixedExpenses
 } from '../../services/fixedExpenseApi';
-import { getActivePaymentMethods, getPaymentMethod } from '../../services/paymentMethodApi';
+import { NONE_LOADED, paymentMethodQuery, useActivePaymentMethods } from '../../queries/paymentMethods';
 import { getAllLoans } from '../../services/loanApi';
 import { savePlannedSavingsFromPreviousMonth } from '../../services/budgetApi';
 import { validateName, validateAmount } from '../../utils/validation';
@@ -120,14 +121,18 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
   const [error, setError] = useState(null);
   const [confirmState, setConfirmState] = useState({ open: false, title: '', message: '', onConfirm: null, variant: 'danger' });
   
-  // Payment methods state - fetched from API (Requirements 5.1)
-  const [paymentMethods, setPaymentMethods] = useState([]);
-  const [paymentMethodsLoading, setPaymentMethodsLoading] = useState(true);
-  // Map of payment_method_id to payment method for quick lookup (for inactive method detection)
-  const [paymentMethodsMap, setPaymentMethodsMap] = useState({});
-  // Track inactive payment methods used by fixed expenses (for warning display)
-  const [inactivePaymentMethods, setInactivePaymentMethods] = useState({});
-  
+  const { data: loadedMethods, isPending: paymentMethodsLoading } = useActivePaymentMethods({ enabled: isOpen });
+  const activeMethods = loadedMethods ?? NONE_LOADED;
+  // Fixed expenses are only paid by Cash, Debit or Cheque
+  const paymentMethods = useMemo(() => activeMethods.filter(m => m.type !== 'credit_card'), [activeMethods]);
+  // Rows paid by a method that isn't active are marked, once the lookup confirms it still exists
+  const activeIds = new Set(activeMethods.map(m => m.id));
+  const unlistedIds = isOpen && loadedMethods
+    ? [...new Set(fixedExpenses.map(expense => expense.payment_method_id))].filter(id => id && !activeIds.has(id))
+    : [];
+  const unlistedMethods = useQueries({ queries: unlistedIds.map(paymentMethodQuery) });
+  const inactiveMethodIds = new Set(unlistedMethods.filter(({ data }) => data).map(({ data }) => data.id));
+
   // Loans state - for loan linkage (Requirements 2.1, 2.2)
   const [loans, setLoans] = useState([]);
   const [loansLoading, setLoansLoading] = useState(true);
@@ -147,7 +152,6 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
     editDueDay: ''
   });
 
-  const trackPaymentMethods = useReloadTracker();
   const trackLoans = useReloadTracker();
   const trackFixedExpenses = useReloadTracker();
 
@@ -155,7 +159,6 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
   useEffect(() => {
     if (isOpen) {
       fetchFixedExpenses();
-      fetchPaymentMethods();
       fetchLoans();
     }
   }, [isOpen, year, month]);
@@ -164,40 +167,9 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
   useSyncReload(['fixed_expense', 'plaid'], () => {
     if (isOpen) fetchFixedExpenses(true);
   });
-  useSyncReload('payment_method', () => {
-    if (isOpen) fetchPaymentMethods(true);
-  });
   useSyncReload('loan', () => {
     if (isOpen) fetchLoans(true);
   });
-
-  // Fetch active payment methods from API (Requirements 5.1)
-  // Filter out credit cards - fixed expenses should only use Cash, Debit, Cheque
-  const fetchPaymentMethods = async (background) => {
-    const load = trackPaymentMethods(background);
-    if (!load.quiet) setPaymentMethodsLoading(true);
-    try {
-      const methods = await getActivePaymentMethods();
-      if (!load.isLatest()) return;
-      // Filter out credit card payment methods for fixed expenses
-      const nonCreditCardMethods = (methods || []).filter(m => m.type !== 'credit_card');
-      setPaymentMethods(nonCreditCardMethods);
-      
-      // Build a map for quick lookup (include all methods for inactive detection)
-      const methodsMap = {};
-      (methods || []).forEach(m => {
-        methodsMap[m.id] = m;
-      });
-      setPaymentMethodsMap(methodsMap);
-      load.loaded();
-    } catch (err) {
-      if (!load.isLatest()) return;
-      logger.error('Error fetching payment methods:', err);
-      if (!load.quiet) setPaymentMethods([]);
-    } finally {
-      if (load.isLatest()) setPaymentMethodsLoading(false);
-    }
-  };
 
   // Fetch loans from API for loan linkage (Requirements 2.1, 2.2)
   const fetchLoans = async (background) => {
@@ -225,35 +197,6 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
       if (load.isLatest()) setLoansLoading(false);
     }
   };
-
-  // Check for inactive payment methods used by fixed expenses (Requirements 5.4)
-  // This runs after both fixed expenses and payment methods are loaded
-  useEffect(() => {
-    const checkInactivePaymentMethods = async () => {
-      if (fixedExpenses.length === 0 || paymentMethodsLoading) return;
-      
-      const inactiveMethods = {};
-      
-      for (const expense of fixedExpenses) {
-        // Check if the expense has a payment_method_id that's not in active methods
-        if (expense.payment_method_id && !paymentMethodsMap[expense.payment_method_id]) {
-          // Fetch the inactive payment method details
-          try {
-            const inactiveMethod = await getPaymentMethod(expense.payment_method_id);
-            if (inactiveMethod) {
-              inactiveMethods[expense.payment_method_id] = inactiveMethod;
-            }
-          } catch (err) {
-            logger.error('Error fetching inactive payment method:', err);
-          }
-        }
-      }
-      
-      setInactivePaymentMethods(inactiveMethods);
-    };
-    
-    checkInactivePaymentMethods();
-  }, [fixedExpenses, paymentMethodsMap, paymentMethodsLoading]);
 
   const fetchFixedExpenses = async (background) => {
     const load = trackFixedExpenses(background);
@@ -808,7 +751,7 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
                           <span className="fixed-expense-category">{expense.category || 'Other'}</span>
                           <span
                             className={`fixed-expense-payment ${
-                              (expense.payment_method_id && inactivePaymentMethods[expense.payment_method_id]) ||
+                              inactiveMethodIds.has(expense.payment_method_id) ||
                               (expense.payment_type && !paymentMethods.some(m => m.display_name === expense.payment_type))
                                 ? 'inactive-payment-method'
                                 : ''
@@ -818,7 +761,7 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
                             {expense.payment_type || 'Debit'}
                             {bankPill.srText && <span className="sr-only">{bankPill.srText}</span>}
                             {/* Show warning indicator for inactive payment methods (Requirements 5.4) */}
-                            {((expense.payment_method_id && inactivePaymentMethods[expense.payment_method_id]) ||
+                            {(inactiveMethodIds.has(expense.payment_method_id) ||
                               (expense.payment_type && !paymentMethodsLoading && paymentMethods.length > 0 && 
                                !paymentMethods.some(m => m.display_name === expense.payment_type))) && (
                               <span className="inactive-warning" title="This payment method is inactive">⚠️</span>
@@ -931,6 +874,12 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
                               ))}
                             </optgroup>
                           ) : null
+                        )}
+                        {/* Deactivated elsewhere after it was chosen */}
+                        {newExpensePaymentType && !paymentMethods.some(m => m.display_name === newExpensePaymentType) && (
+                          <optgroup label="Inactive">
+                            <option value={newExpensePaymentType} disabled>{newExpensePaymentType} (inactive)</option>
+                          </optgroup>
                         )}
                       </select>
                       {validationErrors.addPaymentType && (

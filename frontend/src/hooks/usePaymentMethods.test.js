@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, waitFor, act } from '@testing-library/react';
+import { waitFor, act } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
+import { connectDataSync } from '../test-utils/dataSync';
 import usePaymentMethods from './usePaymentMethods';
 
 // Mock the paymentMethodApi module
@@ -38,6 +40,7 @@ describe('usePaymentMethods', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     localStorage.clear();
   });
 
@@ -99,7 +102,7 @@ describe('usePaymentMethods', () => {
         expect(result.current.loading).toBe(false);
       });
 
-      expect(getPaymentMethod).toHaveBeenCalledWith(99);
+      expect(getPaymentMethod).toHaveBeenCalledWith(99, expect.anything());
       expect(result.current.inactivePaymentMethod).toEqual(inactiveMethod);
     });
 
@@ -143,6 +146,27 @@ describe('usePaymentMethods', () => {
       // Should not set error for inactive method fetch failure (matches ExpenseForm behavior)
       expect(result.current.inactivePaymentMethod).toBeNull();
       expect(result.current.error).toBeNull();
+    });
+
+    it('keeps offering the chosen method, without going back to loading, when it is deactivated elsewhere', async () => {
+      const remoteChange = connectDataSync();
+      const wasLoading = [];
+      const { result } = renderHook(() => {
+        const methods = usePaymentMethods({ selectedPaymentMethodId: 3 });
+        wasLoading.push(methods.loading);
+        return methods;
+      }, { client: remoteChange.client });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      wasLoading.length = 0;
+
+      const deactivated = { ...mockActiveMethods[2], is_active: 0 };
+      getActivePaymentMethods.mockResolvedValue(mockActiveMethods.slice(0, 2));
+      getPaymentMethod.mockResolvedValue(deactivated);
+      await remoteChange('payment_method');
+
+      await waitFor(() => expect(result.current.inactivePaymentMethod).toEqual(deactivated));
+      expect(result.current.paymentMethods).toHaveLength(2);
+      expect(wasLoading).not.toContain(true);
     });
   });
 

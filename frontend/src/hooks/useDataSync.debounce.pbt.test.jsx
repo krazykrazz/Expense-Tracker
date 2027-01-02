@@ -70,14 +70,12 @@ function sendMessage(es, entityType) {
 }
 
 // Context entity types only (have direct callbacks we can count)
-const CONTEXT_ENTITY_TYPES = ['expense', 'budget', 'people', 'payment_method'];
+const CONTEXT_ENTITY_TYPES = ['expense', 'budget', 'people'];
 
 const CALLBACK_MAP = {
   expense: 'refreshExpenses',
   budget: 'refreshBudgets',
-  people: 'refreshPeople',
-  payment_method: 'refreshPaymentMethods',
-};
+  people: 'refreshPeople',};
 
 describe('Property 8 — debounce coalesces same-entity events', () => {
   test('N events for same entityType within 500ms → callback called exactly once', () => {
@@ -92,7 +90,6 @@ describe('Property 8 — debounce coalesces same-entity events', () => {
             refreshExpenses: vi.fn(),
             refreshBudgets: vi.fn(),
             refreshPeople: vi.fn(),
-            refreshPaymentMethods: vi.fn(),
           };
 
           const { unmount } = renderHook(() => useDataSync(callbacks));
@@ -136,7 +133,6 @@ describe('Property 8 — debounce coalesces same-entity events', () => {
             refreshExpenses: vi.fn(),
             refreshBudgets: vi.fn(),
             refreshPeople: vi.fn(),
-            refreshPaymentMethods: vi.fn(),
           };
 
           const { unmount } = renderHook(() => useDataSync(callbacks));

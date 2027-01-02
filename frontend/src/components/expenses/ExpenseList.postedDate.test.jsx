@@ -12,7 +12,8 @@ vi.mock('../../services/paymentMethodApi', () => ({
   getPaymentMethods: vi.fn()
 }));
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import ExpenseList from './ExpenseList';
 import PostedTurnoverMarker, { postedDateTitle } from './PostedTurnoverMarker';
 import { getPaymentMethods } from '../../services/paymentMethodApi';

@@ -15,9 +15,12 @@ const FileImports = ({ paymentMethods, mappedPaymentMethodIds, fileAccounts, onI
   const importedIds = new Set(fileAccounts.map(account => account.paymentMethodId));
   const newChoices = paymentMethods.filter(method =>
     FILE_IMPORT_TYPES.includes(method.type) && !mappedPaymentMethodIds.has(method.id) && !importedIds.has(method.id));
+  // Undefined when the chosen card stops being offered, for example because it was deactivated in another tab
+  const chosen = newChoices.find(method => String(method.id) === chosenId);
   const methodOf = (id) => paymentMethods.find(method => method.id === id);
 
-  if (newChoices.length === 0 && fileAccounts.length === 0) return null;
+  // An open import keeps its file and dates even when its card was the last one offered
+  if (newChoices.length === 0 && fileAccounts.length === 0 && !importing) return null;
 
   return (
     <section className="bank-connection" data-testid="file-imports">
@@ -53,7 +56,7 @@ const FileImports = ({ paymentMethods, mappedPaymentMethodIds, fileAccounts, onI
           <li className="bank-account">
             <select
               className="bank-account-mapping"
-              value={chosenId}
+              value={chosen ? chosenId : ''}
               onChange={(event) => setChosenId(event.target.value)}
               aria-label="Card to import a bank file into"
             >
@@ -65,8 +68,8 @@ const FileImports = ({ paymentMethods, mappedPaymentMethodIds, fileAccounts, onI
             <button
               type="button"
               className="bank-import-secondary"
-              disabled={chosenId === '' || importing !== null}
-              onClick={() => setImporting(methodOf(Number(chosenId)))}
+              disabled={!chosen || importing !== null}
+              onClick={() => setImporting(chosen)}
             >
               Import file
             </button>

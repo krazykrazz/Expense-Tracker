@@ -419,6 +419,14 @@ Past confirmed-true patterns on THIS repo:
 - **A status added to a shared service's error reaches every caller** (found 2026-12, P1-E card payments): the Plaid
   services pass `creditCardPaymentService` errors through `asInputError`, which answers 400 only when the error has no
   status. Before replacing `new Error` with `fail()`, grep the callers and test what each one answers.
+- **An invalidated query nobody is watching keeps its old data** (found 2027-01, P2.3 payment methods): the next screen
+  that mounts gets that data first and the refetch second. Fine to display, wrong to decide from: a form picked a
+  payment method deactivated minutes earlier as its default. Wait for `isFetching` to end before choosing a default.
+- **An edit form that omits a field can erase it** (found 2027-01, P2.3 payment methods): `updateExpense` writes every
+  column, so a field missing from the body is saved as empty. The Income Tax edit form lost the posted date this way
+  (fixed) and still loses the insurance fields. Compare each edit form's request with the columns of the UPDATE.
+- **`getTaxDeductibleExpenses` maps rows field by field**: a new column needs the SELECT and the mapping. Tests with a
+  mocked repository can't see a missing one; use a real test database.
 
 Past confirmed-false patterns (subagent hallucinations on THIS repo):
 - "`findCreditCards().connected` counts a file-only card as bank-connected" — TRUE but harmless: `connected`

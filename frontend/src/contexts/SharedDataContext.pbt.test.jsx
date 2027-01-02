@@ -1,18 +1,16 @@
 /**
- * @invariant Shared Data Consistency: For any sequence of data loading operations, the shared data context provides consistent payment methods and people data; refresh operations update the cached data. Randomization covers diverse operation sequences and data shapes.
+ * @invariant Shared Data Consistency: For any sequence of data loading operations, the shared data context provides consistent people and budget data; refresh operations update the cached data. Randomization covers diverse operation sequences and data shapes.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { renderHook, act, cleanup } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import * as fc from 'fast-check';
-import { SharedDataProvider, useSharedDataContext } from './SharedDataContext';
-import { createSharedDataWrapper } from '../test-utils/wrappers.jsx';
+import { useSharedDataContext } from './SharedDataContext';
+import { createSharedDataWrapper, SharedDataForMonth } from '../test-utils/wrappers.jsx';
 import { uiPbtOptions } from '../test/pbtArbitraries';
 
 // Mock API services
-vi.mock('../services/paymentMethodApi', () => ({
-  getPaymentMethods: vi.fn().mockResolvedValue([]),
-}));
 vi.mock('../services/peopleApi', () => ({
   getPeople: vi.fn().mockResolvedValue([]),
 }));
@@ -21,7 +19,6 @@ vi.mock('../services/budgetApi', () => ({
 }));
 
 // Import mocked API functions to track call counts
-import { getPaymentMethods } from '../services/paymentMethodApi';
 import { getPeople } from '../services/peopleApi';
 import { getBudgets } from '../services/budgetApi';
 
@@ -31,8 +28,8 @@ const wrapper = createSharedDataWrapper({ selectedYear: 2026, selectedMonth: 2 }
 /**
  * **Feature: shared-data-context, Property 1: Refresh Callback Triggers Re-fetch**
  *
- * For any data type (paymentMethods, people, budgets), calling the corresponding
- * refresh callback (refreshPaymentMethods, refreshPeople, refreshBudgets) N times
+ * For any data type (people, budgets), calling the corresponding
+ * refresh callback (refreshPeople, refreshBudgets) N times
  * should result in exactly N additional API fetch calls after the initial mount fetch.
  *
  * **Validates: Requirements 1.4, 1.5, 3.4, 3.5, 4.4, 4.5**
@@ -45,45 +42,6 @@ describe('Property 1: Refresh Callback Triggers Re-fetch', () => {
 
   // Arbitrary for number of refresh calls (keep small to avoid timeout)
   const refreshCountArb = fc.integer({ min: 1, max: 5 });
-
-  /**
-   * Property 1a: Calling refreshPaymentMethods N times results in N+1 total
-   * getPaymentMethods API calls (1 mount + N refreshes).
-   */
-  it('1a: refreshPaymentMethods N times results in N+1 total getPaymentMethods calls', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        refreshCountArb,
-        async (n) => {
-          cleanup();
-          vi.clearAllMocks();
-
-          const { result } = renderHook(() => useSharedDataContext(), { wrapper });
-
-          // Wait for initial mount fetch to complete
-          await vi.waitFor(() => {
-            expect(getPaymentMethods).toHaveBeenCalledTimes(1);
-          });
-
-          // Call refreshPaymentMethods N times, waiting for each to trigger re-fetch
-          for (let i = 0; i < n; i++) {
-            await act(async () => {
-              result.current.refreshPaymentMethods();
-            });
-
-            // Wait for the re-fetch triggered by the refresh
-            await vi.waitFor(() => {
-              expect(getPaymentMethods).toHaveBeenCalledTimes(1 + i + 1);
-            });
-          }
-
-          // Total calls should be 1 (mount) + N (refreshes)
-          expect(getPaymentMethods).toHaveBeenCalledTimes(1 + n);
-        }
-      ),
-      uiPbtOptions()
-    );
-  });
 
   /**
    * Property 1b: Calling refreshPeople N times results in N+1 total
@@ -168,7 +126,7 @@ describe('Property 1: Refresh Callback Triggers Re-fetch', () => {
    * N times results in exactly N+1 total API calls for that data type.
    */
   it('1d: for any data type, N refreshes result in N+1 total API calls', async () => {
-    const dataTypeArb = fc.constantFrom('paymentMethods', 'people', 'budgets');
+    const dataTypeArb = fc.constantFrom('people', 'budgets');
 
     await fc.assert(
       fc.asyncProperty(
@@ -182,10 +140,6 @@ describe('Property 1: Refresh Callback Triggers Re-fetch', () => {
 
           // Map data type to its refresh callback and API mock
           const config = {
-            paymentMethods: {
-              refreshKey: 'refreshPaymentMethods',
-              apiMock: getPaymentMethods,
-            },
             people: {
               refreshKey: 'refreshPeople',
               apiMock: getPeople,
@@ -258,9 +212,9 @@ describe('Property 3: Budget Fetching Responds to Year/Month Changes', () => {
   function createDynamicWrapper(initialYear, initialMonth) {
     const propsRef = { year: initialYear, month: initialMonth };
     const DynamicWrapper = ({ children }) => (
-      <SharedDataProvider selectedYear={propsRef.year} selectedMonth={propsRef.month}>
+      <SharedDataForMonth selectedYear={propsRef.year} selectedMonth={propsRef.month}>
         {children}
-      </SharedDataProvider>
+      </SharedDataForMonth>
     );
     return { propsRef, DynamicWrapper };
   }
@@ -467,7 +421,7 @@ describe('Property 3: Budget Fetching Responds to Year/Month Changes', () => {
 /**
  * **Feature: shared-data-context, Property 4: Error Handling Preserves State**
  *
- * For any existing state (paymentMethods, people, budgets arrays with data), if an API
+ * For any existing state (people, budgets arrays with data), if an API
  * fetch fails, the existing state should be preserved unchanged. The provider should not
  * crash or throw unhandled errors.
  *
@@ -478,14 +432,6 @@ describe('Property 4: Error Handling Preserves State', () => {
     cleanup();
     vi.clearAllMocks();
   });
-
-  // Generate random payment method names
-  const paymentMethodsArb = fc.array(
-    fc.record({
-      display_name: fc.string({ minLength: 1, maxLength: 20 })
-    }),
-    { minLength: 1, maxLength: 5 }
-  );
 
   // Generate random people
   const peopleArb = fc.array(
@@ -507,56 +453,6 @@ describe('Property 4: Error Handling Preserves State', () => {
     }),
     { minLength: 1, maxLength: 5 }
   );
-
-  /**
-   * Property 4a: Payment methods state is preserved when API fetch fails on refresh.
-   * First populate state with data, then trigger a refresh that fails, and verify
-   * the original state is unchanged.
-   */
-  it('4a: payment methods state preserved when API fetch fails', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    await fc.assert(
-      fc.asyncProperty(
-        paymentMethodsArb,
-        async (methods) => {
-          cleanup();
-          vi.clearAllMocks();
-          consoleSpy.mockClear();
-
-          // Set up mock to return data initially
-          getPaymentMethods.mockResolvedValueOnce(methods);
-          // Set up mock to fail on refresh
-          getPaymentMethods.mockRejectedValueOnce(new Error('API Error'));
-
-          const { result } = renderHook(() => useSharedDataContext(), { wrapper });
-
-          // Wait for initial fetch to populate state
-          await vi.waitFor(() => {
-            expect(result.current.paymentMethods).toEqual(methods.map(m => m.display_name));
-          });
-
-          const originalState = [...result.current.paymentMethods];
-
-          // Trigger refresh (which will fail)
-          await act(async () => {
-            result.current.refreshPaymentMethods();
-          });
-
-          // Wait for the failed fetch to complete
-          await vi.waitFor(() => {
-            expect(getPaymentMethods).toHaveBeenCalledTimes(2);
-          });
-
-          // State should be preserved
-          expect(result.current.paymentMethods).toEqual(originalState);
-        }
-      ),
-      uiPbtOptions()
-    );
-
-    consoleSpy.mockRestore();
-  });
 
   /**
    * Property 4b: People state is preserved when API fetch fails on refresh.
@@ -675,22 +571,19 @@ describe('Property 4: Error Handling Preserves State', () => {
 
     await fc.assert(
       fc.asyncProperty(
-        paymentMethodsArb,
         peopleArb,
         budgetsArb,
         errorTypeArb,
-        async (methods, peopleData, budgetsData, errorType) => {
+        async (peopleData, budgetsData, errorType) => {
           cleanup();
           vi.clearAllMocks();
           consoleSpy.mockClear();
 
           // Set up mocks to return data initially
-          getPaymentMethods.mockResolvedValueOnce(methods);
           getPeople.mockResolvedValueOnce(peopleData);
           getBudgets.mockResolvedValueOnce({ budgets: budgetsData });
 
           // Set up all mocks to fail on refresh
-          getPaymentMethods.mockRejectedValueOnce(new Error(errorType));
           getPeople.mockRejectedValueOnce(new Error(errorType));
           getBudgets.mockRejectedValueOnce(new Error(errorType));
 
@@ -698,30 +591,22 @@ describe('Property 4: Error Handling Preserves State', () => {
 
           // Wait for initial fetches to populate state
           await vi.waitFor(() => {
-            expect(result.current.paymentMethods).toEqual(methods.map(m => m.display_name));
-          });
-          await vi.waitFor(() => {
             expect(result.current.people).toEqual(peopleData);
           });
           await vi.waitFor(() => {
             expect(result.current.budgets).toEqual(budgetsData);
           });
 
-          const originalPaymentMethods = [...result.current.paymentMethods];
           const originalPeople = [...result.current.people];
           const originalBudgets = [...result.current.budgets];
 
           // Trigger all refreshes (which will all fail)
           await act(async () => {
-            result.current.refreshPaymentMethods();
             result.current.refreshPeople();
             result.current.refreshBudgets();
           });
 
           // Wait for all failed fetches to complete
-          await vi.waitFor(() => {
-            expect(getPaymentMethods).toHaveBeenCalledTimes(2);
-          });
           await vi.waitFor(() => {
             expect(getPeople).toHaveBeenCalledTimes(2);
           });
@@ -730,7 +615,6 @@ describe('Property 4: Error Handling Preserves State', () => {
           });
 
           // All state should be preserved
-          expect(result.current.paymentMethods).toEqual(originalPaymentMethods);
           expect(result.current.people).toEqual(originalPeople);
           expect(result.current.budgets).toEqual(originalBudgets);
         }
@@ -747,7 +631,7 @@ describe('Property 4: Error Handling Preserves State', () => {
  * **Feature: shared-data-context, Property 5: Handler References are Stable**
  *
  * For any sequence of re-renders where the dependencies don't change, the handler
- * function references (refreshPaymentMethods, refreshPeople, refreshBudgets) should
+ * function references (refreshPeople, refreshBudgets) should
  * remain referentially equal (same object reference).
  *
  * **Validates: Requirements 6.4, 6.5**
@@ -759,7 +643,6 @@ describe('Property 5: Handler References are Stable', () => {
   });
 
   const HANDLERS = [
-    'refreshPaymentMethods',
     'refreshPeople',
     'refreshBudgets',
   ];

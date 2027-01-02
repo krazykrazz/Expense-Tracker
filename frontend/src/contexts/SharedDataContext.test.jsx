@@ -1,11 +1,10 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { renderHook, cleanup } from '@testing-library/react';
-import { SharedDataProvider, useSharedDataContext } from './SharedDataContext';
+import { cleanup } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
+import { createSharedDataWrapper } from '../test-utils/wrappers';
+import { useSharedDataContext } from './SharedDataContext';
 
 // Mock API services
-vi.mock('../services/paymentMethodApi', () => ({
-  getPaymentMethods: vi.fn().mockResolvedValue([]),
-}));
 vi.mock('../services/peopleApi', () => ({
   getPeople: vi.fn().mockResolvedValue([]),
 }));
@@ -13,11 +12,7 @@ vi.mock('../services/budgetApi', () => ({
   getBudgets: vi.fn().mockResolvedValue({ budgets: [] }),
 }));
 
-const wrapper = ({ children }) => (
-  <SharedDataProvider selectedYear={2026} selectedMonth={2}>
-    {children}
-  </SharedDataProvider>
-);
+const wrapper = createSharedDataWrapper({ selectedYear: 2026, selectedMonth: 2 });
 
 describe('SharedDataContext Unit Tests', () => {
   afterEach(() => {
@@ -38,11 +33,6 @@ describe('SharedDataContext Unit Tests', () => {
   /**
    * Requirements 1.1, 2.1, 3.1, 4.1: Initial state values
    */
-  it('initializes paymentMethods as empty array', () => {
-    const { result } = renderHook(() => useSharedDataContext(), { wrapper });
-    expect(result.current.paymentMethods).toEqual([]);
-  });
-
   it('initializes people as empty array', () => {
     const { result } = renderHook(() => useSharedDataContext(), { wrapper });
     expect(result.current.people).toEqual([]);
@@ -60,12 +50,10 @@ describe('SharedDataContext Unit Tests', () => {
     const { result } = renderHook(() => useSharedDataContext(), { wrapper });
 
     // Data arrays
-    expect(Array.isArray(result.current.paymentMethods)).toBe(true);
     expect(Array.isArray(result.current.people)).toBe(true);
     expect(Array.isArray(result.current.budgets)).toBe(true);
 
     // Handlers
-    expect(typeof result.current.refreshPaymentMethods).toBe('function');
     expect(typeof result.current.refreshPeople).toBe('function');
     expect(typeof result.current.refreshBudgets).toBe('function');
 

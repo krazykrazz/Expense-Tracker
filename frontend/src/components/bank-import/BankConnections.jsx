@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { getBankConnections, disconnectBank, mapBankAccount, linkBankAccountInvestment, setBankAccountShowBalance, syncBanks, getFileAccounts } from '../../services/plaidApi';
-import { getPaymentMethods } from '../../services/paymentMethodApi';
+import { NONE_LOADED, useActivePaymentMethods } from '../../queries/paymentMethods';
 import { getAllInvestments } from '../../services/investmentApi';
 import { useSyncEvent } from '../../hooks/useSyncEvent';
 import AutoSyncSettings from './AutoSyncSettings';
@@ -21,22 +21,30 @@ const BankConnections = ({ status, onStatusChange }) => (
     : <FileOnlyConnections onStatusChange={onStatusChange} />
 );
 
+const onlyMappable = (methods) => methods.filter(m => MAPPABLE_TYPES.includes(m.type));
+
+/** The payment methods a bank account can be mapped to. */
+const useMappableMethods = () => {
+  const query = useActivePaymentMethods({ select: onlyMappable });
+  return {
+    paymentMethods: query.data ?? NONE_LOADED,
+    methodsLoading: query.isPending,
+    methodsError: query.isLoadingError ? query.error.message : null
+  };
+};
+
 /** Loads what the file imports need: the cards that can take a file, and the ones already imported from files. */
 const useFileImportData = () => {
   const [fileAccounts, setFileAccounts] = useState([]);
-  const [paymentMethods, setPaymentMethods] = useState([]);
+  const { paymentMethods, methodsLoading, methodsError } = useMappableMethods();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   const load = useCallback(async (signal) => {
     try {
-      const [{ accounts }, methods] = await Promise.all([
-        getFileAccounts({ signal }),
-        getPaymentMethods({ activeOnly: true, withCounts: false })
-      ]);
+      const { accounts } = await getFileAccounts({ signal });
       if (signal?.aborted) return;
       setFileAccounts(accounts);
-      setPaymentMethods(methods.filter(m => MAPPABLE_TYPES.includes(m.type)));
       setError(null);
     } catch (err) {
       if (err.name !== 'AbortError') setError(err.message);
@@ -53,7 +61,13 @@ const useFileImportData = () => {
 
   useSyncEvent('plaid', () => { load(); });
 
-  return { fileAccounts, paymentMethods, loading, error, setError, reload: () => load() };
+  return {
+    fileAccounts,
+    paymentMethods,
+    loading: loading || methodsLoading,
+    error: error ?? methodsError,
+    reload: () => load()
+  };
 };
 
 const FileOnlyConnections = ({ onStatusChange }) => {
@@ -85,9 +99,11 @@ const FileOnlyConnections = ({ onStatusChange }) => {
 };
 
 const PlaidBankConnections = ({ status, onStatusChange }) => {
-  const [items, setItems] = useState([]);
+  const [loadedItems, setItems] = useState([]);
   const [fileAccounts, setFileAccounts] = useState([]);
-  const [paymentMethods, setPaymentMethods] = useState([]);
+  const { paymentMethods, methodsLoading, methodsError } = useMappableMethods();
+  // Without the methods, every account would look unmapped
+  const items = methodsError ? [] : loadedItems;
   const [investments, setInvestments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -100,21 +116,19 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
 
   const load = useCallback(async (signal) => {
     try {
-      const [{ items: loaded }, { accounts }, methods, loadedInvestments] = await Promise.all([
+      const [{ items: loaded }, { accounts }, loadedInvestments] = await Promise.all([
         getBankConnections({ signal }),
         // Only the file imports need this: a failure there must not hide the connections
         getFileAccounts({ signal }).catch((err) => {
           if (err.name === 'AbortError') throw err;
           return { accounts: [] };
         }),
-        getPaymentMethods({ activeOnly: true, withCounts: false }),
         // Only the investment dropdown needs these: a failure there must not hide the connections
         getAllInvestments().catch(() => [])
       ]);
       if (signal?.aborted) return;
       setItems(loaded);
       setFileAccounts(accounts);
-      setPaymentMethods(methods.filter(m => MAPPABLE_TYPES.includes(m.type)));
       setInvestments(loadedInvestments || []);
       setError(null);
     } catch (err) {
@@ -203,7 +217,7 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
     }
   };
 
-  if (loading) {
+  if (loading || methodsLoading) {
     return <div className="bank-import-empty">Loading connections…</div>;
   }
 
@@ -223,7 +237,7 @@ const PlaidBankConnections = ({ status, onStatusChange }) => {
         )}
       </div>
 
-      {error && <div className="bank-import-error" role="alert">{error}</div>}
+      {(error ?? methodsError) && <div className="bank-import-error" role="alert">{error ?? methodsError}</div>}
       {message && <div className="bank-import-message" role="status">{message}</div>}
 
       {items.length > 0 && <AutoSyncSettings />}

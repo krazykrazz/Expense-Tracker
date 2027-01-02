@@ -70,14 +70,13 @@ describe('Property 7 — self-update suppression', () => {
           const refreshExpenses = vi.fn();
           const refreshBudgets = vi.fn();
           const refreshPeople = vi.fn();
-          const refreshPaymentMethods = vi.fn();
 
           const dispatchedEvents = [];
           const listener = (e) => dispatchedEvents.push(e);
           window.addEventListener('syncEvent', listener);
 
           const { unmount } = renderHook(() =>
-            useDataSync({ refreshExpenses, refreshBudgets, refreshPeople, refreshPaymentMethods })
+            useDataSync({ refreshExpenses, refreshBudgets, refreshPeople })
           );
 
           const es = MockEventSource.latest();
@@ -101,7 +100,6 @@ describe('Property 7 — self-update suppression', () => {
           expect(refreshExpenses).not.toHaveBeenCalled();
           expect(refreshBudgets).not.toHaveBeenCalled();
           expect(refreshPeople).not.toHaveBeenCalled();
-          expect(refreshPaymentMethods).not.toHaveBeenCalled();
 
           // Zero window events
           expect(dispatchedEvents).toHaveLength(0);

@@ -9,7 +9,8 @@ vi.mock('../utils/fetchProvider', async () => {
   };
 });
 
-import { renderHook, act, cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, waitFor } from '@testing-library/react';
+import { renderHook } from '../test-utils/queryWrapper';
 import { FilterProvider, useFilterContext } from './FilterContext';
 import { ExpenseProvider, useExpenseContext } from './ExpenseContext';
 

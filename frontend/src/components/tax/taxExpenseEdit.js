@@ -6,7 +6,7 @@
 const MEDICAL = 'Tax - Medical';
 const toCents = (value) => Math.round(Number(value) * 100);
 
-const storedMethodName = (stored) => stored.payment_method_display_name || stored.method || '';
+export const storedMethodName = (stored) => stored.payment_method_display_name || stored.method || '';
 
 export const toEditFormData = (stored) => ({
   date: stored.date.split('T')[0],
@@ -14,7 +14,7 @@ export const toEditFormData = (stored) => ({
   notes: stored.notes || '',
   amount: String(stored.amount),
   type: stored.type,
-  method: storedMethodName(stored)
+  newMethod: null
 });
 
 const originalCostFor = (stored, form) => {
@@ -26,18 +26,15 @@ const originalCostFor = (stored, form) => {
   return nothingReimbursed ? parseFloat(form.amount) : stored.original_cost;
 };
 
-const postedDateFor = (stored, form, paymentMethods) => {
-  if (form.method !== storedMethodName(stored)) {
-    const method = paymentMethods.find(m => m.display_name === form.method);
-    if (method?.type !== 'credit_card') return null;
-  }
-  return stored.posted_date || null;
-};
-
-export const buildExpenseUpdate = (stored, form, paymentMethods) => {
+/**
+ * @param {object} stored - the expense as loaded from the server
+ * @param {object} form - the edit form's values
+ * @param {{id: number, display_name: string, type: string}|null} newMethod - the method it moves to; null if unchanged
+ */
+export const buildExpenseUpdate = (stored, form, newMethod) => {
   const isMedical = form.type === MEDICAL;
   const insured = isMedical && Boolean(stored.insurance_eligible);
-  const methodUnchanged = form.method === storedMethodName(stored);
+  const canHavePostedDate = !newMethod || newMethod.type === 'credit_card';
 
   return {
     date: form.date,
@@ -45,9 +42,10 @@ export const buildExpenseUpdate = (stored, form, paymentMethods) => {
     notes: form.notes,
     amount: parseFloat(form.amount),
     type: form.type,
-    method: form.method,
-    ...(methodUnchanged && stored.payment_method_id && { payment_method_id: stored.payment_method_id }),
-    posted_date: postedDateFor(stored, form, paymentMethods),
+    payment_method_id: newMethod ? newMethod.id : stored.payment_method_id,
+    // Expenses from before methods had ids only carry a name
+    method: newMethod ? newMethod.display_name : storedMethodName(stored),
+    posted_date: (canHavePostedDate && stored.posted_date) || null,
     original_cost: originalCostFor(stored, form),
     ...(isMedical && {
       insurance_eligible: insured,

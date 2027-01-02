@@ -9,10 +9,12 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { announceSync, render } from '../../test-utils/queryWrapper';
 import TaxDeductible from './TaxDeductible';
 import * as peopleApi from '../../services/peopleApi';
 import * as expenseApi from '../../services/expenseApi';
+import { getActivePaymentMethods, getPaymentMethod } from '../../services/paymentMethodApi';
 import * as categoriesApi from '../../services/categoriesApi';
 
 // Mock the APIs
@@ -418,8 +420,67 @@ describe('TaxDeductible', () => {
       const editButton = screen.getByRole('button', { name: /Edit/i });
       fireEvent.click(editButton);
 
-      // The edit modal should be triggered (we can verify the handler was called)
-      // Note: Full modal testing would require more setup
+      // This expense was paid with a method that is no longer active
+      expect(await screen.findByLabelText('Payment Method *')).toHaveDisplayValue('Credit Card');
+    });
+
+    describe('editing an expense paid with a card that is now inactive', () => {
+      const charge = {
+        id: 9, date: '2025-03-05', posted_date: '2025-03-07', place: 'Clinic', amount: 40, notes: '', type: 'Tax - Medical',
+        method: 'Old Card', payment_method_id: 6, people: []
+      };
+
+      const openEdit = async () => {
+        mockFetch.mockResolvedValue({
+          ok: true, json: () => Promise.resolve({
+            ...mockGroupedData,
+            unassignedExpenses: { total: 40, count: 1, providers: [{ providerName: 'Clinic', total: 40, expenses: [charge] }] }
+          })
+        });
+        categoriesApi.getCategories.mockResolvedValue(['Tax - Medical']);
+        expenseApi.getExpenseWithPeople.mockResolvedValue(charge);
+        getPaymentMethod.mockResolvedValue({ id: 6, display_name: 'Renamed Card', type: 'credit_card', is_active: 0 });
+        render(<TaxDeductible {...defaultProps} />);
+        await screen.findByText('Group Medical Expenses by Person');
+        fireEvent.click(screen.getByRole('checkbox'));
+        fireEvent.click(await screen.findByText(/Unassigned Medical Expenses/));
+        fireEvent.click(await screen.findByRole('button', { name: /Edit/i }));
+        const method = await screen.findByLabelText('Payment Method *');
+        await waitFor(() => expect(method).toHaveDisplayValue('Renamed Card (inactive)'));
+        return method;
+      };
+      const save = async () => {
+        fireEvent.click(screen.getByRole('button', { name: /save|update/i }));
+        await waitFor(() => expect(expenseApi.updateExpense).toHaveBeenCalled());
+        return expenseApi.updateExpense.mock.calls[0][1];
+      };
+
+      it('saves the same method and posted date', async () => {
+        await openEdit();
+
+        expect(await save()).toMatchObject({ payment_method_id: 6, posted_date: '2025-03-07' });
+      });
+
+      it('drops the posted date when the expense moves to a method without one', async () => {
+        fireEvent.change(await openEdit(), { target: { value: '2' } });
+
+        expect(await save()).toMatchObject({ payment_method_id: 2, posted_date: null });
+      });
+
+      it('keeps the name and posted date of a newly chosen card that is deactivated before the save', async () => {
+        const cash = { id: 1, display_name: 'Cash', type: 'cash', is_active: 1 };
+        getActivePaymentMethods.mockResolvedValueOnce([cash, { id: 3, display_name: 'Maple Card', type: 'credit_card', is_active: 1 }]);
+        const method = await openEdit();
+        fireEvent.change(method, { target: { value: '3' } });
+
+        getActivePaymentMethods.mockResolvedValueOnce([cash]);
+        getPaymentMethod.mockRejectedValue(new Error('offline'));
+        act(() => { announceSync('payment_method'); });
+        await waitFor(() => expect(getPaymentMethod).toHaveBeenCalledWith(3, expect.anything()));
+
+        expect(method).toHaveDisplayValue('Maple Card');
+        expect(await save()).toMatchObject({ payment_method_id: 3, posted_date: '2025-03-07' });
+      });
     });
   });
 
@@ -589,12 +650,129 @@ describe('TaxDeductible', () => {
     it('drops the posted date when the payment method is no longer a credit card', async () => {
       await openEditForm();
       await screen.findByRole('option', { name: 'Debit' });
-      change('Payment Method *', 'Debit');
+      change('Payment Method *', '2');
       save();
 
-      const update = await savedExpense();
-      expect(update.posted_date).toBeNull();
-      expect(update).not.toHaveProperty('payment_method_id');
+      expect(await savedExpense()).toMatchObject({ payment_method_id: 2, method: 'Debit', posted_date: null });
+    });
+
+    it('keeps the payment method and posted date when saved before the payment methods have loaded', async () => {
+      getActivePaymentMethods.mockReturnValueOnce(new Promise(() => {}));
+      await openEditForm();
+
+      expect(screen.getByLabelText('Payment Method *')).toHaveDisplayValue('Visa');
+      save();
+      expect(await savedExpense()).toMatchObject({ payment_method_id: 7, posted_date: '2025-08-18' });
+    });
+
+    it('keeps the payment method and posted date of an old expense that only has a method name', async () => {
+      await openEditForm({ ...stored, payment_method_id: null, payment_method_display_name: null });
+      await screen.findByRole('option', { name: 'Debit' });
+
+      expect(screen.getByLabelText('Payment Method *')).toHaveDisplayValue('Visa');
+      save();
+      expect(await savedExpense()).toMatchObject({ payment_method_id: null, method: 'Visa', posted_date: '2025-08-18' });
+    });
+
+    it('can go back to a saved payment method that is no longer offered', async () => {
+      await openEditForm({
+        ...stored, method: 'Old Card', payment_method_id: 8, payment_method_display_name: 'Old Card', payment_method_is_active: 0
+      });
+      getPaymentMethod.mockRejectedValue(new Error('offline'));
+      await screen.findByRole('option', { name: 'Debit' });
+      change('Payment Method *', '2');
+      expect(screen.getByLabelText('Payment Method *')).toHaveDisplayValue('Debit');
+      expect(screen.getByRole('option', { name: 'Old Card (inactive)' })).toHaveValue('8');
+      change('Payment Method *', '8');
+
+      expect(screen.getByLabelText('Payment Method *')).toHaveDisplayValue('Old Card (inactive)');
+      save();
+      expect(await savedExpense()).toMatchObject({ payment_method_id: 8, posted_date: '2025-08-18' });
+    });
+
+    describe('when a load or save finishes late', () => {
+      const other = { ...stored, id: 4, place: 'Slow Clinic' };
+
+      const showEditButtons = async () => {
+        categoriesApi.getCategories.mockResolvedValue(['Tax - Medical', 'Tax - Donation']);
+        mockFetch.mockResolvedValue({
+          ok: true, json: () => Promise.resolve({
+            ...mockGroupedData,
+            unassignedExpenses: { total: 400, count: 2, providers: [{ providerName: 'Clinics', total: 400, expenses: [other, stored] }] }
+          })
+        });
+        render(<TaxDeductible {...defaultProps} />);
+        fireEvent.click(await screen.findByLabelText('Group Medical Expenses by Person'));
+        fireEvent.click(await screen.findByText(/Unassigned Medical Expenses/));
+        return screen.getAllByRole('button', { name: /Edit/ });
+      };
+
+      it('keeps the form of the expense clicked last', async () => {
+        let loadOther;
+        expenseApi.getExpenseWithPeople.mockImplementation((id) => (
+          id === other.id ? new Promise((resolve) => { loadOther = () => resolve(other); }) : Promise.resolve(stored)
+        ));
+        const [editOther, editStored] = await showEditButtons();
+
+        fireEvent.click(editOther);
+        fireEvent.click(editStored);
+        await screen.findByText('Edit Expense');
+        await act(async () => loadOther());
+
+        expect(screen.getByLabelText('Place')).toHaveValue('Unknown Clinic');
+      });
+
+      it('closes an open form as soon as Edit is clicked on another expense', async () => {
+        expenseApi.getExpenseWithPeople.mockResolvedValueOnce(other).mockReturnValueOnce(new Promise(() => {}));
+        const [editOther, editStored] = await showEditButtons();
+
+        fireEvent.click(editOther);
+        await screen.findByText('Edit Expense');
+        fireEvent.click(editStored);
+
+        expect(screen.queryByText('Edit Expense')).not.toBeInTheDocument();
+      });
+
+      it('keeps what was typed when Edit was clicked twice, and stays closed once cancelled', async () => {
+        const loads = [];
+        expenseApi.getExpenseWithPeople.mockImplementation(() => new Promise((resolve) => { loads.push(() => resolve(stored)); }));
+        const [, editStored] = await showEditButtons();
+
+        [1, 2, 3].forEach(() => fireEvent.click(editStored));
+        await act(async () => loads[2]());
+        change('Notes', 'Follow-up');
+        await act(async () => loads[0]());
+        expect(screen.getByLabelText('Notes')).toHaveValue('Follow-up');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await act(async () => loads[1]());
+        expect(screen.queryByText('Edit Expense')).not.toBeInTheDocument();
+      });
+
+      it.each([
+        ['succeeds', (settle) => settle.resolve({})],
+        ['fails', (settle) => settle.reject(new Error('Save failed'))]
+      ])('leaves the next form alone when a cancelled form\'s save %s', async (_outcome, finish) => {
+        let settle;
+        expenseApi.updateExpense.mockReturnValueOnce(new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+        expenseApi.getExpenseWithPeople.mockImplementation((id) => Promise.resolve(id === other.id ? other : stored));
+        const [editOther, editStored] = await showEditButtons();
+
+        fireEvent.click(editOther);
+        await screen.findByText('Edit Expense');
+        await screen.findByRole('option', { name: 'Tax - Donation' });
+        save();
+        await savedExpense();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        fireEvent.click(editStored);
+        await screen.findByText('Edit Expense');
+        change('Notes', 'Follow-up');
+        await act(async () => finish(settle));
+
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled());
+        expect(screen.getByLabelText('Notes')).toHaveValue('Follow-up');
+        expect(screen.queryByText('Save failed')).not.toBeInTheDocument();
+      });
     });
 
     it.each([

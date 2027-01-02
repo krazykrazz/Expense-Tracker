@@ -80,7 +80,6 @@ const defaultCallbacks = {
   refreshExpenses: vi.fn(),
   refreshBudgets: vi.fn(),
   refreshPeople: vi.fn(),
-  refreshPaymentMethods: vi.fn(),
 };
 
 function makeCallbacks() {
@@ -88,7 +87,6 @@ function makeCallbacks() {
     refreshExpenses: vi.fn(),
     refreshBudgets: vi.fn(),
     refreshPeople: vi.fn(),
-    refreshPaymentMethods: vi.fn(),
   };
 }
 
@@ -339,7 +337,6 @@ describe('Feature: sse-visibility-optimization, Property 5: Full data refresh on
           callbacks.refreshExpenses.mockClear();
           callbacks.refreshBudgets.mockClear();
           callbacks.refreshPeople.mockClear();
-          callbacks.refreshPaymentMethods.mockClear();
           syncEvents.length = 0;
 
           // Hide then show
@@ -349,11 +346,10 @@ describe('Feature: sse-visibility-optimization, Property 5: Full data refresh on
           // Fire onopen on the new EventSource (visibility reconnect)
           act(() => { MockEventSource.latest().onopen?.(); });
 
-          // All 4 context refresh callbacks should be called exactly once
+          // All 3 context refresh callbacks should be called exactly once
           expect(callbacks.refreshExpenses).toHaveBeenCalledTimes(1);
           expect(callbacks.refreshBudgets).toHaveBeenCalledTimes(1);
           expect(callbacks.refreshPeople).toHaveBeenCalledTimes(1);
-          expect(callbacks.refreshPaymentMethods).toHaveBeenCalledTimes(1);
 
           // One syncEvent per kind of data
           expect(syncEvents).toHaveLength(11);
@@ -383,7 +379,7 @@ describe('Feature: sse-visibility-optimization, Property 5: Full data refresh on
      * Validates: Requirements 6.4
      *
      * On initial mount (not a visibility reconnect), the onopen handler
-     * does NOT trigger a full data refresh — none of the 4 context refresh
+     * does NOT trigger a full data refresh — none of the 3 context refresh
      * callbacks are called and no syncEvent window events are dispatched.
      */
     fc.assert(
@@ -405,7 +401,6 @@ describe('Feature: sse-visibility-optimization, Property 5: Full data refresh on
           expect(callbacks.refreshExpenses).not.toHaveBeenCalled();
           expect(callbacks.refreshBudgets).not.toHaveBeenCalled();
           expect(callbacks.refreshPeople).not.toHaveBeenCalled();
-          expect(callbacks.refreshPaymentMethods).not.toHaveBeenCalled();
 
           // No syncEvent window events
           expect(syncEvents).toHaveLength(0);

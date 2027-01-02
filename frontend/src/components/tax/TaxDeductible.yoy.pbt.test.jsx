@@ -18,7 +18,8 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { screen, waitFor, cleanup } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import fc from 'fast-check';
 import { asyncPbtOptions } from '../../test/pbtArbitraries';
 import TaxDeductible from './TaxDeductible';

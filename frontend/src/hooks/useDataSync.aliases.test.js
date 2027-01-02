@@ -27,7 +27,6 @@ const callbacks = () => ({
   refreshExpenses: vi.fn(),
   refreshBudgets: vi.fn(),
   refreshPeople: vi.fn(),
-  refreshPaymentMethods: vi.fn(),
 });
 
 const send = (entityType, tabId = 'other-tab') => {

@@ -9,7 +9,8 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { screen, fireEvent, within } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import ExpenseList, { needsReview } from './ExpenseList';
 
 global.fetch = vi.fn();

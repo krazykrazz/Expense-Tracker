@@ -2,7 +2,7 @@
 /**
  * Unit tests for paymentMethodApi after migration to apiClient.
  * Verifies that all operations correctly delegate to apiClient methods
- * and that error wrapping, 404 handling, and retry integration work as expected.
+ * and that error wrapping and 404 handling work as expected.
  */
 
 import { describe, test, expect, vi, beforeEach } from 'vitest';
@@ -37,13 +37,7 @@ vi.mock('../utils/apiClient', () => {
   };
 });
 
-// Mock fetchWithRetry
-vi.mock('../utils/fetchWithRetry', () => ({
-  apiGetWithRetry: vi.fn()
-}));
-
-import { apiPost, apiPut, apiDelete, apiPatch, ApiError } from '../utils/apiClient';
-import { apiGetWithRetry } from '../utils/fetchWithRetry';
+import { apiGet, apiPost, apiPut, apiDelete, apiPatch, ApiError } from '../utils/apiClient';
 import {
   getPaymentMethods,
   getActivePaymentMethods,
@@ -55,19 +49,19 @@ import {
   setPaymentMethodActive
 } from './paymentMethodApi';
 
-describe('paymentMethodApi — GET operations (apiGetWithRetry)', () => {
+describe('paymentMethodApi — GET operations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  test('getPaymentMethods calls apiGetWithRetry and returns paymentMethods array', async () => {
+  test('getPaymentMethods calls apiGet and returns paymentMethods array', async () => {
     const mockData = { paymentMethods: [{ id: 1, display_name: 'Cash' }] };
-    apiGetWithRetry.mockResolvedValue(mockData);
+    apiGet.mockResolvedValue(mockData);
 
     const result = await getPaymentMethods({ type: 'cash', activeOnly: true });
 
-    expect(apiGetWithRetry).toHaveBeenCalledTimes(1);
-    const [apiGetFn, url, operation] = apiGetWithRetry.mock.calls[0];
+    expect(apiGet).toHaveBeenCalledTimes(1);
+    const [url, operation] = apiGet.mock.calls[0];
     expect(url).toContain('/api/payment-methods?');
     expect(url).toContain('type=cash');
     expect(url).toContain('activeOnly=true');
@@ -76,85 +70,107 @@ describe('paymentMethodApi — GET operations (apiGetWithRetry)', () => {
   });
 
   test('getPaymentMethods returns empty array when paymentMethods is missing', async () => {
-    apiGetWithRetry.mockResolvedValue({});
+    apiGet.mockResolvedValue({});
 
     const result = await getPaymentMethods();
     expect(result).toEqual([]);
   });
 
   test('getPaymentMethods wraps errors with Unable to load format', async () => {
-    apiGetWithRetry.mockRejectedValue(new Error('Server error'));
+    apiGet.mockRejectedValue(new Error('Server error'));
 
     await expect(getPaymentMethods()).rejects.toThrow('Unable to load payment methods: Server error');
   });
 
-  test('getActivePaymentMethods calls apiGetWithRetry and returns paymentMethods', async () => {
+  test('a failed load keeps the HTTP status, which decides whether it is retried', async () => {
+    apiGet.mockRejectedValue(new ApiError('Invalid request', 400));
+
+    await expect(getPaymentMethods()).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('a cancelled load is not reported as a failure', async () => {
+    const aborted = new DOMException('The operation was aborted', 'AbortError');
+    apiGet.mockRejectedValue(aborted);
+
+    await expect(getActivePaymentMethods()).rejects.toBe(aborted);
+  });
+
+  test('getActivePaymentMethods calls apiGet and returns paymentMethods', async () => {
     const mockData = { paymentMethods: [{ id: 2, display_name: 'Debit' }] };
-    apiGetWithRetry.mockResolvedValue(mockData);
+    apiGet.mockResolvedValue(mockData);
 
     const result = await getActivePaymentMethods();
 
-    expect(apiGetWithRetry).toHaveBeenCalledTimes(1);
-    const [, url, operation] = apiGetWithRetry.mock.calls[0];
+    expect(apiGet).toHaveBeenCalledTimes(1);
+    const [url, operation] = apiGet.mock.calls[0];
     expect(url).toContain('/api/payment-methods/active');
     expect(operation).toBe('fetch active payment methods');
     expect(result).toEqual([{ id: 2, display_name: 'Debit' }]);
   });
 
   test('getActivePaymentMethods wraps errors', async () => {
-    apiGetWithRetry.mockRejectedValue(new Error('timeout'));
+    apiGet.mockRejectedValue(new Error('timeout'));
 
     await expect(getActivePaymentMethods()).rejects.toThrow('Unable to load active payment methods: timeout');
   });
 
   test('getPaymentMethod returns payment method data on success', async () => {
     const mockData = { paymentMethod: { id: 5, display_name: 'Visa' } };
-    apiGetWithRetry.mockResolvedValue(mockData);
+    apiGet.mockResolvedValue(mockData);
 
     const result = await getPaymentMethod(5);
 
-    expect(apiGetWithRetry).toHaveBeenCalledTimes(1);
-    const [, url, operation] = apiGetWithRetry.mock.calls[0];
+    expect(apiGet).toHaveBeenCalledTimes(1);
+    const [url, operation] = apiGet.mock.calls[0];
     expect(url).toContain('/api/payment-methods/5');
     expect(operation).toBe('fetch payment method');
     expect(result).toEqual({ id: 5, display_name: 'Visa' });
   });
 
+  test('getPaymentMethod can be cancelled', async () => {
+    apiGet.mockResolvedValue({ paymentMethod: { id: 5 } });
+    const { signal } = new AbortController();
+
+    await getPaymentMethod(5, { signal });
+
+    expect(apiGet.mock.calls[0][2].signal).toBe(signal);
+  });
+
   test('getPaymentMethod returns null on 404 ApiError', async () => {
-    apiGetWithRetry.mockRejectedValue(new ApiError('Not found', 404));
+    apiGet.mockRejectedValue(new ApiError('Not found', 404));
 
     const result = await getPaymentMethod(999);
     expect(result).toBeNull();
   });
 
   test('getPaymentMethod wraps non-404 errors', async () => {
-    apiGetWithRetry.mockRejectedValue(new ApiError('Server error', 500));
+    apiGet.mockRejectedValue(new ApiError('Server error', 500));
 
     await expect(getPaymentMethod(1)).rejects.toThrow('Unable to load payment method: Server error');
   });
 
-  test('getDisplayNames calls apiGetWithRetry and returns displayNames', async () => {
+  test('getDisplayNames calls apiGet and returns displayNames', async () => {
     const mockData = { displayNames: ['Cash', 'Debit', 'Visa'] };
-    apiGetWithRetry.mockResolvedValue(mockData);
+    apiGet.mockResolvedValue(mockData);
 
     const result = await getDisplayNames();
 
-    expect(apiGetWithRetry).toHaveBeenCalledTimes(1);
-    const [, url, operation] = apiGetWithRetry.mock.calls[0];
+    expect(apiGet).toHaveBeenCalledTimes(1);
+    const [url, operation] = apiGet.mock.calls[0];
     expect(url).toContain('/api/payment-methods/display-names');
     expect(operation).toBe('fetch display names');
     expect(result).toEqual(['Cash', 'Debit', 'Visa']);
   });
 
   test('getDisplayNames returns empty array when displayNames is missing', async () => {
-    apiGetWithRetry.mockResolvedValue({});
+    apiGet.mockResolvedValue({});
 
     const result = await getDisplayNames();
     expect(result).toEqual([]);
   });
 
   test('getDisplayNames wraps errors', async () => {
-    apiGetWithRetry.mockRejectedValue(new Error('Network failure'));
+    apiGet.mockRejectedValue(new Error('Network failure'));
 
     await expect(getDisplayNames()).rejects.toThrow('Unable to load display names: Network failure');
   });

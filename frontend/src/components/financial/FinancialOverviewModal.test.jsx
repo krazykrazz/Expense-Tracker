@@ -9,7 +9,8 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 
 // Mock config
 vi.mock('../../config', () => ({
@@ -158,7 +159,6 @@ const defaultProps = {
   year: 2026,
   month: 2,
   onUpdate: vi.fn(),
-  onPaymentMethodsUpdate: vi.fn(),
   initialTab: null
 };
 
@@ -806,6 +806,143 @@ describe('FinancialOverviewModal', () => {
       await waitFor(() => {
         expect(screen.getByText('Failed to reactivate payment method. Please try again.')).toBeInTheDocument();
       });
+    });
+
+    it('reads each active card once, and again after a payment or a card change elsewhere', async () => {
+      const card = { id: 4, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120, credit_limit: 2000 };
+      const oldCard = { ...card, id: 5, display_name: 'Closed Card', is_active: false };
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([...mockPaymentMethods, card, oldCard]);
+      const requests = () => [paymentMethodApi.getPaymentMethods, paymentMethodApi.getPaymentMethod, creditCardApi.getCurrentCycleStatus]
+        .map((request) => request.mock.calls.length);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+
+      fireEvent.click(await screen.findByTitle('Log payment for Maple Card'));
+      expect(requests()).toEqual([1, 1, 1]);
+
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([...mockPaymentMethods, { ...card, current_balance: 20 }, oldCard]);
+      fireEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+      await screen.findByTitle('Log payment for Maple Card');
+      await waitFor(() => expect(requests()).toEqual([2, 2, 2]));
+
+      await remoteChange('credit_card');
+      expect(requests()).toEqual([3, 3, 3]);
+      vi.unstubAllGlobals();
+    });
+
+    it('shows the rest of the Overview when the payment methods cannot be loaded', async () => {
+      paymentMethodApi.getPaymentMethods.mockRejectedValue(new Error('offline'));
+      render(<FinancialOverviewModal {...defaultProps} />);
+
+      const overview = await screen.findByTestId('financial-overview-summary');
+      expect(overview).toHaveTextContent('Car Loan');
+      expect(screen.getByRole('tab', { name: 'Payment Methods 0' })).toBeInTheDocument();
+    });
+    it('allows one reactivation at a time, so a failure is not replaced by the next one', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([
+        { id: 7, type: 'debit', display_name: 'Old Debit', is_active: false },
+        { id: 8, type: 'cheque', display_name: 'Old Cheque', is_active: false }
+      ]);
+      paymentMethodApi.setPaymentMethodActive.mockReturnValue(new Promise(() => {}));
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
+      fireEvent.click(await screen.findByTestId('inactive-tab'));
+
+      fireEvent.click(await screen.findByTitle('Reactivate Old Debit'));
+
+      await waitFor(() => expect(screen.getByTitle('Reactivate Old Cheque')).toBeDisabled());
+    });
+
+    it('keeps a payment being entered open when its card is deactivated elsewhere', async () => {
+      const card = { id: 5, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120 };
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([card]);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      fireEvent.click(await screen.findByTitle('Log payment for Maple Card'));
+
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([{ ...mockPaymentMethods[0], display_name: 'Coins' }, { ...card, is_active: false }]);
+      await remoteChange('payment_method');
+
+      await waitFor(() => expect(screen.queryByTitle('Log payment for Maple Card')).not.toBeInTheDocument());
+      expect(screen.getByTestId('credit-card-payment-form')).toBeInTheDocument();
+    });
+
+    it('says so, and offers a retry, when the methods already shown could not be refreshed', async () => {
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      await screen.findByTitle('View details for Cash');
+
+      paymentMethodApi.getPaymentMethods.mockRejectedValue(new Error('offline'));
+      await remoteChange('payment_method');
+
+      expect(await screen.findByText(/may be out of date/)).toBeInTheDocument();
+      expect(screen.getByTitle('View details for Cash')).toBeInTheDocument();
+      paymentMethodApi.getPaymentMethods.mockResolvedValue(mockPaymentMethods);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.queryByText(/may be out of date/)).not.toBeInTheDocument());
+    });
+
+    it('says so on the Overview when neither the totals nor the methods could be refreshed', async () => {
+      render(<FinancialOverviewModal {...defaultProps} />);
+      await screen.findByRole('tab', { name: /Payment Methods [1-9]/ });
+      await screen.findByText('Net Worth');
+
+      fireEvent.click(screen.getByRole('tab', { name: /^Loans/ }));
+      loanApi.getAllLoans.mockRejectedValue(new Error('offline'));
+      paymentMethodApi.getPaymentMethods.mockRejectedValue(new Error('offline'));
+      fireEvent.click(screen.getByRole('tab', { name: /^Overview/ }));
+
+      expect(await screen.findByText(/may be out of date/)).toBeInTheDocument();
+    });
+
+    it('cancels card requests still running when a change makes them out of date', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([{ id: 5, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120 }]);
+      const signals = [];
+      const neverAnswers = (id, { signal }) => { signals.push(signal); return new Promise(() => {}); };
+      paymentMethodApi.getPaymentMethod.mockImplementation(neverAnswers);
+      creditCardApi.getCurrentCycleStatus.mockImplementation(neverAnswers);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      await waitFor(() => expect(signals).toHaveLength(2));
+
+      await remoteChange('expense');
+
+      await waitFor(() => expect(signals).toHaveLength(4));
+      expect(signals.map((signal) => signal.aborted)).toEqual([true, true, false, false]);
+    });
+
+    it('requests no card balances for the Inactive tab, which shows none', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([
+        { id: 5, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120 },
+        { id: 6, type: 'credit_card', display_name: 'Birch Card', is_active: false, current_balance: 0 }
+      ]);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      await screen.findByTitle('View details for Maple Card');
+      fireEvent.click(screen.getByTestId('inactive-tab'));
+      await screen.findByTitle('Reactivate Birch Card');
+      const listReads = paymentMethodApi.getPaymentMethods.mock.calls.length;
+      paymentMethodApi.getPaymentMethod.mockClear();
+      creditCardApi.getCurrentCycleStatus.mockClear();
+
+      await remoteChange('expense');
+
+      await waitFor(() => expect(paymentMethodApi.getPaymentMethods.mock.calls.length).toBe(listReads + 1));
+      expect(paymentMethodApi.getPaymentMethod).not.toHaveBeenCalled();
+      expect(creditCardApi.getCurrentCycleStatus).not.toHaveBeenCalled();
+    });
+
+    it('shows no statement balance, rather than an old one, when it could not be refreshed', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([{ id: 5, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120 }]);
+      creditCardApi.getCurrentCycleStatus.mockResolvedValue({ hasActualBalance: true, actualBalance: 87.65 });
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      await screen.findByText(/87\.65/);
+
+      creditCardApi.getCurrentCycleStatus.mockRejectedValue(new Error('offline'));
+      await remoteChange('payment_method');
+
+      await waitFor(() => expect(screen.queryByText(/87\.65/)).not.toBeInTheDocument());
+      expect(screen.getByTitle('View details for Maple Card')).toBeInTheDocument();
     });
 
     it('should disable Reactivate button while reactivation is in progress', async () => {

@@ -2,6 +2,7 @@ const fc = require('fast-check');
 const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const merchantAnalyticsService = require('./merchantAnalyticsService');
 const { getDatabase } = require('../database/db');
+const { monthsAgo } = require('../test/relativeDates');
 
 /**
  * @invariant Trend data generation must cover the correct time range with gap filling for missing
@@ -138,30 +139,21 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
         fc.asyncProperty(
           // Generate merchant name
           fc.string({ minLength: 1, maxLength: 20 }).filter(s => s.trim().length > 0),
-          // Generate consecutive months of expense data
+          // Generate expense data for recent months
           fc.array(
             fc.record({
-              year: fc.integer({ min: 2024, max: 2025 }),
-              month: fc.integer({ min: 1, max: 12 }),
+              monthsBack: fc.integer({ min: 1, max: 5 }), // inside the shortest (6-month) trend window
               amount: fc.float({ min: Math.fround(0), max: Math.fround(1000), noNaN: true })
             }),
             { minLength: 2, maxLength: 6 }
-          ).map(months => {
-            // Sort by year/month to ensure chronological order
-            return months.sort((a, b) => {
-              if (a.year !== b.year) return a.year - b.year;
-              return a.month - b.month;
-            });
-          }),
+          ),
           async (merchantName, monthlyData) => {
             try {
               // Insert expenses for each month
               const insertPromises = monthlyData
                 .filter(monthData => monthData.amount > 0)
                 .map(monthData => {
-                  // Create a date in the middle of the month
-                  const date = new Date(monthData.year, monthData.month - 1, 15);
-                  const dateStr = date.toISOString().split('T')[0];
+                  const dateStr = monthsAgo(monthData.monthsBack);
                   
                   return new Promise((resolve, reject) => {
                     db.run(
@@ -243,7 +235,7 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
       await new Promise((resolve, reject) => {
         db.run(
           'INSERT INTO expenses (date, place, amount, type, method, week) VALUES (?, ?, ?, ?, ?, ?)',
-          ['2024-02-15', merchantName, 100, 'Groceries', 'Cash', 1],
+          [monthsAgo(1), merchantName, 100, 'Groceries', 'Cash', 1],
           (err) => {
             if (err) reject(err);
             else resolve();
@@ -255,9 +247,8 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
       
       // Find the month with $100 spending
       const monthWith100 = trendData.find(m => m.amount === 100);
-      if (monthWith100) {
-        expect(monthWith100.changePercent).toBe(100);
-      }
+      expect(monthWith100).toBeDefined();
+      expect(monthWith100.changePercent).toBe(100);
 
       // Test case 2: Non-zero to zero (should be -100%)
       await new Promise((resolve, reject) => {
@@ -271,7 +262,7 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
       await new Promise((resolve, reject) => {
         db.run(
           'INSERT INTO expenses (date, place, amount, type, method, week) VALUES (?, ?, ?, ?, ?, ?)',
-          ['2024-01-15', merchantName, 100, 'Groceries', 'Cash', 1],
+          [monthsAgo(2), merchantName, 100, 'Groceries', 'Cash', 1],
           (err) => {
             if (err) reject(err);
             else resolve();
@@ -282,11 +273,10 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
       trendData = await merchantAnalyticsService.getMerchantTrend(merchantName, 3);
       
       // The month after the $100 month should show -100% change
-      for (let i = 1; i < trendData.length; i++) {
-        if (trendData[i - 1].amount === 100 && trendData[i].amount === 0) {
-          expect(trendData[i].changePercent).toBe(-100);
-        }
-      }
+      const index = trendData.findIndex(m => m.amount === 100);
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(trendData[index + 1].amount).toBe(0);
+      expect(trendData[index + 1].changePercent).toBe(-100);
     });
   });
 });

@@ -16,12 +16,12 @@ const { pbtOptions, safeAmount } = require('../test/pbtArbitraries');
 
 /**
  * Safe future date arbitrary for renewal dates
- * Generates dates between 2027 and 2035 as YYYY-MM-DD strings
- * Using 2027 as minimum to ensure dates are always in the future
+ * Generates YYYY-MM-DD strings from next year onwards, so they are always in the future
  */
 const safeFutureDateString = () => {
+  const nextYear = new Date().getFullYear() + 1;
   return fc.record({
-    year: fc.integer({ min: 2027, max: 2035 }),
+    year: fc.integer({ min: nextYear, max: nextYear + 8 }),
     month: fc.integer({ min: 1, max: 12 }),
     day: fc.integer({ min: 1, max: 28 })
   }).map(({ year, month, day }) => {
@@ -339,7 +339,7 @@ describe('MortgageService Validation Property Tests', () => {
 
     test('Invalid rate_type should fail validation', () => {
       // Use a guaranteed future date to avoid renewal date validation errors
-      const guaranteedFutureDate = '2030-06-15';
+      const guaranteedFutureDate = `${new Date().getFullYear() + 3}-06-15`;
       fc.assert(
         fc.property(
           fc.integer({ min: 1, max: 40 }), // amortization_period

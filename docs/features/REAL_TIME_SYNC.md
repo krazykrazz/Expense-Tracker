@@ -35,7 +35,7 @@ The backend broadcasts the `entity_type` of each activity-log event. `useDataSyn
 | `expense` | `expense` | `refreshExpenses()` via ExpenseContext (also refreshes the Monthly Summary) |
 | `budget` (budgets and planned-savings allocations) | `budget` | `refreshBudgets()` via SharedDataContext, plus a Monthly Summary refresh so planned savings and budget alerts update |
 | `person` | `people` | `refreshPeople()` via SharedDataContext |
-| `payment_method` | `payment_method` | `refreshPaymentMethods()` via SharedDataContext |
+| `payment_method` | `payment_method` | Payment method queries (lists, single methods, names) and card cycle status |
 | `invoice` | `invoice` | `refreshExpenses()` (receipt badges) |
 | `loan`, `loan_payment`, `loan_balance`, `mortgage_payment` | `loan` | window `syncEvent` |
 | `income_source` | `income` | window `syncEvent` |
@@ -49,7 +49,7 @@ Recording a card payment from the Import Inbox logs both `credit_card_payment_ad
 
 ### Window `syncEvent` consumers
 
-Every routed type except `settings` also invalidates the TanStack Query keys that start with that routing key (`queries/announceSyncChange.js`), so data read through a query (today `plaid.status`) refreshes without any subscription. Screens whose reads are not queries yet listen to the window `syncEvent`, which does nothing by itself: components subscribe with `useSyncEvent(entityTypes, callback)`, or `useSyncReload(entityTypes, reload)` to get one call when several types arrive together (`frontend/src/hooks/useSyncEvent.js`). Both go away as each domain's reads move to queries. Context types (`expense`, `budget`, `people`, `payment_method`, `invoice`) are announced too.
+Every routed type except `settings` also invalidates the TanStack Query keys that start with that routing key, plus the queries of other domains that depend on it: an `expense` or `credit_card` change also refreshes payment method balances (`queries/refreshChangedData.js`). Data read through a query (today payment methods and `plaid.status`) therefore refreshes without any subscription. A tab ignores its own events, so a mutation calls `refreshChangedData` itself. Screens whose reads are not queries yet listen to the window `syncEvent`, which does nothing by itself: components subscribe with `useSyncEvent(entityTypes, callback)`, or `useSyncReload(entityTypes, reload)` to get one call when several types arrive together (`frontend/src/hooks/useSyncEvent.js`). Both go away as each domain's reads move to queries. Context types (`expense`, `budget`, `people`, `payment_method`, `invoice`) are announced too.
 
 Current consumers:
 
@@ -59,7 +59,6 @@ Current consumers:
 | `FinancialOverviewModal` loans section | `loan`, `fixed_expense`, `plaid` | Loan list and linked fixed-expense counts |
 | `FinancialOverviewModal` investments section | `investment`, `plaid` | Investment list and totals |
 | `FinancialOverviewModal` Overview tab | `loan`, `investment`, `credit_card` | Overview totals and items (also reloaded when the tab is selected again) |
-| `FinancialOverviewModal` payment methods / credit card summary | `credit_card` | Card balances and cycle status |
 | `ImportInbox`, `BankConnections` (Bank Import modal) | `plaid` | Inbox rows; last-synced times and bank errors |
 | `CardCycleChecks` | `plaid`, `credit_card` | Bank Import statement checks |
 | `InvestmentContributions` | `investment`, `plaid` | Contribution list |
@@ -176,6 +175,7 @@ Every (re)connect asks for a fresh ticket. If the ticket request fails (for exam
 | `frontend/src/hooks/useSyncEvent.js` | Subscribe a component to window `syncEvent`s for given entity types |
 | `frontend/src/hooks/useReloadTracker.js` | Quiet, latest-wins background reloads |
 | `frontend/src/queries/announceSyncChange.js` | Invalidate queries and notify subscribers for one routing key |
+| `frontend/src/queries/refreshChangedData.js` | Which queries a change to one kind of data makes out of date |
 | `backend/utils/requestContext.js` | Request-scoped `X-Tab-ID` for activity-log broadcasts |
 | `frontend/src/utils/tabId.js` | Stable per-tab ID, `fetchWithTabId` wrapper |
 | `frontend/src/components/shared/SyncToast.jsx` | Toast notification component |

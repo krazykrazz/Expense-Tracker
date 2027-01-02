@@ -155,7 +155,7 @@ Layer-specific, high-signal checks. Confirm each finding against source before r
 ### Performance
 - [ ] Expensive per-render computations (grouping/sorting) wrapped in `useMemo`.
 - [ ] Large context values split by domain or selector to avoid re-render storms
-      (e.g. `SharedDataContext` bundling paymentMethods + people + budgets).
+      (e.g. `SharedDataContext` bundling people + budgets + modal state).
 - [ ] Long lists consider virtualization (`react-window`) for years of data.
 
 ### Smells / refactor (size signals)

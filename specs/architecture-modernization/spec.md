@@ -279,7 +279,7 @@ Rows marked *manual* aren't automated: their phase checks them in its acceptance
 | Distinct font sizes (`css.distinctFontSizes`) | 93 | 93 | ≤ 8 tokens | P4-A |
 | `@media` rules (`css.mediaQueries`) | 268 | 259 | 3 breakpoint tokens + container queries | P4-B |
 | CSS lines (`css.lines`, reported only: features add CSS) | 40,610 (281 kB up-front) | — | < 15k (estimate) | P4-B |
-| ESLint warnings (CI `--max-warnings`) | 491 (cap lowered from 514 in A0.1) | 460 | per [ledger](#lint-ratchet-ledger) | all |
+| ESLint warnings (CI `--max-warnings`) | 491 (cap lowered from 514 in A0.1) | 455 | per [ledger](#lint-ratchet-ledger) | all |
 | `useEffect`-driven fetches in components | *manual* | — | 0 outside query hooks | P2.3 |
 | Cross-domain deep imports | *manual* until P5-D adds the boundaries rule | — | 0 | P5-D |
 | Mutating routes without a domain event | *manual* until P5-B's route-walk test | — | 0 | P5-B |
@@ -791,7 +791,7 @@ otherwise look for them.
 ## Lint Ratchet Ledger
 
 Rules held at `warn` until the item that clears them, which flips them to `error`. Counts re-measured 2026-12-31
-(`npx eslint . -f json`, grouped by rule); CI caps the total with `--max-warnings` (460), lowered whenever warnings are fixed.
+(`npx eslint . -f json`, grouped by rule); CI caps the total with `--max-warnings` (455), lowered whenever warnings are fixed.
 
 | Rule | Warnings | Clears with |
 |---|---|---|
@@ -799,7 +799,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | `no-console` (frontend) | 1 (`utils/errorHandler.js`) | P2.4 |
 | `react/no-array-index-key` | 34 | P3.1 slices (R15 sites) + P4-B |
 | `jsx-a11y/*` (7 rules) | 200 | P3.3 + P4-A |
-| `react-hooks/*` (6 rules) | 118 | P2.3 + P3.1 |
+| `react-hooks/*` (6 rules) | 114 | P2.3 + P3.1 |
 | Controller `.message` matching (rule at `error` when the metric hits 0) | 122 (arch budget) | P1-E |
 | `max-lines` (rule at `error` per area when it reaches 0) | 25 components > 400, 8 backend > 800 (arch budget) | P3.1 + P5-S |
 | `confirm`/`alert` (rule at `error` in P3.C) | 11 (arch budget) | P3.C |
@@ -839,7 +839,7 @@ Rules held at `warn` until the item that clears them, which flips them to `error
 | P1-M2 | Cents go/no-go | ☐ | | |
 | P2.1 | TanStack Query + `plaid.status` | ✅ Done | #48 | Merged (3677cee3). Foundation and the first resource: one status request per page load and per change event. |
 | P2.2 | SSE → invalidation | ✅ Done | #52 | Merged (bb75f082). Sync events invalidate queries, and every screen in the AC refreshes while open. `useSyncEvent` and the window `syncEvent` stay until P2.3 migrates their consumers. Release 2.0.3 (#56, 7389a41d) shipped without this slice. |
-| P2.3 | Resource migrations (8) | ☐ | | |
+| P2.3 | Resource migrations (8) | ◐ | | Payment methods done (1 of 8); next: expenses |
 | P2.4 | Error states + logger (R7) | ☐ | | |
 | P3.0 | Router + shell + URL filters | ☐ | | |
 | P3.1 | Pages (8) | ☐ | | |

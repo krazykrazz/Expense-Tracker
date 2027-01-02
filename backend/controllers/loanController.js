@@ -3,6 +3,7 @@ const mortgageService = require('../services/mortgageService');
 const mortgageInsightsService = require('../services/mortgageInsightsService');
 const loanBalanceService = require('../services/loanBalanceService');
 const balanceCalculationService = require('../services/balanceCalculationService');
+const timeBoundaryService = require('../services/timeBoundaryService');
 const loanRepository = require('../repositories/loanRepository');
 const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const { round2 } = require('../utils/money');
@@ -442,7 +443,8 @@ async function calculateScenario(req, res) {
       rate: insights.currentStatus.rate,
       currentPayment: insights.currentStatus.currentPayment,
       extraPayment: extra_payment,
-      rateType: insights.currentStatus.rateType
+      rateType: insights.currentStatus.rateType,
+      today: await timeBoundaryService.getBusinessToday()
     });
     
     res.status(200).json(scenario);

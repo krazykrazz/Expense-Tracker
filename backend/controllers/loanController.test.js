@@ -78,7 +78,8 @@ describe('loanController', () => {
         rate: 5,
         currentPayment: 1000,
         extraPayment: 100,
-        rateType: 'fixed'
+        rateType: 'fixed',
+        today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
       });
       expect(res.status).toHaveBeenCalledWith(200);
     });

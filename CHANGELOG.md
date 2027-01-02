@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.4] - 2027-01-02
+
+### Fixed
+
+- Right after a card payment, a linked card's bank balance no longer shows the amount from before the payment while the bank's available credit catches up
+- Changes made in another tab or device now appear on open detail views, the Income, Fixed Expenses and Budgets screens, Annual Summary and Analytics without reopening them
+- Live updates now recover from a dropped connection, reconnecting and catching up on changes made in the meantime
+- Editing an expense from the Income Tax screen no longer erases its insurance details, original cost or posted date
+
 ## [2.0.3] - 2027-01-01
 
 ### Changed

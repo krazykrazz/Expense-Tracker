@@ -1,5 +1,6 @@
 const budgetController = require('./budgetController');
 const budgetService = require('../services/budgetService');
+const { fail } = require('../utils/httpError');
 
 // Mock the budget service
 jest.mock('../services/budgetService');
@@ -72,7 +73,9 @@ describe('BudgetController - Unit Tests', () => {
 
     test('should return 400 for invalid date', async () => {
       req.query = { year: '2025', month: '13' };
-      budgetService.getBudgets.mockRejectedValue(new Error('Invalid year or month specified'));
+      budgetService.getBudgets.mockRejectedValue(
+        fail('Invalid year or month specified', 400, { code: 'INVALID_DATE' })
+      );
 
       await budgetController.getBudgets(req, res);
 
@@ -117,7 +120,10 @@ describe('BudgetController - Unit Tests', () => {
     test('should return 400 for invalid budget amount', async () => {
       req.body = { year: 2025, month: 11, category: 'Groceries', limit: -100 };
       budgetService.createBudget.mockRejectedValue(
-        new Error('Budget limit must be a positive number greater than zero')
+        fail('Budget limit must be a positive number greater than zero', 400, {
+          code: 'INVALID_BUDGET_AMOUNT',
+          details: { field: 'limit', constraint: 'must be > 0' }
+        })
       );
 
       await budgetController.createBudget(req, res);
@@ -138,7 +144,7 @@ describe('BudgetController - Unit Tests', () => {
     test('should return 400 for invalid category', async () => {
       req.body = { year: 2025, month: 11, category: 'Tax - Medical', limit: 500 };
       budgetService.createBudget.mockRejectedValue(
-        new Error('Budget can only be set for Food, Gas, Other categories')
+        fail('Budget can only be set for Food, Gas, Other categories', 400, { code: 'INVALID_CATEGORY' })
       );
 
       await budgetController.createBudget(req, res);
@@ -155,7 +161,7 @@ describe('BudgetController - Unit Tests', () => {
     test('should return 409 for duplicate budget', async () => {
       req.body = { year: 2025, month: 11, category: 'Groceries', limit: 500 };
       budgetService.createBudget.mockRejectedValue(
-        new Error('A budget already exists for this category and month')
+        fail('A budget already exists for this category and month', 409, { code: 'DUPLICATE_BUDGET' })
       );
 
       await budgetController.createBudget(req, res);
@@ -218,7 +224,7 @@ describe('BudgetController - Unit Tests', () => {
     test('should return 404 when budget not found', async () => {
       req.params = { id: '999' };
       req.body = { limit: 600 };
-      budgetService.updateBudget.mockRejectedValue(new Error('Budget not found'));
+      budgetService.updateBudget.mockRejectedValue(fail('Budget not found', 404, { code: 'BUDGET_NOT_FOUND' }));
 
       await budgetController.updateBudget(req, res);
 
@@ -260,7 +266,7 @@ describe('BudgetController - Unit Tests', () => {
 
     test('should return 404 when budget not found', async () => {
       req.params = { id: '999' };
-      budgetService.deleteBudget.mockRejectedValue(new Error('Budget not found'));
+      budgetService.deleteBudget.mockRejectedValue(fail('Budget not found', 404, { code: 'BUDGET_NOT_FOUND' }));
 
       await budgetController.deleteBudget(req, res);
 
@@ -346,7 +352,7 @@ describe('BudgetController - Unit Tests', () => {
     test('should return 400 for invalid period', async () => {
       req.query = { year: '2025', month: '11', months: '24' };
       budgetService.getBudgetHistory.mockRejectedValue(
-        new Error('Period must be 3, 6, or 12 months')
+        fail('Period must be 3, 6, or 12 months', 400, { code: 'INVALID_REQUEST' })
       );
 
       await budgetController.getBudgetHistory(req, res);
@@ -403,9 +409,9 @@ describe('BudgetController - Unit Tests', () => {
         targetMonth: 11
       };
 
-      const error = new Error('No budgets found in source month');
-      error.code = 'NO_BUDGETS_TO_COPY';
-      budgetService.copyBudgets.mockRejectedValue(error);
+      budgetService.copyBudgets.mockRejectedValue(
+        fail('No budgets found in source month', 400, { code: 'NO_BUDGETS_TO_COPY' })
+      );
 
       await budgetController.copyBudgets(req, res);
 
@@ -427,9 +433,9 @@ describe('BudgetController - Unit Tests', () => {
         overwrite: false
       };
 
-      const error = new Error('Target month already has budgets. Set overwrite=true to replace.');
-      error.code = 'COPY_CONFLICT';
-      budgetService.copyBudgets.mockRejectedValue(error);
+      budgetService.copyBudgets.mockRejectedValue(
+        fail('Target month already has budgets. Set overwrite=true to replace.', 409, { code: 'COPY_CONFLICT' })
+      );
 
       await budgetController.copyBudgets(req, res);
 
@@ -543,7 +549,7 @@ describe('BudgetController - Unit Tests', () => {
     test('should return 400 for invalid year or month', async () => {
       req.query = { year: '2025', month: '13', category: 'Groceries' };
       budgetService.suggestBudgetAmount.mockRejectedValue(
-        new Error('Invalid year or month specified')
+        fail('Invalid year or month specified', 400, { code: 'INVALID_DATE' })
       );
 
       await budgetController.suggestBudget(req, res);
@@ -560,7 +566,7 @@ describe('BudgetController - Unit Tests', () => {
     test('should return 400 for invalid category', async () => {
       req.query = { year: '2025', month: '11', category: 'Tax - Medical' };
       budgetService.suggestBudgetAmount.mockRejectedValue(
-        new Error('Budget can only be set for Housing, Utilities, Groceries, Dining Out, Insurance, Gas, Automotive, Entertainment, Subscriptions, Recreation Activities, Pet Care, Other categories')
+        fail('Budget can only be set for Housing, Utilities, Groceries, Dining Out, Insurance, Gas, Automotive, Entertainment, Subscriptions, Recreation Activities, Pet Care, Other categories', 400, { code: 'INVALID_CATEGORY' })
       );
 
       await budgetController.suggestBudget(req, res);

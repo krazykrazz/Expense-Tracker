@@ -14,6 +14,7 @@ import { render } from '../../test-utils/queryWrapper';
 import TaxDeductible from './TaxDeductible';
 import * as peopleApi from '../../services/peopleApi';
 import * as expenseApi from '../../services/expenseApi';
+import { getPaymentMethod } from '../../services/paymentMethodApi';
 
 // Mock the APIs
 vi.mock('../../services/peopleApi');
@@ -418,6 +419,55 @@ describe('TaxDeductible', () => {
 
       // This expense was paid with a method that is no longer active
       expect(await screen.findByLabelText('Payment Method *')).toHaveDisplayValue('Credit Card');
+    });
+
+    describe('editing an expense paid with a card that is now inactive', () => {
+      const charge = {
+        id: 9, date: '2025-03-05', posted_date: '2025-03-07', place: 'Clinic', amount: 40, notes: '', type: 'Tax - Medical',
+        method: 'Old Card', payment_method_id: 6, people: []
+      };
+
+      const openEdit = async () => {
+        mockFetch.mockResolvedValue({
+          ok: true, json: () => Promise.resolve({
+            ...mockGroupedData,
+            unassignedExpenses: { total: 40, count: 1, providers: [{ providerName: 'Clinic', total: 40, expenses: [charge] }] }
+          })
+        });
+        getPaymentMethod.mockResolvedValue({ id: 6, display_name: 'Renamed Card', type: 'credit_card', is_active: 0 });
+        render(<TaxDeductible {...defaultProps} />);
+        await screen.findByText('Group Medical Expenses by Person');
+        fireEvent.click(screen.getByRole('checkbox'));
+        fireEvent.click(await screen.findByText(/Unassigned Medical Expenses/));
+        fireEvent.click(await screen.findByRole('button', { name: /Edit/i }));
+        const method = await screen.findByLabelText('Payment Method *');
+        await waitFor(() => expect(method).toHaveDisplayValue('Renamed Card (inactive)'));
+        return method;
+      };
+      const save = async () => {
+        fireEvent.click(screen.getByRole('button', { name: /save|update/i }));
+        await waitFor(() => expect(expenseApi.updateExpense).toHaveBeenCalled());
+        return expenseApi.updateExpense.mock.calls[0][1];
+      };
+
+      it('saves the same method and posted date', async () => {
+        await openEdit();
+
+        expect(await save()).toMatchObject({ payment_method_id: 6, posted_date: '2025-03-07' });
+      });
+
+      it('drops the posted date when the expense moves to a method without one', async () => {
+        fireEvent.change(await openEdit(), { target: { value: '2' } });
+
+        expect(await save()).toMatchObject({ payment_method_id: 2, posted_date: null });
+      });
+
+      it('drops a posted date that the new expense date has passed', async () => {
+        await openEdit();
+        fireEvent.change(screen.getByLabelText('Date *'), { target: { value: '2025-03-20' } });
+
+        expect(await save()).toMatchObject({ payment_method_id: 6, posted_date: null });
+      });
     });
   });
 

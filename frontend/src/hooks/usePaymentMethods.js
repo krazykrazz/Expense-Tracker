@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NONE_LOADED, paymentMethodQuery, useActivePaymentMethods } from '../queries/paymentMethods';
+import { queryKeys } from '../queries/keys';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('usePaymentMethods');
@@ -78,12 +79,17 @@ const saveLastPaymentMethodId = (paymentMethodId) => {
  * @returns {Object}
  */
 function usePaymentMethods({ expensePaymentMethodId = null, selectedPaymentMethodId = null } = {}) {
-  const { data, isPending, isLoadingError } = useActivePaymentMethods();
+  const client = useQueryClient();
+  const { data, isPending, isFetching, isLoadingError } = useActivePaymentMethods();
   const paymentMethods = data ?? NONE_LOADED;
 
   const isInactive = (id) => Boolean(data && id) && !data.some(method => method.id === id);
   const inactiveId = [selectedPaymentMethodId, expensePaymentMethodId].find(isInactive) ?? null;
   const inactive = useQuery({ ...paymentMethodQuery(inactiveId), enabled: inactiveId !== null });
+  // The full list usually knows the method already, so the form isn't left without its type while the lookup runs or fails
+  const inactivePaymentMethod = inactive.data === undefined
+    ? client.getQueryData(queryKeys.paymentMethods.list())?.find(method => method.id === inactiveId) ?? null
+    : inactive.data;
 
   /**
    * Get the last used payment method ID from localStorage.
@@ -108,10 +114,12 @@ function usePaymentMethods({ expensePaymentMethodId = null, selectedPaymentMetho
   return {
     paymentMethods,
     // Looking up a method deactivated while the form is open must not take the field away from the user
-    loading: isPending || (inactiveId !== null && inactiveId === expensePaymentMethodId && inactive.isPending),
+    loading: isPending || (inactiveId !== null && inactiveId === expensePaymentMethodId && inactive.isPending && !inactivePaymentMethod),
+    // The methods of an earlier form can be out of date until they are checked again: don't pick a default from them
+    refreshing: isFetching,
     // A failed background refresh keeps the methods already offered
     error: isLoadingError ? 'Failed to load payment methods' : null,
-    inactivePaymentMethod: (inactiveId !== null && inactive.data) || null,
+    inactivePaymentMethod,
     getLastUsedId,
     saveLastUsed,
     defaultPaymentMethodId: DEFAULT_PAYMENT_METHOD_ID,

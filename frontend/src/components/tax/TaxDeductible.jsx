@@ -42,9 +42,6 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
   const [people, setPeople] = useState([]);
   const [categories, setCategories] = useState([]);
   
-  // Payment methods via custom hook
-  const { paymentMethods } = usePaymentMethods();
-
   // Insurance status management via custom hook
   const {
     updateStatus: hookUpdateInsuranceStatus,
@@ -57,6 +54,17 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [expenseToEdit, setExpenseToEdit] = useState(null);
   const [editFormData, setEditFormData] = useState({});
+
+  const { paymentMethods, inactivePaymentMethod } = usePaymentMethods({
+    expensePaymentMethodId: expenseToEdit?.payment_method_id,
+    selectedPaymentMethodId: editFormData.payment_method_id
+  });
+  // Expenses from before methods had ids only carry a name
+  const savedMethodId = expenseToEdit?.payment_method_id
+    ?? paymentMethods.find((method) => method.display_name === expenseToEdit?.method)?.id ?? null;
+  const editMethodId = editFormData.payment_method_id ?? savedMethodId;
+  const editMethod = [...paymentMethods, inactivePaymentMethod].find((method) => method?.id === editMethodId);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editMessage, setEditMessage] = useState({ text: '', type: '' });
   const [selectedPeople, setSelectedPeople] = useState([]);
@@ -208,7 +216,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
       notes: expense.notes || '',
       amount: expense.amount.toString(),
       type: expense.type,
-      method: expense.method || 'Debit'
+      payment_method_id: null
     });
     
     // Load people assignments for medical expenses
@@ -237,7 +245,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
     const { name, value } = e.target;
     setEditFormData(prev => ({
       ...prev,
-      [name]: value
+      [name]: name === 'payment_method_id' ? Number(value) || null : value
     }));
     
     // Clear people selection when changing away from medical expenses
@@ -294,13 +302,19 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
         peopleAllocations = [];
       }
 
+      // This form doesn't show the posted date: keep it unless the edit makes it invalid
+      const keepsPostedDate = Boolean(expenseToEdit.posted_date) && expenseToEdit.posted_date >= dateValue
+        && (editMethodId === savedMethodId || editMethod?.type === 'credit_card');
+
       await updateExpense(expenseToEdit.id, {
         date: dateValue,
         place: editFormData.place,
         notes: editFormData.notes,
         amount: parseFloat(editFormData.amount),
         type: editFormData.type,
-        method: editFormData.method
+        payment_method_id: editMethodId,
+        method: expenseToEdit.method,
+        posted_date: keepsPostedDate ? expenseToEdit.posted_date : null
       }, peopleAllocations);
       
       // Refresh the data
@@ -1446,18 +1460,18 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
                   <label htmlFor="edit-method">Payment Method *</label>
                   <select
                     id="edit-method"
-                    name="method"
-                    value={editFormData.method}
+                    name="payment_method_id"
+                    value={editMethodId ?? ''}
                     onChange={handleEditChange}
-                    required
                   >
-                    {/* The expense's own method may be inactive or renamed; without it the first option would show instead */}
-                    {editFormData.method && !paymentMethods.some((method) => method.display_name === editFormData.method) && (
-                      <option value={editFormData.method}>{editFormData.method}</option>
-                    )}
+                    {/* Without an option for the expense's own method, the first one would show instead */}
+                    {!editMethod && <option value={editMethodId ?? ''}>{expenseToEdit?.method}</option>}
                     {paymentMethods.map((method) => (
-                      <option key={method.id} value={method.display_name}>{method.display_name}</option>
+                      <option key={method.id} value={method.id}>{method.display_name}</option>
                     ))}
+                    {inactivePaymentMethod && (
+                      <option value={inactivePaymentMethod.id}>{inactivePaymentMethod.display_name} (inactive)</option>
+                    )}
                   </select>
                 </div>
               </div>

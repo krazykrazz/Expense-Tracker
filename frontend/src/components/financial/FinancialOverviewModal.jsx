@@ -181,8 +181,9 @@ const PaymentMethodsSection = ({ paymentMethods, onViewDetails, onAddNew }) => {
     ...summaries.get(card.id)
   }));
   const otherMethods = allMethods.filter(m => !isCard(m));
-  const totalCount = allMethods.length;
-  const payingCard = payingCardId ? creditCards.find(c => c.id === payingCardId) : null;
+  // Looked up in every method: a card deactivated in another tab must not close a payment being entered
+  const payingCard = activeTab === 'active' ? paymentMethods.find(m => m.id === payingCardId) : undefined;
+  const showCards = creditCards.length > 0 || Boolean(payingCard);
 
   const handleReactivate = (methodId) => setActive.mutate({ id: methodId, isActive: true });
   const getTypeBadgeLabel = (type) => TYPE_LABELS[type] || (type ? type.charAt(0).toUpperCase() + type.slice(1) : 'Other');
@@ -195,7 +196,7 @@ const PaymentMethodsSection = ({ paymentMethods, onViewDetails, onAddNew }) => {
       <div className="financial-section-header">
         <div className="financial-section-header-left">
           <span className="financial-section-icon">💳</span>
-          <h3 className="financial-section-title">Payment Methods ({totalCount})</h3>
+          <h3 className="financial-section-title">Payment Methods ({allMethods.length})</h3>
         </div>
         <button className="financial-section-add-button" onClick={onAddNew}>+ Add</button>
       </div>
@@ -218,17 +219,17 @@ const PaymentMethodsSection = ({ paymentMethods, onViewDetails, onAddNew }) => {
       </div>
 
       <div className="financial-section-content">
-        {totalCount === 0 ? (
+        {!showCards && otherMethods.length === 0 ? (
           <div className="financial-section-empty">No payment methods configured yet. Add one to get started.</div>
         ) : (
           <>
-            {creditCards.length > 0 && (
+            {showCards && (
               <div data-testid="cc-subsection" className="payment-methods-cc-subsection">
                 {payingCard ? (
                   <CreditCardPaymentForm
                     paymentMethodId={payingCard.id}
-                    paymentMethodName={payingCard.name}
-                    currentBalance={payingCard.currentBalance}
+                    paymentMethodName={payingCard.display_name}
+                    currentBalance={payingCard.current_balance}
                     onPaymentRecorded={() => {
                       setPayingCardId(null);
                       refreshChangedData(client, 'credit_card');
@@ -301,7 +302,7 @@ const PaymentMethodsSection = ({ paymentMethods, onViewDetails, onAddNew }) => {
                             <button
                               className="financial-cc-reactivate-btn"
                               onClick={() => handleReactivate(card.id)}
-                              disabled={reactivatingId === card.id}
+                              disabled={setActive.isPending}
                               title={`Reactivate ${card.name}`}
                             >
                               {reactivatingId === card.id ? 'Reactivating...' : 'Reactivate'}
@@ -317,7 +318,7 @@ const PaymentMethodsSection = ({ paymentMethods, onViewDetails, onAddNew }) => {
             )}
             {otherMethods.length > 0 && (
               <div data-testid="other-subsection" className="payment-methods-other-subsection">
-                {creditCards.length > 0 && <div className="payment-methods-subsection-divider">Other Payment Methods</div>}
+                {showCards && <div className="payment-methods-subsection-divider">Other Payment Methods</div>}
                 {otherMethods.map(method => (
                   <div key={method.id} className={`other-payment-method-row${activeTab === 'active' ? ' financial-row-stretch' : ''}`}>
                     <span className="other-payment-method-name">
@@ -339,7 +340,7 @@ const PaymentMethodsSection = ({ paymentMethods, onViewDetails, onAddNew }) => {
                       <button
                         className="other-payment-method-reactivate-btn"
                         onClick={() => handleReactivate(method.id)}
-                        disabled={reactivatingId === method.id}
+                        disabled={setActive.isPending}
                         title={`Reactivate ${method.display_name}`}
                       >
                         {reactivatingId === method.id ? 'Reactivating...' : 'Reactivate'}
@@ -1271,6 +1272,13 @@ const FinancialOverviewModal = ({
                 onOpenInvestment={(id) => openFromOverview('investments', id)}
               />
             )
+          )}
+
+          {methodsQuery.isError && (activeTab === 'payment-methods' || (activeTab === 'overview' && !overviewError)) && (
+            <div className="financial-section-error" role="alert">
+              <div>Unable to load the latest payment methods. Card balances may be out of date.</div>
+              <button type="button" className="financial-error-retry-button" onClick={() => refetchMethods()}>Retry</button>
+            </div>
           )}
 
           {activeTab === 'payment-methods' && (

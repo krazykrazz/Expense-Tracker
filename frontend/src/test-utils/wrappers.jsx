@@ -14,7 +14,7 @@ import { createQueryWrapper, createTestQueryClient } from './queryWrapper';
 const FilterLayer = ({ paymentMethods = [], children }) => {
   const [Query] = useState(() => {
     const client = createTestQueryClient();
-    client.setQueryData(queryKeys.paymentMethods.list(), paymentMethods.map((name) => ({ display_name: name })));
+    client.setQueryData(queryKeys.paymentMethods.list(), paymentMethods.map((name, index) => ({ id: index + 1, display_name: name })));
     return createQueryWrapper(client);
   });
   return <Query><FilterProvider>{children}</FilterProvider></Query>;

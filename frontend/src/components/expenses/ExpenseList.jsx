@@ -127,7 +127,7 @@ export const generateGroupedMethodOptions = (paymentMethods) => {
         // Add individual methods under this type (indented)
         methods.forEach(method => {
           options.push({
-            value: `method:${method.display_name}`,
+            value: `method:${method.id}`,
             label: method.display_name + (method.is_active === 0 ? ' (inactive)' : ''),
             optionType: 'item',
             indent: true,
@@ -139,7 +139,7 @@ export const generateGroupedMethodOptions = (paymentMethods) => {
         // This avoids redundant "Cash" header followed by "Cash" method
         const method = methods[0];
         options.push({
-          value: `method:${method.display_name}`,
+          value: `method:${method.id}`,
           label: method.display_name + (method.is_active === 0 ? ' (inactive)' : ''),
           optionType: 'item',
           indent: false,
@@ -160,7 +160,7 @@ export const generateGroupedMethodOptions = (paymentMethods) => {
 
     methodsWithoutType.forEach(method => {
       options.push({
-        value: `method:${method.display_name}`,
+        value: `method:${method.id}`,
         label: method.display_name + (method.is_active === 0 ? ' (inactive)' : ''),
         optionType: 'item',
         indent: true,
@@ -175,7 +175,7 @@ export const generateGroupedMethodOptions = (paymentMethods) => {
 /**
  * Parses a smart method filter value to determine the filter mode and value
  * 
- * @param {string} value - The encoded filter value (e.g., 'type:cash' or 'method:Visa')
+ * @param {string} value - The encoded filter value (e.g., 'type:cash' or 'method:3', the method's id)
  * @returns {Object} Object with mode ('type' | 'method' | 'none') and filterValue
  * 
  * Requirements: 1.2, 1.3
@@ -520,6 +520,13 @@ const ExpenseList = memo(({
     return map;
   }, [paymentMethods]);
 
+  // Chosen by id so the filter follows the method when it is renamed; expenses are matched and labelled by name
+  const methodFilter = useMemo(() => {
+    const { mode, filterValue } = parseSmartMethodFilter(localFilterMethod);
+    if (mode !== 'method') return { mode, filterValue };
+    return { mode, filterValue: paymentMethods.find(pm => String(pm.id) === filterValue)?.display_name ?? '' };
+  }, [localFilterMethod, paymentMethods]);
+
   const expenseHasInvoice = useCallback((expense) => {
     const invoices = invoiceData.get(expense.id) || [];
     return invoices.length > 0 || expense.hasInvoice === true || expense.invoiceCount > 0;
@@ -534,7 +541,7 @@ const ExpenseList = memo(({
       }
       // Apply smart method filter (Requirements 1.2, 1.3)
       if (localFilterMethod) {
-        const { mode, filterValue } = parseSmartMethodFilter(localFilterMethod);
+        const { mode, filterValue } = methodFilter;
         if (mode === 'method') {
           // Filter by specific payment method
           if (expense.method !== filterValue) {
@@ -590,7 +597,7 @@ const ExpenseList = memo(({
       }
       return true;
     });
-  }, [expenses, localFilterType, localFilterMethod, localFilterInvoice, localFilterInsurance, expenseHasInvoice, paymentMethodMap]);
+  }, [expenses, localFilterType, localFilterMethod, localFilterInvoice, localFilterInsurance, expenseHasInvoice, paymentMethodMap, methodFilter]);
 
   const quickViewMatchers = useMemo(() => ({
     all: () => true,
@@ -697,7 +704,7 @@ const ExpenseList = memo(({
     }
     
     if (localFilterMethod) {
-      const { mode, filterValue } = parseSmartMethodFilter(localFilterMethod);
+      const { mode, filterValue } = methodFilter;
       let displayValue = filterValue;
       if (mode === 'type') {
         const typeLabels = {
@@ -748,7 +755,7 @@ const ExpenseList = memo(({
     }
     
     return filters;
-  }, [localFilterType, localFilterMethod, localFilterInvoice, localFilterInsurance, handleInsuranceFilterChange]);
+  }, [localFilterType, localFilterMethod, localFilterInvoice, localFilterInsurance, handleInsuranceFilterChange, methodFilter]);
 
   /**
    * Generates informative status messages based on filter state
@@ -782,8 +789,8 @@ const ExpenseList = memo(({
     /**
      * Get human-readable smart method filter text
      */
-    const getSmartMethodFilterText = (filterValue) => {
-      const { mode, filterValue: value } = parseSmartMethodFilter(filterValue);
+    const getSmartMethodFilterText = () => {
+      const { mode, filterValue: value } = methodFilter;
       if (mode === 'type') {
         const typeLabels = {
           cash: 'Cash (all)',
@@ -793,10 +800,8 @@ const ExpenseList = memo(({
           other: 'Other (all)'
         };
         return typeLabels[value] || value;
-      } else if (mode === 'method') {
-        return value;
       }
-      return filterValue;
+      return value;
     };
 
     if (filteredExpenses.length === 0 && dropdownFilteredExpenses.length > 0) {
@@ -809,7 +814,7 @@ const ExpenseList = memo(({
       // Expenses exist but all filtered out by local filters
       const activeFilters = [];
       if (localFilterType) activeFilters.push(`category: ${localFilterType}`);
-      if (localFilterMethod) activeFilters.push(`payment: ${getSmartMethodFilterText(localFilterMethod)}`);
+      if (localFilterMethod) activeFilters.push(`payment: ${getSmartMethodFilterText()}`);
       if (localFilterInvoice) {
         const invoiceFilterText = localFilterInvoice === 'with-invoice' ? 'with invoices' : 'without invoices';
         activeFilters.push(`${invoiceFilterText}`);
@@ -830,7 +835,7 @@ const ExpenseList = memo(({
     if (localFilterType || localFilterMethod || localFilterInvoice || localFilterInsurance) {
       const activeFilters = [];
       if (localFilterType) activeFilters.push(localFilterType);
-      if (localFilterMethod) activeFilters.push(getSmartMethodFilterText(localFilterMethod));
+      if (localFilterMethod) activeFilters.push(getSmartMethodFilterText());
       if (localFilterInvoice) {
         const invoiceFilterText = localFilterInvoice === 'with-invoice' ? 'with invoices' : 'without invoices';
         activeFilters.push(invoiceFilterText);

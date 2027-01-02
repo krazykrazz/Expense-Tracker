@@ -93,6 +93,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
   const {
     paymentMethods,
     loading: paymentMethodsLoading,
+    refreshing: paymentMethodsRefreshing,
     error: paymentMethodsError,
     inactivePaymentMethod,
     getLastUsedId,
@@ -104,7 +105,11 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
   });
 
   const selectedPaymentMethod = paymentMethods.find(pm => pm.id === formData.payment_method_id) || inactivePaymentMethod;
-  const isCreditCard = selectedPaymentMethod?.type === 'credit_card';
+  // The expense's own method, inactive and impossible to look up right now: saving must still keep it
+  const holdsUnknownMethod = Boolean(expense?.payment_method_id)
+    && !selectedPaymentMethod && formData.payment_method_id === expense.payment_method_id;
+  // Only card charges have a posted date, so it tells the type of an unknown method
+  const isCreditCard = holdsUnknownMethod ? Boolean(expense.posted_date) : selectedPaymentMethod?.type === 'credit_card';
 
   // Invoice management hook for fetching invoices (Requirements 3.6, 7.1)
   const { fetchInvoices: hookFetchInvoices } = useInvoiceManagement();
@@ -369,7 +374,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
 
   // Set initial payment method when hook data loads (not editing mode)
   useEffect(() => {
-    if (paymentMethodsLoading || isEditing || formData.payment_method_id) return;
+    if (paymentMethodsRefreshing || isEditing || formData.payment_method_id) return;
     
     if (paymentMethods.length > 0) {
       const lastUsedId = getLastUsedId(paymentMethods);
@@ -381,7 +386,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
         setFormData(prev => ({ ...prev, payment_method_id: defaultMethod.id }));
       }
     }
-  }, [paymentMethods, paymentMethodsLoading, isEditing, getLastUsedId, defaultPaymentMethodId]);
+  }, [paymentMethods, paymentMethodsRefreshing, isEditing, getLastUsedId, defaultPaymentMethodId]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -1049,7 +1054,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
             <div className="payment-methods-loading">Loading payment methods...</div>
           ) : paymentMethodsError ? (
             <div className="payment-methods-error">{paymentMethodsError}</div>
-          ) : paymentMethods.length === 0 && !inactivePaymentMethod ? (
+          ) : paymentMethods.length === 0 && !inactivePaymentMethod && !holdsUnknownMethod ? (
             <div className="payment-methods-empty">
               <span>No payment methods configured.</span>
               <button 
@@ -1072,6 +1077,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
               disabled={paymentMethodsLoading}
             >
               <option value="">Select payment method...</option>
+              {holdsUnknownMethod && <option value={expense.payment_method_id}>{expense.method}</option>}
               {/* Group payment methods by type */}
               {['cash', 'debit', 'cheque', 'credit_card'].map(type => {
                 const methodsOfType = paymentMethods.filter(m => m.type === type);

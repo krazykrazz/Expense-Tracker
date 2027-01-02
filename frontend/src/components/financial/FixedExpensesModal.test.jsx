@@ -119,6 +119,24 @@ describe('FixedExpensesModal', () => {
         expect(paymentMethodApi.getActivePaymentMethods).toHaveBeenCalledTimes(2);
       });
 
+      it('still shows the method chosen for a new expense after it is deactivated elsewhere', async () => {
+        const remoteChange = connectDataSync();
+        const { container } = render(<FixedExpensesModal {...defaultProps} />, { client: remoteChange.client });
+        await screen.findByText('Rent');
+        fireEvent.click(screen.getByRole('button', { name: /add .*expense/i }));
+        const select = await waitFor(() => {
+          const option = screen.getByRole('option', { name: 'Cheque' });
+          return option.closest('select');
+        });
+        fireEvent.change(select, { target: { value: 'Cheque' } });
+
+        paymentMethodApi.getActivePaymentMethods.mockResolvedValue(mockPaymentMethods.filter((m) => m.display_name !== 'Cheque'));
+        await remoteChange('payment_method');
+
+        expect(container.ownerDocument.body).toContainElement(select);
+        await waitFor(() => expect(select).toHaveDisplayValue('Cheque (inactive)'));
+      });
+
       it('keeps the loaded methods when a background reload fails', async () => {
         const remoteChange = connectDataSync();
         const select = await openEditForm(remoteChange.client);

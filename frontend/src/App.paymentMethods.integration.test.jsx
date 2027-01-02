@@ -19,7 +19,7 @@ const OLD_DEBIT = { id: 3, type: 'debit', display_name: 'Old Debit', is_active: 
 
 /** A server that keeps its payment methods between requests, as the screens here read them from several endpoints. */
 function createServer() {
-  const server = { methods: [CASH, CARD, OLD_DEBIT], passwordRequired: false, loggedIn: false, failMethods: false, requests: [] };
+  const server = { methods: [CASH, CARD, OLD_DEBIT], passwordRequired: false, loggedIn: false, failMethods: false, requests: [], expenses: [] };
 
   const respond = (body, status = 200) => ({ ok: status < 400, status, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) });
 
@@ -48,6 +48,7 @@ function createServer() {
     if (path === '/api/auth/refresh') return respond({ error: 'No session' }, 401);
     if (path === '/api/auth/login') { server.loggedIn = true; return respond({ accessToken: 'test-token' }); }
     if (path === '/api/auth/logout') { server.loggedIn = false; return respond({}); }
+    if (path === '/api/expenses') return respond(server.expenses);
     if (path === '/api/categories') return respond({ categories: ['Groceries', 'Gas'] });
     if (path === '/api/version') return respond({ version: '1.0.0' });
     if (path === '/api/loans/current-debt-total') return respond({ totalOutstandingDebt: 0 });
@@ -119,14 +120,58 @@ describe('Payment methods across the app', () => {
     expect(filterOptions()).toContain('Petty cash');
   });
 
-  it('filters by a method renamed in another tab', async () => {
-    await startApp();
-    server.methods = [{ ...CASH, display_name: 'Petty cash' }, CARD, OLD_DEBIT];
-    await changeElsewhere('payment_method');
+  describe('with expenses in the list', () => {
+    const today = new Date().toLocaleDateString('en-CA');
+    const expense = (id, place, method) => ({
+      id, place, date: today, amount: 10, type: 'Groceries', week: 1, method: method.display_name, payment_method_id: method.id
+    });
+    const shownPlaces = () => ['Corner shop', 'Garden centre'].filter((place) => screen.queryByText(place));
 
-    fireEvent.change(screen.getByLabelText('Filter by payment method'), { target: { value: 'Petty cash' } });
+    beforeEach(() => {
+      server.expenses = [expense(1, 'Corner shop', CASH), expense(2, 'Garden centre', CARD)];
+    });
 
-    expect(screen.getByLabelText('Filter by payment method')).toHaveValue('Petty cash');
+    /** The server renames the method on its expenses too, without an expense event. */
+    const renameCashElsewhere = async () => {
+      server.methods = [{ ...CASH, display_name: 'Petty cash' }, CARD, OLD_DEBIT];
+      await changeElsewhere('payment_method');
+    };
+
+    it('filters by a method renamed in another tab', async () => {
+      await startApp();
+      await renameCashElsewhere();
+
+      fireEvent.change(screen.getByLabelText('Filter by payment method'), { target: { value: 'Petty cash' } });
+      await settle();
+
+      expect(screen.getByLabelText('Filter by payment method')).toHaveValue('Petty cash');
+      expect(shownPlaces()).toEqual(['Corner shop']);
+    });
+
+    it('keeps filtering by a method that is renamed while selected', async () => {
+      await startApp();
+      fireEvent.change(screen.getByLabelText('Filter by payment method'), { target: { value: 'Cash' } });
+      await settle();
+      await renameCashElsewhere();
+
+      expect(screen.getByLabelText('Filter by payment method')).toHaveValue('Petty cash');
+      expect(shownPlaces()).toEqual(['Corner shop']);
+    });
+
+    it('keeps the list\'s own filter on a method that is renamed while selected', async () => {
+      const { container } = render(<App />);
+      await screen.findByText('Corner shop');
+      const filter = await waitFor(() => {
+        const select = container.querySelector('.smart-method-filter');
+        expect(within(select).getByRole('option', { name: /Cash$/ })).toBeInTheDocument();
+        return select;
+      });
+      fireEvent.change(filter, { target: { value: within(filter).getByRole('option', { name: /Cash$/ }).value } });
+      await renameCashElsewhere();
+
+      expect(filter.selectedOptions[0]).toHaveTextContent('Petty cash');
+      expect(shownPlaces()).toEqual(['Corner shop']);
+    });
   });
 
   it('keeps the selected filter when another tab changes the methods', async () => {

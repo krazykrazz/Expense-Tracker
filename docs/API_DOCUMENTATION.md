@@ -894,8 +894,10 @@ Content-Type: application/json
     {
       "id": 123,
       "date": "2025-01-01",
+      "posted_date": "2025-01-03",
       "place": "Medical Clinic",
       "amount": 150.00,
+      "payment_method_id": 4,
       "type": "Tax - Medical",
       "people": [...],
       "invoiceCount": 2,
@@ -904,8 +906,10 @@ Content-Type: application/json
     {
       "id": 124,
       "date": "2025-01-05",
+      "posted_date": null,
       "place": "Pharmacy",
       "amount": 45.00,
+      "payment_method_id": 1,
       "type": "Tax - Medical",
       "people": [...],
       "invoiceCount": 0,

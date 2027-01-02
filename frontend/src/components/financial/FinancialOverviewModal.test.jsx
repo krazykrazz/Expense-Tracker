@@ -838,6 +838,49 @@ describe('FinancialOverviewModal', () => {
       expect(overview).toHaveTextContent('Car Loan');
       expect(screen.getByRole('tab', { name: 'Payment Methods 0' })).toBeInTheDocument();
     });
+    it('allows one reactivation at a time, so a failure is not replaced by the next one', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([
+        { id: 7, type: 'debit', display_name: 'Old Debit', is_active: false },
+        { id: 8, type: 'cheque', display_name: 'Old Cheque', is_active: false }
+      ]);
+      paymentMethodApi.setPaymentMethodActive.mockReturnValue(new Promise(() => {}));
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
+      fireEvent.click(await screen.findByTestId('inactive-tab'));
+
+      fireEvent.click(await screen.findByTitle('Reactivate Old Debit'));
+
+      await waitFor(() => expect(screen.getByTitle('Reactivate Old Cheque')).toBeDisabled());
+    });
+
+    it('keeps a payment being entered open when its card is deactivated elsewhere', async () => {
+      const card = { id: 5, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120 };
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([card]);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      fireEvent.click(await screen.findByTitle('Log payment for Maple Card'));
+
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([{ ...mockPaymentMethods[0], display_name: 'Coins' }, { ...card, is_active: false }]);
+      await remoteChange('payment_method');
+
+      await waitFor(() => expect(screen.queryByTitle('Log payment for Maple Card')).not.toBeInTheDocument());
+      expect(screen.getByTestId('credit-card-payment-form')).toBeInTheDocument();
+    });
+
+    it('says so, and offers a retry, when the methods already shown could not be refreshed', async () => {
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      await screen.findByTitle('View details for Cash');
+
+      paymentMethodApi.getPaymentMethods.mockRejectedValue(new Error('offline'));
+      await remoteChange('payment_method');
+
+      expect(await screen.findByText(/may be out of date/)).toBeInTheDocument();
+      expect(screen.getByTitle('View details for Cash')).toBeInTheDocument();
+      paymentMethodApi.getPaymentMethods.mockResolvedValue(mockPaymentMethods);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.queryByText(/may be out of date/)).not.toBeInTheDocument());
+    });
+
     it('should disable Reactivate button while reactivation is in progress', async () => {
       const inactiveMethod = { id: 3, type: 'debit', display_name: 'Old Debit', is_active: false };
       

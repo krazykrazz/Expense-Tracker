@@ -30,6 +30,11 @@ export const usePaymentMethodList = (options) => useQuery({
   ...options
 });
 
+const toLabels = (methods) => methods.map(({ id, display_name }) => ({ id, display_name }));
+
+/** @returns {{id: number, display_name: string}[]} every method's id and name; a balance change doesn't re-render its users */
+export const usePaymentMethodLabels = () => usePaymentMethodList({ select: toLabels }).data ?? NONE_LOADED;
+
 /** @returns {string[]} every method's name, inactive ones included; empty until loaded */
 export const usePaymentMethodNames = () => usePaymentMethodList({ select: toNames }).data ?? NONE_LOADED;
 

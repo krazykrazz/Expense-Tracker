@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { render } from '../../test-utils/queryWrapper';
+import { connectDataSync } from '../../test-utils/dataSync';
 import BankConnections from './BankConnections';
 import * as plaidApi from '../../services/plaidApi';
 import { getActivePaymentMethods } from '../../services/paymentMethodApi';
@@ -420,6 +421,24 @@ it('offers no connections to map, and says why, when the payment methods cannot 
       expect(within(section).getByTestId('bank-file-import')).toHaveTextContent('Import a file into Visa');
       fireEvent.click(within(section).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByTestId('bank-file-import')).not.toBeInTheDocument();
+    });
+
+    it('asks for another card when the chosen one is deactivated elsewhere', async () => {
+      const cards = [{ id: 4, display_name: 'Visa', type: 'credit_card' }, { id: 5, display_name: 'Maple Card', type: 'credit_card' }];
+      getActivePaymentMethods.mockResolvedValue(cards);
+      const remoteChange = connectDataSync();
+      render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />, { client: remoteChange.client });
+      const choice = await screen.findByLabelText('Card to import a bank file into');
+      fireEvent.change(choice, { target: { value: '4' } });
+
+      getActivePaymentMethods.mockResolvedValue([cards[1]]);
+      await remoteChange('payment_method');
+      await waitFor(() => expect(within(choice).queryByRole('option', { name: 'Visa' })).not.toBeInTheDocument());
+
+      const importButton = screen.getByRole('button', { name: 'Import file' });
+      expect(importButton).toBeDisabled();
+      fireEvent.change(choice, { target: { value: '5' } });
+      expect(importButton).toBeEnabled();
     });
 
     it('does not offer a card that a Plaid account already imports into', async () => {

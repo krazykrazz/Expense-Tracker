@@ -875,6 +875,12 @@ const FixedExpensesModal = ({ isOpen, onClose, year, month, onUpdate }) => {
                             </optgroup>
                           ) : null
                         )}
+                        {/* Deactivated elsewhere after it was chosen */}
+                        {newExpensePaymentType && !paymentMethods.some(m => m.display_name === newExpensePaymentType) && (
+                          <optgroup label="Inactive">
+                            <option value={newExpensePaymentType} disabled>{newExpensePaymentType} (inactive)</option>
+                          </optgroup>
+                        )}
                       </select>
                       {validationErrors.addPaymentType && (
                         <span className="validation-error">{validationErrors.addPaymentType}</span>

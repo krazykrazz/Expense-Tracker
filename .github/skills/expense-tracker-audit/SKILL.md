@@ -428,6 +428,10 @@ Past confirmed-true patterns on THIS repo:
 - **`getTaxDeductibleExpenses` maps rows field by field**: a new column needs the SELECT and the mapping. Tests with a
   mocked repository can't see a missing one; use a real test database.
 
+- **A write that formats raw input after saving** (found 2027-01, P1-E budgets): `budgetService.createBudget` calls
+  `limit.toFixed(2)` on the request value, so a string limit is stored and then answered with a 400, with no activity
+  event. Format the parsed value that was saved.
+
 Past confirmed-false patterns (subagent hallucinations on THIS repo):
 - "`findCreditCards().connected` counts a file-only card as bank-connected" — TRUE but harmless: `connected`
   only drives a hint ("its credit links when it arrives"), and the credit does arrive via the file import

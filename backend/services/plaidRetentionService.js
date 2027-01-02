@@ -52,6 +52,6 @@ class PlaidRetentionService {
 
 const instance = new PlaidRetentionService();
 instance.DEFAULT_RETENTION_MONTHS = DEFAULT_RETENTION_MONTHS;
-instance.RETENTION_KEY = RETENTION_KEY;
+instance.RETENTION_KEY = RETENTION_KEY;
 
 module.exports = instance;

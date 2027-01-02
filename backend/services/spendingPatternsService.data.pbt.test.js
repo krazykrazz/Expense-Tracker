@@ -19,6 +19,10 @@ const { dbPbtOptions, safeAmount, paymentMethod, expenseType, weekNumber } = req
 const spendingPatternsService = require('./spendingPatternsService');
 const { getDatabase } = require('../database/db');
 const { ANALYTICS_CONFIG } = require('../utils/analyticsConstants');
+const { addDays, daysAgo, monthsAgo } = require('../test/relativeDates');
+
+// Inside the service's 36-month window, with every weekly occurrence in the past
+const PATTERN_START = daysAgo(400);
 
 // Safe merchant name that avoids JavaScript reserved properties
 const safeMerchantName = () => fc.stringMatching(/^[A-Za-z][A-Za-z0-9]{2,19}$/);
@@ -83,21 +87,11 @@ describe('SpendingPatternsService - Data Quality Property Tests', () => {
     return date.toISOString().split('T')[0];
   };
 
-  const generateRegularDates = (startDate, intervalDays, count) => {
-    const dates = [];
-    const start = new Date(startDate);
-    
-    for (let i = 0; i < count; i++) {
-      const date = new Date(start);
-      date.setDate(date.getDate() + (i * intervalDays));
-      dates.push(date.toISOString().split('T')[0]);
-    }
-    
-    return dates;
-  };
+  const generateRegularDates = (startDate, intervalDays, count) =>
+    Array.from({ length: count }, (_, i) => addDays(startDate, i * intervalDays));
 
   const insertFillerExpenses = async () => {
-    const months = ['2024-01-15', '2024-02-15', '2024-03-15', '2024-04-15'];
+    const months = [4, 3, 2, 1].map((n) => monthsAgo(n));
     for (const date of months) {
       await insertExpense({
         date,
@@ -320,7 +314,7 @@ describe('SpendingPatternsService - Data Quality Property Tests', () => {
 
             await insertFillerExpenses();
 
-            const dates = generateRegularDates('2024-01-01', 7, amounts.length);
+            const dates = generateRegularDates(PATTERN_START, 7, amounts.length);
             
             for (let i = 0; i < amounts.length; i++) {
               await insertExpense({
@@ -364,7 +358,7 @@ describe('SpendingPatternsService - Data Quality Property Tests', () => {
 
             await insertFillerExpenses();
 
-            const dates = generateRegularDates('2024-01-01', 7, amounts.length);
+            const dates = generateRegularDates(PATTERN_START, 7, amounts.length);
             
             for (let i = 0; i < amounts.length; i++) {
               await insertExpense({
@@ -410,7 +404,7 @@ describe('SpendingPatternsService - Data Quality Property Tests', () => {
 
             await insertFillerExpenses();
 
-            const dates = generateRegularDates('2024-01-01', 7, amounts.length);
+            const dates = generateRegularDates(PATTERN_START, 7, amounts.length);
             
             for (let i = 0; i < amounts.length; i++) {
               await insertExpense({

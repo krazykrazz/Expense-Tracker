@@ -8,9 +8,17 @@ const paymentMethodService = require('./paymentMethodService');
 const { getTodayString } = require('../utils/dateUtils');
 const { isBankDataStale } = require('../utils/plaidFreshness');
 const { round2, toCents: cents } = require('../utils/money');
+const { kindFor } = require('../utils/plaidClassification');
 const {
-  dayNumber, bankOwed, pairUp, MAX_SETTLING_ROWS, LIKELY_PENDING_DAYS, uniqueSubset, postedFromBalance
+  PAYMENT_LAG_DAYS, dayNumber, bankOwed, pairUp, MAX_SETTLING_ROWS, LIKELY_PENDING_DAYS, uniqueSubset,
+  postedFromBalance
 } = require('../utils/plaidCardBalanceMath');
+
+/** The calendar date `days` before `dateStr`. */
+const daysBefore = (dateStr, days) => new Date((dayNumber(dateStr) - days) * 86400000).toISOString().slice(0, 10);
+
+/** How new the bank's figures for an account are: the older of when we received them and Plaid's last fetch. */
+const balanceDate = (account) => [account.balanceAsOf, account.bankUpdatedAt].filter(Boolean).sort()[0];
 
 /**
  * Credit card balance check: the bank's balance (from the last sync) against the tracker's balance as of
@@ -39,13 +47,16 @@ class PlaidCardBalanceService {
 
   async _checkCard(paymentMethodId, accounts, today) {
     const first = accounts[0];
-    const owedParts = accounts.map(bankOwed);
+    // Payments are recorded per card, so with several bank accounts there is no telling which balance one is in
+    const recent = accounts.length === 1 ? await this._paymentLagEvidence(paymentMethodId, first, today) : undefined;
+    const owedParts = accounts.map(account => bankOwed(account, recent));
     const bank = owedParts.some(part => part === null) ? null : {
       owed: round2(owedParts.reduce((sum, part) => sum + part.owed, 0)),
       includesPending: owedParts.every(part => part.includesPending),
+      ...(owedParts.some(part => part.availableLagging) && { availableLagging: true }),
       // How new the bank's figures are: Plaid's balance is only as new as its last fetch from the bank, which can
       // be hours before we asked for it (`receivedAt`)
-      asOf: accounts.map(a => [a.balanceAsOf, a.bankUpdatedAt].filter(Boolean).sort()[0]).filter(Boolean).sort()[0] || null,
+      asOf: accounts.map(balanceDate).filter(Boolean).sort()[0] || null,
       receivedAt: accounts.map(a => a.balanceAsOf).filter(Boolean).sort()[0] || null,
       currency: first.currency || null
     };
@@ -84,6 +95,35 @@ class PlaidCardBalanceService {
         tracker: first.trackerCreditLimit ?? null,
         utilization: bank && bankLimit ? Math.round((bank.owed / bankLimit) * 1000) / 10 : null
       }
+    };
+  }
+
+  /**
+   * The pending charges and recent card payments `bankOwed` weighs when a bank's available credit shows more
+   * owed than its balance; undefined otherwise. A payment is a card-payment credit at the bank, or one recorded
+   * in the tracker that no bank credit accounts for.
+   */
+  async _paymentLagEvidence(paymentMethodId, account, today) {
+    const { currentBalance, availableBalance, creditLimit } = account;
+    if (currentBalance == null || availableBalance == null || creditLimit == null) return undefined;
+    if (cents(creditLimit - availableBalance) <= cents(currentBalance)) return undefined;
+
+    const fromDate = daysBefore(balanceDate(account)?.slice(0, 10) || today, PAYMENT_LAG_DAYS);
+    const [rows, { payments }] = await Promise.all([
+      plaidBalanceCheckRepository.findPaymentLagRows(account.id, fromDate),
+      plaidBalanceCheckRepository.findUnlinkedCardActivity(paymentMethodId, fromDate, today)
+    ]);
+    const credits = rows.filter(row => row.amount < 0 && row.date <= today
+      && (row.recorded || kindFor({ ...row, isCard: true }) === 'card_payment'));
+    // A payment entered by hand and its credit at the bank are one payment
+    const { trackerOnly } = pairUp(
+      credits.filter(row => !row.recorded).map(row => ({ date: row.date, effect: row.amount })),
+      payments.map(payment => ({ date: payment.date, effect: -payment.amount }))
+    );
+    return {
+      pendingCharges: rows.filter(row => row.amount > 0).map(row => row.amount),
+      payments: [...credits.map(row => -row.amount), ...trackerOnly.map(payment => -payment.effect)]
+        .slice(0, MAX_SETTLING_ROWS)
     };
   }
 
@@ -161,7 +201,8 @@ class PlaidCardBalanceService {
         // Linked pending charge: in the tracker (which counts by purchase date); in the bank balance only when the
         // bank counts pending
         if (!includesPending) settling.push(row);
-      } else if (!(row.pending && !includesPending)) {
+      } else if (!(row.pending && !includesPending && !(bank?.availableLagging && row.amount < 0))) {
+        // A lagging bank's balance already has its pending payment
         bankItems.push({ ...row, effect: row.amount });
       }
     }
@@ -206,7 +247,8 @@ class PlaidCardBalanceService {
       causes.push({ type: 'credit_balance', date: today, name: 'Credit balance', amount: bank.owed, effect: round2(bank.owed) });
     }
 
-    if (bank && !includesPending) {
+    // A lagging bank reports which charges are pending, so there is nothing to guess
+    if (bank && !includesPending && !bank.availableLagging) {
       causes.push(...await this._likelyPending(accounts, bank, tracker, today, causes, afterAnchor));
       causes.sort((a, b) => a.date.localeCompare(b.date));
     }
@@ -226,7 +268,7 @@ class PlaidCardBalanceService {
   async _likelyPending(accounts, bank, tracker, today, causes, afterAnchor) {
     const leftover = cents(bank.owed - tracker) - causes.reduce((sum, cause) => sum + cents(cause.effect), 0);
     if (leftover >= 0) return [];
-    const fromDate = new Date((dayNumber(today) - LIKELY_PENDING_DAYS) * 86400000).toISOString().slice(0, 10);
+    const fromDate = daysBefore(today, LIKELY_PENDING_DAYS);
     const rows = await plaidBalanceCheckRepository.findRecentLinkedCharges(accounts.map(a => a.id), fromDate);
     const candidates = rows
       .filter(row => row.amount > 0 && row.date <= today && row.expenseDate <= today && afterAnchor(row.postedDate))
@@ -284,7 +326,7 @@ class PlaidCardBalanceService {
     for (const card of cards) {
       if (!card.itemIds.includes(plaidItemId) || card.itemIds.length > 1) continue;
       // No status check: a $0 difference with charges still marked pending means all of them posted
-      if (!card.bank || card.bank.includesPending || card.bankError) continue;
+      if (!card.bank || card.bank.includesPending || card.bank.availableLagging || card.bankError) continue;
       const posted = postedFromBalance(card);
       if (posted.length === 0) continue;
       const settled = await plaidBalanceCheckRepository.markSettled(posted.map(cause => cause.transactionId));

@@ -100,6 +100,13 @@ describe('BankConnections', () => {
     expect(await screen.findByText(/^Last synced /)).toBeInTheDocument();
   });
 
+it('offers no connections to map, and says why, when the payment methods cannot be loaded', async () => {
+    getPaymentMethods.mockRejectedValue(new Error('Unable to load payment methods: offline'));
+    render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load payment methods: offline');
+    expect(screen.queryByLabelText('Payment method for Chequing')).not.toBeInTheDocument();
+  });
   it('maps an account to a bank-backed payment method', async () => {
     plaidApi.mapBankAccount.mockResolvedValue({ ...item.accounts[0], paymentMethodId: 2 });
 

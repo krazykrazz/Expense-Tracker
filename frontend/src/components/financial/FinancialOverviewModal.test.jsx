@@ -808,6 +808,36 @@ describe('FinancialOverviewModal', () => {
       });
     });
 
+    it('reads each active card once, and again after a payment or a card change elsewhere', async () => {
+      const card = { id: 4, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120, credit_limit: 2000 };
+      const oldCard = { ...card, id: 5, display_name: 'Closed Card', is_active: false };
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([...mockPaymentMethods, card, oldCard]);
+      const requests = () => [paymentMethodApi.getPaymentMethods, paymentMethodApi.getPaymentMethod, creditCardApi.getCurrentCycleStatus]
+        .map((request) => request.mock.calls.length);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
+
+      fireEvent.click(await screen.findByTitle('Log payment for Maple Card'));
+      expect(requests()).toEqual([1, 1, 1]);
+
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([...mockPaymentMethods, { ...card, current_balance: 20 }, oldCard]);
+      fireEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+      await screen.findByTitle('Log payment for Maple Card');
+      await waitFor(() => expect(requests()).toEqual([2, 2, 2]));
+
+      await remoteChange('credit_card');
+      expect(requests()).toEqual([3, 3, 3]);
+      vi.unstubAllGlobals();
+    });
+
+    it('shows the rest of the Overview when the payment methods cannot be loaded', async () => {
+      paymentMethodApi.getPaymentMethods.mockRejectedValue(new Error('offline'));
+      render(<FinancialOverviewModal {...defaultProps} />);
+
+      const overview = await screen.findByTestId('financial-overview-summary');
+      expect(overview).toHaveTextContent('Car Loan');
+      expect(screen.getByRole('tab', { name: 'Payment Methods 0' })).toBeInTheDocument();
+    });
     it('should disable Reactivate button while reactivation is in progress', async () => {
       const inactiveMethod = { id: 3, type: 'debit', display_name: 'Old Debit', is_active: false };
       

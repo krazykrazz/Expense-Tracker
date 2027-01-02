@@ -19,6 +19,7 @@ const analyticsController = require('./analyticsController');
 const spendingPatternsService = require('../services/spendingPatternsService');
 const anomalyDetectionService = require('../services/anomalyDetectionService');
 const predictionService = require('../services/predictionService');
+const { daysAgo, monthsAgo } = require('../test/relativeDates');
 
 describe('Analytics Controller - Property-Based Tests', () => {
   let db;
@@ -241,7 +242,8 @@ describe('Analytics Controller - Property-Based Tests', () => {
             });
             anomalyDetectionService.clearDismissedAnomalies();
 
-            const baseDate = new Date('2024-01-01');
+            // Recent enough to fall inside the 90-day lookback
+            const baseDate = daysAgo(60);
             const startDate = generateDate(baseDate, startOffset);
             const endDate = generateDate(baseDate, endOffset);
 
@@ -450,7 +452,7 @@ describe('Analytics Controller - Property-Based Tests', () => {
             for (let i = 0; i < expenseTemplates.length; i++) {
               const template = expenseTemplates[i];
               await insertExpense({
-                date: `2024-0${(i % 6) + 1}-15`,
+                date: monthsAgo(6 - (i % 6)),
                 amount: template.amount,
                 type: template.type,
                 method: template.method,
@@ -481,7 +483,7 @@ describe('Analytics Controller - Property-Based Tests', () => {
     test('Property 27: Single expense does not cause division errors in variance calculations', async () => {
       // Insert a single expense
       await insertExpense({
-        date: '2024-06-15',
+        date: monthsAgo(1),
         place: 'Single Store',
         amount: 100,
         type: 'Groceries',
@@ -509,7 +511,7 @@ describe('Analytics Controller - Property-Based Tests', () => {
         fc.asyncProperty(
           // Generate sparse data (only some months have expenses)
           fc.array(
-            fc.integer({ min: 0, max: 11 }), // Random months
+            fc.integer({ min: 1, max: 11 }), // Random past months within the 12-month window
             { minLength: 1, maxLength: 4 }
           ),
           fc.array(
@@ -535,7 +537,7 @@ describe('Analytics Controller - Property-Based Tests', () => {
             for (const month of uniqueMonths) {
               for (const template of expenseTemplates) {
                 await insertExpense({
-                  date: `2024-${String(month + 1).padStart(2, '0')}-15`,
+                  date: monthsAgo(month),
                   amount: template.amount,
                   type: template.type,
                   method: template.method,

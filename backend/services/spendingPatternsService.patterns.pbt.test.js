@@ -20,6 +20,10 @@ const { dbPbtOptions, safeAmount, paymentMethod, expenseType, weekNumber } = req
 const spendingPatternsService = require('./spendingPatternsService');
 const { getDatabase } = require('../database/db');
 const { ANALYTICS_CONFIG, PATTERN_FREQUENCIES } = require('../utils/analyticsConstants');
+const { addDays, daysAgo, monthsAgo, sundayWeeksAgo } = require('../test/relativeDates');
+
+// Inside the service's 36-month window, and early enough for 10 monthly occurrences to be past
+const PATTERN_START = daysAgo(400);
 
 // Safe merchant name that avoids JavaScript reserved properties - use alphanumeric only
 const safeMerchantName = () => fc.stringMatching(/^[A-Za-z][A-Za-z0-9]{2,19}$/);
@@ -84,19 +88,16 @@ describe('SpendingPatternsService - Pattern Detection Property Tests', () => {
    */
   const generateRegularDates = (startDate, intervalDays, count, maxJitter = 0) => {
     const dates = [];
-    const start = new Date(startDate);
     
     for (let i = 0; i < count; i++) {
-      const date = new Date(start);
-      date.setDate(date.getDate() + (i * intervalDays));
+      let offset = i * intervalDays;
       
       // Add random jitter within tolerance
       if (maxJitter > 0) {
-        const jitter = Math.floor(Math.random() * (maxJitter * 2 + 1)) - maxJitter;
-        date.setDate(date.getDate() + jitter);
+        offset += Math.floor(Math.random() * (maxJitter * 2 + 1)) - maxJitter;
       }
       
-      dates.push(date.toISOString().split('T')[0]);
+      dates.push(addDays(startDate, offset));
     }
     
     return dates;
@@ -107,7 +108,7 @@ describe('SpendingPatternsService - Pattern Detection Property Tests', () => {
    */
   const insertFillerExpenses = async () => {
     // Insert expenses across 4 months to satisfy data sufficiency
-    const months = ['2024-01-15', '2024-02-15', '2024-03-15', '2024-04-15'];
+    const months = [4, 3, 2, 1].map((n) => monthsAgo(n));
     for (const date of months) {
       await insertExpense({
         date,
@@ -127,13 +128,8 @@ describe('SpendingPatternsService - Pattern Detection Property Tests', () => {
    * @param {number} weekOffset - Which week (0=first week)
    */
   const getDateForDayOfWeek = (dayIndex, weekOffset = 0) => {
-    // Use a known Sunday: 2024-01-07 is a Sunday in UTC
-    const year = 2024;
-    const month = 0; // January
-    const baseSunday = 7;
-    const targetDay = baseSunday + dayIndex + (weekOffset * 7);
-    const date = new Date(Date.UTC(year, month, targetDay));
-    return date.toISOString().split('T')[0];
+    // Far enough back that week offsets up to 10 stay in the past
+    return addDays(sundayWeeksAgo(12), dayIndex + (weekOffset * 7));
   };
 
   /**
@@ -189,7 +185,7 @@ describe('SpendingPatternsService - Pattern Detection Property Tests', () => {
             await insertFillerExpenses();
 
             // Generate weekly expenses (7 days apart) with NO jitter for reliable detection
-            const dates = generateRegularDates('2024-01-01', 7, occurrences, 0);
+            const dates = generateRegularDates(PATTERN_START, 7, occurrences, 0);
             
             for (const date of dates) {
               await insertExpense({
@@ -242,7 +238,7 @@ describe('SpendingPatternsService - Pattern Detection Property Tests', () => {
             await insertFillerExpenses();
 
             // Generate bi-weekly expenses (14 days apart) with NO jitter
-            const dates = generateRegularDates('2024-01-01', 14, occurrences, 0);
+            const dates = generateRegularDates(PATTERN_START, 14, occurrences, 0);
             
             for (const date of dates) {
               await insertExpense({
@@ -290,7 +286,7 @@ describe('SpendingPatternsService - Pattern Detection Property Tests', () => {
             await insertFillerExpenses();
 
             // Generate monthly expenses (30 days apart) with NO jitter
-            const dates = generateRegularDates('2024-01-01', 30, occurrences, 0);
+            const dates = generateRegularDates(PATTERN_START, 30, occurrences, 0);
             
             for (const date of dates) {
               await insertExpense({
@@ -338,7 +334,7 @@ describe('SpendingPatternsService - Pattern Detection Property Tests', () => {
 
             await insertFillerExpenses();
 
-            const dates = generateRegularDates('2024-01-01', 7, occurrences, 0);
+            const dates = generateRegularDates(PATTERN_START, 7, occurrences, 0);
             
             for (const date of dates) {
               await insertExpense({
@@ -367,7 +363,7 @@ describe('SpendingPatternsService - Pattern Detection Property Tests', () => {
 
       // Insert a known weekly pattern
       const merchantName = 'TestMerchant';
-      const dates = generateRegularDates('2024-01-01', 7, 5, 0);
+      const dates = generateRegularDates(PATTERN_START, 7, 5, 0);
       
       for (const date of dates) {
         await insertExpense({

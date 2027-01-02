@@ -1,1 +1,0 @@
-{ "type": "fixed", "summary": "Merchant analytics \"Last 3 Months\" no longer drops the first few days of the window at some month ends" }

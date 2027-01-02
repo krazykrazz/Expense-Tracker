@@ -10,6 +10,8 @@ const loanBalanceRepository = require('../repositories/loanBalanceRepository');
 const fixedExpenseRepository = require('../repositories/fixedExpenseRepository');
 const mortgageService = require('./mortgageService');
 const balanceCalculationService = require('./balanceCalculationService');
+const timeBoundaryService = require('./timeBoundaryService');
+const { addMonths, getTodayString } = require('../utils/dateUtils');
 const { calculateMonthlyInterest, periodicRate } = require('../utils/interestCalculation');
 const { round2 } = require('../utils/money');
 const logger = require('../config/logger');
@@ -97,16 +99,17 @@ class MortgageInsightsService {
    * @param {number} params.rate - Annual interest rate (percentage)
    * @param {number} params.paymentAmount - Payment amount per period
    * @param {string} [params.rateType] - 'fixed' uses Canadian semi-annual compounding
+   * @param {string} [params.today] - YYYY-MM-DD the projection starts from
    * @returns {Object} { payoffDate, totalMonths, totalInterest, totalPaid, isUnderpayment }
    */
   projectPayoff(params) {
-    const { rate, paymentAmount, rateType = null } = params;
+    const { rate, paymentAmount, rateType = null, today = getTodayString() } = params;
     const balance = Number(params.balance);
 
     // Handle edge cases: invalid inputs
     if (!Number.isFinite(balance) || balance <= 0) {
       return {
-        payoffDate: new Date().toISOString().split('T')[0],
+        payoffDate: today,
         totalMonths: 0,
         totalInterest: 0,
         totalPaid: 0,
@@ -127,11 +130,8 @@ class MortgageInsightsService {
     // Handle zero rate - simple division
     if (!rate || rate <= 0) {
       const totalMonths = Math.ceil(balance / paymentAmount);
-      const payoffDate = new Date();
-      payoffDate.setMonth(payoffDate.getMonth() + totalMonths);
-      
       return {
-        payoffDate: payoffDate.toISOString().split('T')[0],
+        payoffDate: addMonths(today, totalMonths),
         totalMonths,
         totalInterest: 0,
         totalPaid: Math.round(balance * 100) / 100,
@@ -181,12 +181,8 @@ class MortgageInsightsService {
       months++;
     }
 
-    // Calculate payoff date
-    const payoffDate = new Date();
-    payoffDate.setMonth(payoffDate.getMonth() + months);
-
     return {
-      payoffDate: payoffDate.toISOString().split('T')[0],
+      payoffDate: addMonths(today, months),
       totalMonths: months,
       totalInterest: Math.round(totalInterest * 100) / 100,
       totalPaid: Math.round(totalPaid * 100) / 100,
@@ -205,14 +201,15 @@ class MortgageInsightsService {
    * @returns {Object} { currentScenario, minimumScenario, comparison, isUnderpayment }
    */
   comparePaymentScenarios(params) {
-    const { balance, rate, currentPayment, minimumPayment, rateType = null } = params;
+    const { balance, rate, currentPayment, minimumPayment, rateType = null, today } = params;
 
     // Calculate current payment scenario
     const currentScenario = this.projectPayoff({
       balance,
       rate,
       paymentAmount: currentPayment,
-      rateType
+      rateType,
+      today
     });
 
     // Calculate minimum payment scenario
@@ -220,7 +217,8 @@ class MortgageInsightsService {
       balance,
       rate,
       paymentAmount: minimumPayment,
-      rateType
+      rateType,
+      today
     });
 
     // Check for underpayment condition
@@ -271,7 +269,7 @@ class MortgageInsightsService {
    * @returns {Object} { newPayoffDate, monthsSaved, interestSaved, newTotalInterest, originalTotalInterest, extraPayment, newPayment }
    */
   calculateExtraPaymentScenario(params) {
-    const { balance, rate, currentPayment, extraPayment, rateType = null } = params;
+    const { balance, rate, currentPayment, extraPayment, rateType = null, today } = params;
 
     // Validate extra payment
     if (!extraPayment || extraPayment <= 0 || !isFinite(extraPayment)) {
@@ -280,7 +278,8 @@ class MortgageInsightsService {
         balance,
         rate,
         paymentAmount: currentPayment,
-        rateType
+        rateType,
+        today
       });
 
       return {
@@ -299,7 +298,8 @@ class MortgageInsightsService {
       balance,
       rate,
       paymentAmount: currentPayment,
-      rateType
+      rateType,
+      today
     });
 
     // Calculate new scenario (with extra payment)
@@ -308,7 +308,8 @@ class MortgageInsightsService {
       balance,
       rate,
       paymentAmount: newPayment,
-      rateType
+      rateType,
+      today
     });
 
     // Handle underpayment scenarios
@@ -425,7 +426,8 @@ class MortgageInsightsService {
         rate,
         currentPayment,
         minimumPayment,
-        rateType
+        rateType,
+        today: await timeBoundaryService.getBusinessToday()
       });
     }
 

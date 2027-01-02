@@ -44,6 +44,14 @@ Small, local items that don't belong to any phase of the plan of record.
 - **Confirming income from the bank undoes by hand and shows raw error text**: `plaidReviewService.matchToIncome` removes
   the link itself when saving the amount fails, and answers 500 with the database message. Run it in one transaction like
   `matchToFixedExpense`.
+- **Anomaly detection groups some expenses under the wrong month**: `anomalyDetectionService` parses `YYYY-MM-DD` with
+  `new Date()` and reads local `getMonth()`, so west of UTC the 1st counts toward the previous month. Read the month from
+  the string.
+- **Merchant trend starts mid-month**: `expenseRepository.getMerchantTrend` filters from `date('now', '-N months')`, so
+  the oldest month is only partly counted. Start from the first of that month.
+- **Missing-cycle walk repeats a month**: `cycleGenerationService.getMissingCyclePeriods` steps back with `setUTCMonth`,
+  so from the 29th-31st it can check one cycle twice and look back one month less. No month is skipped and the unique
+  constraint rejects the duplicate, but it logs a warning.
 
 ## Frontend
 

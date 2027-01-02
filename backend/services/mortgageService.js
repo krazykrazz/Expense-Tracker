@@ -299,18 +299,18 @@ class MortgageService {
     const r = periodicRate(rate, paymentsPerYear, rateType);
     const isMonthly = paymentFrequency !== 'bi-weekly' && paymentFrequency !== 'accelerated_bi-weekly';
 
+    const onDay = (year, month, day) => new Date(year, month, Math.min(day, new Date(year, month + 1, 0).getDate()));
     let start = firstPaymentDate ? new Date(firstPaymentDate) : null;
+    // Taken before clamping, so a short first month doesn't move the later due dates
+    const dueDay = (start ?? new Date()).getDate();
     if (!start) {
       start = new Date();
-      if (isMonthly) start.setMonth(start.getMonth() + 1);
+      if (isMonthly) start = onDay(start.getFullYear(), start.getMonth() + 1, dueDay);
       else start.setDate(start.getDate() + 14);
     }
-    const dueDay = start.getDate();
     const dateForPeriod = (index) => {
       if (isMonthly) {
-        const y = start.getFullYear();
-        const m = start.getMonth() + index;
-        return new Date(y, m, Math.min(dueDay, new Date(y, m + 1, 0).getDate()));
+        return onDay(start.getFullYear(), start.getMonth() + index, dueDay);
       }
       return new Date(start.getFullYear(), start.getMonth(), start.getDate() + index * 14);
     };

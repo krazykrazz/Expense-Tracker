@@ -8,8 +8,10 @@
  */
 
 const expenseRepository = require('../repositories/expenseRepository');
+const timeBoundaryService = require('./timeBoundaryService');
 const dbHelper = require('../utils/dbHelper');
 const logger = require('../config/logger');
+const { addDays, addMonths } = require('../utils/dateUtils');
 const { 
   ANALYTICS_CONFIG, 
   PATTERN_FREQUENCIES,
@@ -229,11 +231,9 @@ class SpendingPatternsService {
       }
 
       // Get expenses from last 36 months for pattern detection (bounded window)
-      const cutoffDate = new Date();
-      cutoffDate.setMonth(cutoffDate.getMonth() - 36);
-      const cutoffStr = cutoffDate.toISOString().split('T')[0];
-      const todayStr = new Date().toISOString().split('T')[0];
-      const expenses = await expenseRepository.findByDateRange(cutoffStr, todayStr);
+      const today = await timeBoundaryService.getBusinessToday();
+      // findByDateRange uses an exclusive end (date < end)
+      const expenses = await expenseRepository.findByDateRange(addMonths(today, -36), addDays(today, 1));
       if (!expenses || expenses.length === 0) {
         return [];
       }
@@ -386,21 +386,16 @@ class SpendingPatternsService {
    * @returns {string} Next expected date (YYYY-MM-DD)
    */
   _calculateNextExpected(lastDate, frequency) {
-    const date = new Date(lastDate);
-    
     switch (frequency) {
       case PATTERN_FREQUENCIES.WEEKLY:
-        date.setUTCDate(date.getUTCDate() + ANALYTICS_CONFIG.WEEKLY_INTERVAL);
-        break;
+        return addDays(lastDate, ANALYTICS_CONFIG.WEEKLY_INTERVAL);
       case PATTERN_FREQUENCIES.BI_WEEKLY:
-        date.setUTCDate(date.getUTCDate() + ANALYTICS_CONFIG.BI_WEEKLY_INTERVAL);
-        break;
+        return addDays(lastDate, ANALYTICS_CONFIG.BI_WEEKLY_INTERVAL);
       case PATTERN_FREQUENCIES.MONTHLY:
-        date.setUTCMonth(date.getUTCMonth() + 1);
-        break;
+        return addMonths(lastDate, 1);
+      default:
+        return lastDate;
     }
-    
-    return date.toISOString().split('T')[0];
   }
 
   /**
@@ -440,19 +435,11 @@ class SpendingPatternsService {
   async getDayOfWeekPatterns(filters = {}) {
     try {
       // Use date-bounded query instead of loading all expenses
-      const startDate = filters.startDate || (() => {
-        const d = new Date();
-        d.setMonth(d.getMonth() - 36);
-        return d.toISOString().split('T')[0];
-      })();
-      const endDate = filters.endDate || new Date().toISOString().split('T')[0];
+      const today = await timeBoundaryService.getBusinessToday();
+      const endDate = filters.endDate || today;
+      const startDate = filters.startDate || addMonths(today, -36);
       // findByDateRange uses exclusive end (date < end), so add one day for inclusive endDate
-      const endExclusive = (() => {
-        const d = new Date(endDate + 'T00:00:00');
-        d.setDate(d.getDate() + 1);
-        return d.toISOString().split('T')[0];
-      })();
-      let expenses = await expenseRepository.findByDateRange(startDate, endExclusive);
+      let expenses = await expenseRepository.findByDateRange(startDate, addDays(endDate, 1));
       
       if (!expenses || expenses.length === 0) {
         return this._emptyDayOfWeekAnalysis();
@@ -579,12 +566,13 @@ class SpendingPatternsService {
   /**
    * First day (UTC) of a window of `months` calendar months ending with today's month
    * @param {number} months - Number of months in the window
+   * @param {string} today - Business date (YYYY-MM-DD)
    * @returns {Date}
    */
-  _seasonalStartDate(months) {
-    const today = new Date();
+  _seasonalStartDate(months, today) {
     // Built on day 1: shifting the month of a 29th-31st date can overflow into the next month
-    return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - months + 1, 1));
+    const [year, month] = today.split('-').map(Number);
+    return new Date(Date.UTC(year, month - months, 1));
   }
 
   /**
@@ -595,10 +583,10 @@ class SpendingPatternsService {
   async getSeasonalAnalysis(months = 12) {
     try {
       // Use date-bounded query for analysis period
-      const endDate = new Date();
-      const startStr = this._seasonalStartDate(months).toISOString().split('T')[0];
-      const endStr = endDate.toISOString().split('T')[0];
-      const filteredExpenses = await expenseRepository.findByDateRange(startStr, endStr);
+      const today = await timeBoundaryService.getBusinessToday();
+      const startStr = this._seasonalStartDate(months, today).toISOString().split('T')[0];
+      // findByDateRange uses an exclusive end (date < end)
+      const filteredExpenses = await expenseRepository.findByDateRange(startStr, addDays(today, 1));
 
       if (!filteredExpenses || filteredExpenses.length === 0) {
         return this._emptySeasonalAnalysis();
@@ -609,7 +597,7 @@ class SpendingPatternsService {
       }
 
       // Group expenses by month
-      const monthlyData = this._calculateMonthlyData(filteredExpenses, months);
+      const monthlyData = this._calculateMonthlyData(filteredExpenses, months, today);
       
       // Calculate quarter data
       const quarterlyData = this._calculateQuarterlyData(monthlyData);
@@ -634,7 +622,7 @@ class SpendingPatternsService {
    * @param {number} months - Number of months to include
    * @returns {Array} Monthly data array
    */
-  _calculateMonthlyData(expenses, months) {
+  _calculateMonthlyData(expenses, months, today) {
     const monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
                         'July', 'August', 'September', 'October', 'November', 'December'];
     
@@ -642,10 +630,10 @@ class SpendingPatternsService {
     const expensesByMonth = this._groupExpensesByMonth(expenses);
     
     // Generate complete month range
-    const endDate = new Date();
+    const endDate = new Date(today);
     
     const monthlyData = [];
-    const current = this._seasonalStartDate(months);
+    const current = this._seasonalStartDate(months, today);
     
     while (current <= endDate) {
       const year = current.getUTCFullYear();

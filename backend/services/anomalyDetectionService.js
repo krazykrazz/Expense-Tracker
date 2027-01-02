@@ -12,6 +12,8 @@
  */
 
 const expenseRepository = require('../repositories/expenseRepository');
+const timeBoundaryService = require('./timeBoundaryService');
+const { addDays, addMonths } = require('../utils/dateUtils');
 const budgetService = require('./budgetService');
 const dbHelper = require('../utils/dbHelper');
 const activityLogService = require('./activityLogService');
@@ -268,18 +270,13 @@ class AnomalyDetectionService {
       // Use a 12-month baseline window instead of loading all expenses
       // This bounds memory/CPU for large datasets while providing sufficient history
       const baselineMonths = 12;
-      const baselineDate = new Date();
-      baselineDate.setMonth(baselineDate.getMonth() - baselineMonths);
-      const baselineDateStr = baselineDate.toISOString().split('T')[0];
-      const todayStr = new Date().toISOString().split('T')[0];
-
-      const expenses = await expenseRepository.findByDateRange(baselineDateStr, todayStr);
+      const today = await timeBoundaryService.getBusinessToday();
+      // findByDateRange uses an exclusive end (date < end)
+      const expenses = await expenseRepository.findByDateRange(addMonths(today, -baselineMonths), addDays(today, 1));
       
       if (!expenses || expenses.length === 0) { return []; }
 
-      const lookbackDate = new Date();
-      lookbackDate.setDate(lookbackDate.getDate() - lookbackDays);
-      const lookbackDateStr = lookbackDate.toISOString().split('T')[0];
+      const lookbackDateStr = addDays(today, -lookbackDays);
       const recentExpenses = expenses.filter(e => e.date >= lookbackDateStr);
       
       if (recentExpenses.length === 0) { return []; }

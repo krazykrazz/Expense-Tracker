@@ -57,6 +57,13 @@ class TimeBoundaryService {
   }
 
   /**
+   * @returns {Promise<string>} Today (YYYY-MM-DD) in the configured business timezone
+   */
+  async getBusinessToday() {
+    return this.getBusinessDate(new Date(), await this.getBusinessTimezone());
+  }
+
+  /**
    * Get the start and end of the business day that contains the given UTC time.
    *
    * @param {Date} utcNow - UTC timestamp (default: new Date())

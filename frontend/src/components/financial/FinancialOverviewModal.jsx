@@ -170,10 +170,10 @@ const PaymentMethodsSection = ({ paymentMethods, onViewDetails, onAddNew }) => {
   const reactivatingId = setActive.isPending ? setActive.variables.id : null;
 
   const isCard = (method) => method.type === 'credit_card';
-  const { isLoading: cardsLoading, summaries } = useCardSummaries(paymentMethods.filter(m => m.is_active && isCard(m)));
-
   const allMethods = paymentMethods.filter(m => activeTab === 'active' ? m.is_active : !m.is_active);
-  const creditCards = allMethods.filter(isCard).map(card => ({
+  const visibleCards = allMethods.filter(isCard);
+  const { isLoading: cardsLoading, summaries } = useCardSummaries(activeTab === 'active' ? visibleCards : NONE_LOADED);
+  const creditCards = visibleCards.map(card => ({
     id: card.id,
     name: card.display_name,
     currentBalance: card.current_balance,

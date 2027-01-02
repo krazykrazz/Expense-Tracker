@@ -894,6 +894,43 @@ describe('FinancialOverviewModal', () => {
       expect(await screen.findByText(/may be out of date/)).toBeInTheDocument();
     });
 
+    it('cancels card requests still running when a change makes them out of date', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([{ id: 5, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120 }]);
+      const signals = [];
+      const neverAnswers = (id, { signal }) => { signals.push(signal); return new Promise(() => {}); };
+      paymentMethodApi.getPaymentMethod.mockImplementation(neverAnswers);
+      creditCardApi.getCurrentCycleStatus.mockImplementation(neverAnswers);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      await waitFor(() => expect(signals).toHaveLength(2));
+
+      await remoteChange('expense');
+
+      await waitFor(() => expect(signals).toHaveLength(4));
+      expect(signals.map((signal) => signal.aborted)).toEqual([true, true, false, false]);
+    });
+
+    it('requests no card balances for the Inactive tab, which shows none', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([
+        { id: 5, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120 },
+        { id: 6, type: 'credit_card', display_name: 'Birch Card', is_active: false, current_balance: 0 }
+      ]);
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      await screen.findByTitle('View details for Maple Card');
+      fireEvent.click(screen.getByTestId('inactive-tab'));
+      await screen.findByTitle('Reactivate Birch Card');
+      const listReads = paymentMethodApi.getPaymentMethods.mock.calls.length;
+      paymentMethodApi.getPaymentMethod.mockClear();
+      creditCardApi.getCurrentCycleStatus.mockClear();
+
+      await remoteChange('expense');
+
+      await waitFor(() => expect(paymentMethodApi.getPaymentMethods.mock.calls.length).toBe(listReads + 1));
+      expect(paymentMethodApi.getPaymentMethod).not.toHaveBeenCalled();
+      expect(creditCardApi.getCurrentCycleStatus).not.toHaveBeenCalled();
+    });
+
     it('shows no statement balance, rather than an old one, when it could not be refreshed', async () => {
       paymentMethodApi.getPaymentMethods.mockResolvedValue([{ id: 5, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120 }]);
       creditCardApi.getCurrentCycleStatus.mockResolvedValue({ hasActualBalance: true, actualBalance: 87.65 });

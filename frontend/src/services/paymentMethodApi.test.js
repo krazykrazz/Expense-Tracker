@@ -127,6 +127,15 @@ describe('paymentMethodApi — GET operations', () => {
     expect(result).toEqual({ id: 5, display_name: 'Visa' });
   });
 
+  test('getPaymentMethod can be cancelled', async () => {
+    apiGet.mockResolvedValue({ paymentMethod: { id: 5 } });
+    const { signal } = new AbortController();
+
+    await getPaymentMethod(5, { signal });
+
+    expect(apiGet.mock.calls[0][2].signal).toBe(signal);
+  });
+
   test('getPaymentMethod returns null on 404 ApiError', async () => {
     apiGet.mockRejectedValue(new ApiError('Not found', 404));
 

@@ -102,7 +102,7 @@ describe('usePaymentMethods', () => {
         expect(result.current.loading).toBe(false);
       });
 
-      expect(getPaymentMethod).toHaveBeenCalledWith(99);
+      expect(getPaymentMethod).toHaveBeenCalledWith(99, expect.anything());
       expect(result.current.inactivePaymentMethod).toEqual(inactiveMethod);
     });
 

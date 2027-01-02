@@ -471,7 +471,7 @@ describe('TaxDeductible', () => {
         getActivePaymentMethods.mockResolvedValueOnce([cash]);
         getPaymentMethod.mockRejectedValue(new Error('offline'));
         act(() => { announceSync('payment_method'); });
-        await waitFor(() => expect(getPaymentMethod).toHaveBeenCalledWith(3));
+        await waitFor(() => expect(getPaymentMethod).toHaveBeenCalledWith(3, expect.anything()));
 
         expect(method).toHaveDisplayValue('Maple Card');
         expect(await save()).toMatchObject({ payment_method_id: 3, posted_date: '2025-03-07' });

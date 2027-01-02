@@ -61,11 +61,12 @@ export const getActivePaymentMethods = async ({ signal } = {}) => {
 /**
  * Get a specific payment method by ID
  * @param {number} id - Payment method ID
+ * @param {{signal?: AbortSignal}} [options]
  * @returns {Promise<Object|null>} Payment method data with computed fields, or null if not found
  */
-export const getPaymentMethod = async (id) => {
+export const getPaymentMethod = async (id, { signal } = {}) => {
   try {
-    const data = await apiGet(API_ENDPOINTS.PAYMENT_METHOD_BY_ID(id), 'fetch payment method');
+    const data = await apiGet(API_ENDPOINTS.PAYMENT_METHOD_BY_ID(id), 'fetch payment method', { signal });
     return data.paymentMethod;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {

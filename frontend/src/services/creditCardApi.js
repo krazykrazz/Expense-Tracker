@@ -464,6 +464,7 @@ export const fetchBillingCyclePdf = async (paymentMethodId, cycleId) => {
  * Get current billing cycle status for a credit card
  * Returns whether actual balance has been entered for the current period
  * @param {number} paymentMethodId - Payment method ID
+ * @param {{signal?: AbortSignal}} [options]
  * @returns {Promise<Object>} Current cycle status
  * {
  *   hasActualBalance: boolean,
@@ -475,15 +476,16 @@ export const fetchBillingCyclePdf = async (paymentMethodId, cycleId) => {
  *   needsEntry: boolean
  * }
  */
-export const getCurrentCycleStatus = async (paymentMethodId) => {
+export const getCurrentCycleStatus = async (paymentMethodId, { signal } = {}) => {
   try {
     const data = await apiGetWithRetry(
-      apiGet,
+      (url, operation) => apiGet(url, operation, { signal }),
       API_ENDPOINTS.PAYMENT_METHOD_BILLING_CYCLE_CURRENT(paymentMethodId),
       'fetch current cycle status'
     );
     return data;
   } catch (error) {
+    if (error.name === 'AbortError') throw error;
     logger.error('Failed to fetch current cycle status:', error);
     throw new Error(`Unable to load current cycle status: ${error.message}`);
   }

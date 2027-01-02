@@ -58,7 +58,7 @@ export const usePaymentMethodDisplayNames = (options) => useQuery({
 /** Query options for one method by id, active or not; its data is null when the method no longer exists. */
 export const paymentMethodQuery = (id) => ({
   queryKey: queryKeys.paymentMethods.detail(id),
-  queryFn: () => getPaymentMethod(id)
+  queryFn: ({ signal }) => getPaymentMethod(id, { signal })
 });
 
 function usePaymentMethodMutation(mutationFn) {

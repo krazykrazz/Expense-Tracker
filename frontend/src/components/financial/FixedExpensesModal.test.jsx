@@ -158,7 +158,7 @@ describe('FixedExpensesModal', () => {
 
       expect(await screen.findByTitle(/inactive/i)).toBeInTheDocument();
       expect(paymentMethodApi.getPaymentMethod).toHaveBeenCalledTimes(1);
-      expect(paymentMethodApi.getPaymentMethod).toHaveBeenCalledWith(9);
+      expect(paymentMethodApi.getPaymentMethod).toHaveBeenCalledWith(9, expect.anything());
     });
     it('does not let a background reload started before a delete bring the expense back', async () => {
       const remoteChange = connectDataSync();

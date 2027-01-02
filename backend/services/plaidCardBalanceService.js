@@ -196,7 +196,7 @@ class PlaidCardBalanceService {
         // The bank dropped it, the tracker still has its expense
         cancelled.push(row);
       } else if (row.fixedExpense) {
-        fixedCharges.push(row);
+        if (!(row.pending && !includesPending)) fixedCharges.push(row);
       } else if (row.expenseId != null) {
         // Linked pending charge: in the tracker (which counts by purchase date); in the bank balance only when the
         // bank counts pending

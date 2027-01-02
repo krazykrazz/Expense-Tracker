@@ -471,7 +471,14 @@ describe('plaidCardBalanceService', () => {
     await addPayment('2026-11-01', 200);
     await stage('t-recorded', { amount: -200, date: '2026-11-01', name: 'PAYMENT THANK YOU' });
     await stage('t-payment', { amount: -100, date: '2026-11-02', name: 'PAYMENT THANK YOU' });
-    await setBank({ current: 700, available: 3940, limit: 5000 });
+    // A pending fixed expense is in neither the tracker's balance nor the bank's, so it isn't a cause
+    const fixedId = await run(
+      "INSERT INTO fixed_expenses (year, month, name, amount, payment_method_id) VALUES (2026, 11, 'Streaming', 20, ?)",
+      [CREDIT_CARD]
+    );
+    const streaming = await stage('t-streaming', { amount: 20, date: '2026-11-02', status: 'matched', pending: 1 });
+    await run("INSERT INTO plaid_fixed_expense_links (plaid_transaction_id, fixed_expense_id, landed_date) VALUES (?, ?, '2026-11-02')", [streaming, fixedId]);
+    await setBank({ current: 700, available: 3920, limit: 5000 });
 
     const card = await cardCheck();
 

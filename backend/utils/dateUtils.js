@@ -36,6 +36,21 @@ function getTodayString() {
   return timeBoundaryService.getBusinessDate(new Date(), DEFAULT_BUSINESS_TIMEZONE);
 }
 
+/** @param {string} date YYYY-MM-DD @returns {string} the date `days` later (earlier when negative) */
+function addDays(date, days) {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+/** @param {string} date YYYY-MM-DD @returns {string} the same day `months` later, clamped to the month's length */
+function addMonths(date, months) {
+  const [year, month, day] = date.split('-').map(Number);
+  const target = new Date(Date.UTC(year, month - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(day, lastDay));
+  return target.toISOString().slice(0, 10);
+}
+
 /**
  * Calculate days until next payment due date
  * Handles month boundaries and months with fewer days
@@ -77,5 +92,7 @@ function calculateDaysUntilDue(paymentDueDay, referenceDate = new Date()) {
 module.exports = {
   calculateWeek,
   getTodayString,
+  addDays,
+  addMonths,
   calculateDaysUntilDue
 };

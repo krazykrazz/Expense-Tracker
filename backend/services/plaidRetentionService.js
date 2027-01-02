@@ -2,21 +2,12 @@ const plaidConfig = require('../config/plaid');
 const plaidRepository = require('../repositories/plaidRepository');
 const settingsRepository = require('../repositories/settingsRepository');
 const activityLogService = require('./activityLogService');
-const { getTodayString } = require('../utils/dateUtils');
+const { getTodayString, addMonths } = require('../utils/dateUtils');
 const logger = require('../config/logger');
 
 const RETENTION_KEY = 'plaid_retention_months';
 const DEFAULT_RETENTION_MONTHS = 2;
 const MAX_RETENTION_MONTHS = 120;
-
-/** @param {string} date YYYY-MM-DD @returns {string} the same day `months` earlier, clamped to the month's length */
-function monthsBefore(date, months) {
-  const [year, month, day] = date.split('-').map(Number);
-  const target = new Date(Date.UTC(year, month - 1 - months, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  target.setUTCDate(Math.min(day, lastDay));
-  return target.toISOString().slice(0, 10);
-}
 
 /**
  * Data hygiene for staged bank transactions (spec 2.5.1): ignored rows older than the retention period are
@@ -39,7 +30,7 @@ class PlaidRetentionService {
     try {
       if (!plaidConfig.isEnabled() && (await plaidRepository.countFileAccounts()) === 0) return { skipped: 'plaid_disabled' };
       const months = await this.getRetentionMonths();
-      const cutoff = monthsBefore(today, months);
+      const cutoff = addMonths(today, -months);
       const deleted = await plaidRepository.deleteIgnoredBefore(cutoff);
       logger[deleted > 0 ? 'info' : 'debug']('Plaid retention cleanup completed', { deleted, cutoff, months });
       if (deleted > 0) {
@@ -61,7 +52,6 @@ class PlaidRetentionService {
 
 const instance = new PlaidRetentionService();
 instance.DEFAULT_RETENTION_MONTHS = DEFAULT_RETENTION_MONTHS;
-instance.RETENTION_KEY = RETENTION_KEY;
-instance._monthsBefore = monthsBefore;
+instance.RETENTION_KEY = RETENTION_KEY;
 
 module.exports = instance;

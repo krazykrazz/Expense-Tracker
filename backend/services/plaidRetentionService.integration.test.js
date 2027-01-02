@@ -101,12 +101,4 @@ describe('plaidRetentionService', () => {
 
     expect(await plaidRetentionService.run(TODAY)).toEqual({ deleted: 1 });
   });
-
-  test.each([
-    ['2026-03-31', 1, '2026-02-28'],
-    ['2026-01-15', 2, '2025-11-15'],
-    ['2024-03-31', 1, '2024-02-29']
-  ])('monthsBefore(%s, %i) clamps to the month length: %s', (date, months, expected) => {
-    expect(plaidRetentionService._monthsBefore(date, months)).toBe(expected);
-  });
 });

@@ -44,6 +44,19 @@ Small, local items that don't belong to any phase of the plan of record.
 - **Confirming income from the bank undoes by hand and shows raw error text**: `plaidReviewService.matchToIncome` removes
   the link itself when saving the amount fails, and answers 500 with the database message. Run it in one transaction like
   `matchToFixedExpense`.
+- **Projected payoff date can be a month late**: `mortgageInsightsService` adds months to today with `setMonth`, so on the
+  29th-31st it can overflow (Jan 31 plus one month is Mar 3). Use `addMonths` from `utils/dateUtils.js`.
+- **Default first payment date can skip a month**: `mortgageService.generateAmortizationSchedule`, without a linked due
+  day, adds a month to today the same way (Oct 31 gives Dec 1, then the 1st of every month). Clamp the first date and keep
+  today's day as the due day.
+- **Anomaly detection groups some expenses under the wrong month**: `anomalyDetectionService` parses `YYYY-MM-DD` with
+  `new Date()` and reads local `getMonth()`, so west of UTC the 1st counts toward the previous month. Read the month from
+  the string.
+- **Merchant trend starts mid-month**: `expenseRepository.getMerchantTrend` filters from `date('now', '-N months')`, so
+  the oldest month is only partly counted. Start from the first of that month.
+- **Missing-cycle walk repeats a month**: `cycleGenerationService.getMissingCyclePeriods` steps back with `setUTCMonth`,
+  so from the 29th-31st it can check one cycle twice and look back one month less. No month is skipped and the unique
+  constraint rejects the duplicate, but it logs a warning.
 
 ## Frontend
 

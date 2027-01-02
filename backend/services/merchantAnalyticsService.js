@@ -1,6 +1,7 @@
 const expenseRepository = require('../repositories/expenseRepository');
 const logger = require('../config/logger');
 const { fail } = require('../utils/httpError');
+const { addMonths } = require('../utils/dateUtils');
 
 const VALID_PERIODS = new Set(['all', 'year', 'previousYear', 'month', '3months']);
 const VALID_SORTS = new Set(['total', 'visits', 'average']);
@@ -56,13 +57,13 @@ class MerchantAnalyticsService {
           endDate: `${currentYear}-${currentMonth.toString().padStart(2, '0')}-${lastDay.toString().padStart(2, '0')}`
         };
       
-      case '3months':
-        const threeMonthsAgo = new Date();
-        threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+      case '3months': {
+        const today = now.toISOString().split('T')[0];
         return {
-          startDate: threeMonthsAgo.toISOString().split('T')[0],
-          endDate: now.toISOString().split('T')[0]
+          startDate: addMonths(today, -3),
+          endDate: today
         };
+      }
       
       default:
         logger.warn('Unknown period filter:', period);

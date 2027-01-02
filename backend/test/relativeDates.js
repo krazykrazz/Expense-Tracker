@@ -18,7 +18,13 @@ const monthsAgo = (months, day = 15) => {
   return toDateString(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, day)));
 };
 
+// For services that build their month list from local time, which can be a month off UTC
+const localMonthsAgo = (months) => {
+  const now = new Date();
+  return toDateString(new Date(Date.UTC(now.getFullYear(), now.getMonth() - months, 15)));
+};
+
 // The most recent Sunday that is at least `weeks` weeks old
 const sundayWeeksAgo = (weeks) => daysAgo(new Date().getUTCDay() + weeks * 7);
 
-module.exports = { addDays, daysAgo, monthsAgo, sundayWeeksAgo };
+module.exports = { addDays, daysAgo, monthsAgo, localMonthsAgo, sundayWeeksAgo };

@@ -2,7 +2,7 @@ const fc = require('fast-check');
 const { dbPbtOptions, pbtTestTimeout } = require('../test/pbtArbitraries');
 const merchantAnalyticsService = require('./merchantAnalyticsService');
 const { getDatabase } = require('../database/db');
-const { monthsAgo } = require('../test/relativeDates');
+const { localMonthsAgo } = require('../test/relativeDates');
 
 /**
  * @invariant Trend data generation must cover the correct time range with gap filling for missing
@@ -153,7 +153,7 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
               const insertPromises = monthlyData
                 .filter(monthData => monthData.amount > 0)
                 .map(monthData => {
-                  const dateStr = monthsAgo(monthData.monthsBack);
+                  const dateStr = localMonthsAgo(monthData.monthsBack);
                   
                   return new Promise((resolve, reject) => {
                     db.run(
@@ -235,7 +235,7 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
       await new Promise((resolve, reject) => {
         db.run(
           'INSERT INTO expenses (date, place, amount, type, method, week) VALUES (?, ?, ?, ?, ?, ?)',
-          [monthsAgo(1), merchantName, 100, 'Groceries', 'Cash', 1],
+          [localMonthsAgo(1), merchantName, 100, 'Groceries', 'Cash', 1],
           (err) => {
             if (err) reject(err);
             else resolve();
@@ -262,7 +262,7 @@ describe('MerchantAnalyticsService - Trend Data Generation Property Tests', () =
       await new Promise((resolve, reject) => {
         db.run(
           'INSERT INTO expenses (date, place, amount, type, method, week) VALUES (?, ?, ?, ?, ?, ?)',
-          [monthsAgo(2), merchantName, 100, 'Groceries', 'Cash', 1],
+          [localMonthsAgo(2), merchantName, 100, 'Groceries', 'Cash', 1],
           (err) => {
             if (err) reject(err);
             else resolve();

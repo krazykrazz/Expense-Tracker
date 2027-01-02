@@ -1,24 +1,19 @@
 const loanBalanceService = require('../services/loanBalanceService');
 const loanRepository = require('../repositories/loanRepository');
-const { sendServerError } = require('../middleware/errorHandler');
 
 /**
  * Get balance history for a loan
  * GET /api/loan-balances/:loanId
  */
 async function getBalanceHistory(req, res) {
-  try {
-    const loanId = parseInt(req.params.loanId);
-    
-    if (isNaN(loanId)) {
-      return res.status(400).json({ error: 'Invalid loan ID' });
-    }
-    
-    const balanceHistory = await loanBalanceService.getBalanceHistory(loanId);
-    res.status(200).json(balanceHistory);
-  } catch (error) {
-    sendServerError(req, res, error);
+  const loanId = parseInt(req.params.loanId);
+
+  if (isNaN(loanId)) {
+    return res.status(400).json({ error: 'Invalid loan ID' });
   }
+
+  const balanceHistory = await loanBalanceService.getBalanceHistory(loanId);
+  res.status(200).json(balanceHistory);
 }
 
 /**
@@ -26,33 +21,29 @@ async function getBalanceHistory(req, res) {
  * GET /api/loan-balances/:loanId/:year/:month
  */
 async function getBalanceForMonth(req, res) {
-  try {
-    const loanId = parseInt(req.params.loanId);
-    const year = parseInt(req.params.year);
-    const month = parseInt(req.params.month);
-    
-    if (isNaN(loanId)) {
-      return res.status(400).json({ error: 'Invalid loan ID' });
-    }
-    
-    if (isNaN(year) || isNaN(month)) {
-      return res.status(400).json({ error: 'Year and month must be valid numbers' });
-    }
-    
-    if (month < 1 || month > 12) {
-      return res.status(400).json({ error: 'Month must be between 1 and 12' });
-    }
-    
-    const balanceEntry = await loanBalanceService.getBalanceForMonth(loanId, year, month);
-    
-    if (!balanceEntry) {
-      return res.status(404).json({ error: 'Balance entry not found for specified month' });
-    }
-    
-    res.status(200).json(balanceEntry);
-  } catch (error) {
-    sendServerError(req, res, error);
+  const loanId = parseInt(req.params.loanId);
+  const year = parseInt(req.params.year);
+  const month = parseInt(req.params.month);
+
+  if (isNaN(loanId)) {
+    return res.status(400).json({ error: 'Invalid loan ID' });
   }
+
+  if (isNaN(year) || isNaN(month)) {
+    return res.status(400).json({ error: 'Year and month must be valid numbers' });
+  }
+
+  if (month < 1 || month > 12) {
+    return res.status(400).json({ error: 'Month must be between 1 and 12' });
+  }
+
+  const balanceEntry = await loanBalanceService.getBalanceForMonth(loanId, year, month);
+
+  if (!balanceEntry) {
+    return res.status(404).json({ error: 'Balance entry not found for specified month' });
+  }
+
+  res.status(200).json(balanceEntry);
 }
 
 /**
@@ -140,23 +131,19 @@ async function updateBalance(req, res) {
  * DELETE /api/loan-balances/:id
  */
 async function deleteBalance(req, res) {
-  try {
-    const id = parseInt(req.params.id);
-    
-    if (isNaN(id)) {
-      return res.status(400).json({ error: 'Invalid balance entry ID' });
-    }
-    
-    const deleted = await loanBalanceService.deleteBalance(id);
-    
-    if (!deleted) {
-      return res.status(404).json({ error: 'Balance entry not found' });
-    }
-    
-    res.status(200).json({ message: 'Balance entry deleted successfully' });
-  } catch (error) {
-        sendServerError(req, res, error);
+  const id = parseInt(req.params.id);
+
+  if (isNaN(id)) {
+    return res.status(400).json({ error: 'Invalid balance entry ID' });
   }
+
+  const deleted = await loanBalanceService.deleteBalance(id);
+
+  if (!deleted) {
+    return res.status(404).json({ error: 'Balance entry not found' });
+  }
+
+  res.status(200).json({ message: 'Balance entry deleted successfully' });
 }
 
 /**
@@ -164,12 +151,8 @@ async function deleteBalance(req, res) {
  * GET /api/loan-balances/total/history
  */
 async function getTotalDebtOverTime(req, res) {
-  try {
-    const totalDebtHistory = await loanBalanceService.getTotalDebtOverTime();
-    res.status(200).json(totalDebtHistory);
-  } catch (error) {
-    sendServerError(req, res, error);
-  }
+  const totalDebtHistory = await loanBalanceService.getTotalDebtOverTime();
+  res.status(200).json(totalDebtHistory);
 }
 
 module.exports = {

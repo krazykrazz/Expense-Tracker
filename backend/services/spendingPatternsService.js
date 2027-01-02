@@ -577,6 +577,17 @@ class SpendingPatternsService {
 
 
   /**
+   * First day (UTC) of a window of `months` calendar months ending with today's month
+   * @param {number} months - Number of months in the window
+   * @returns {Date}
+   */
+  _seasonalStartDate(months) {
+    const today = new Date();
+    // Built on day 1: shifting the month of a 29th-31st date can overflow into the next month
+    return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - months + 1, 1));
+  }
+
+  /**
    * Get seasonal spending analysis
    * @param {number} months - Number of months to analyze (default 12)
    * @returns {Promise<SeasonalAnalysis>}
@@ -585,11 +596,7 @@ class SpendingPatternsService {
     try {
       // Use date-bounded query for analysis period
       const endDate = new Date();
-      const startDate = new Date();
-      startDate.setUTCMonth(startDate.getUTCMonth() - months + 1);
-      startDate.setUTCDate(1);
-
-      const startStr = startDate.toISOString().split('T')[0];
+      const startStr = this._seasonalStartDate(months).toISOString().split('T')[0];
       const endStr = endDate.toISOString().split('T')[0];
       const filteredExpenses = await expenseRepository.findByDateRange(startStr, endStr);
 
@@ -636,12 +643,9 @@ class SpendingPatternsService {
     
     // Generate complete month range
     const endDate = new Date();
-    const startDate = new Date();
-    startDate.setUTCMonth(startDate.getUTCMonth() - months + 1);
-    startDate.setUTCDate(1);
     
     const monthlyData = [];
-    const current = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), 1));
+    const current = this._seasonalStartDate(months);
     
     while (current <= endDate) {
       const year = current.getUTCFullYear();

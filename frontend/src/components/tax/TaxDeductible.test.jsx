@@ -13,14 +13,17 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import TaxDeductible from './TaxDeductible';
 import * as peopleApi from '../../services/peopleApi';
 import * as expenseApi from '../../services/expenseApi';
+import * as categoriesApi from '../../services/categoriesApi';
 
 // Mock the APIs
+vi.mock('../../services/categoriesApi');
 vi.mock('../../services/peopleApi');
 vi.mock('../../services/expenseApi');
 vi.mock('../../services/paymentMethodApi', () => ({
   getActivePaymentMethods: vi.fn().mockResolvedValue([
     { id: 1, display_name: 'Cash', type: 'cash', is_active: 1 },
     { id: 2, display_name: 'Debit', type: 'debit', is_active: 1 },
+    { id: 7, display_name: 'Visa', type: 'credit_card', is_active: 1 },
   ]),
   getPaymentMethod: vi.fn().mockResolvedValue(null),
 }));
@@ -482,6 +485,135 @@ describe('TaxDeductible', () => {
         // Should show empty state on error
         expect(screen.getByText('No tax-deductible expenses found for 2025')).toBeInTheDocument();
       });
+    });
+  });
+
+  describe('Editing an expense', () => {
+    const stored = {
+      id: 5,
+      date: '2025-08-15',
+      posted_date: '2025-08-18',
+      place: 'Unknown Clinic',
+      notes: null,
+      amount: 200,
+      type: 'Tax - Medical',
+      method: 'Visa',
+      payment_method_id: 7,
+      payment_method_display_name: 'Visa',
+      insurance_eligible: 1,
+      claim_status: 'in_progress',
+      original_cost: 260,
+      people: []
+    };
+
+    const openEditForm = async (record = stored) => {
+      categoriesApi.getCategories.mockResolvedValue(['Tax - Medical', 'Tax - Donation']);
+      mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve(mockGroupedData) });
+      if (record) {
+        expenseApi.getExpenseWithPeople.mockResolvedValue(record);
+      } else {
+        expenseApi.getExpenseWithPeople.mockRejectedValue(new Error('offline'));
+      }
+      render(<TaxDeductible {...defaultProps} />);
+      fireEvent.click(await screen.findByLabelText('Group Medical Expenses by Person'));
+      fireEvent.click(await screen.findByText(/Unassigned Medical Expenses/));
+      fireEvent.click(screen.getByRole('button', { name: /Edit/ }));
+      await screen.findByText('Edit Expense');
+    };
+
+    const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    const savedExpense = async () => {
+      await waitFor(() => expect(expenseApi.updateExpense).toHaveBeenCalled());
+      return expenseApi.updateExpense.mock.calls[0][1];
+    };
+
+    it('sends back the stored details the form does not show', async () => {
+      await openEditForm();
+      change('Notes', 'Follow-up');
+      save();
+
+      expect(await savedExpense()).toMatchObject({
+        notes: 'Follow-up',
+        posted_date: '2025-08-18',
+        insurance_eligible: true,
+        claim_status: 'in_progress',
+        original_cost: 260,
+        payment_method_id: 7
+      });
+    });
+
+    it('moves the original cost with the amount while nothing is reimbursed', async () => {
+      await openEditForm({ ...stored, original_cost: 200 });
+      change('Amount *', '230');
+      fireEvent.change(screen.getByLabelText('Assign to People'), { target: { value: '1' } });
+      save();
+
+      expect(await savedExpense()).toMatchObject({ amount: 230, original_cost: 230 });
+      expect(expenseApi.updateExpense.mock.calls[0][2]).toEqual([{ personId: 1, amount: 230, originalAmount: 230 }]);
+    });
+
+    it('splits the original cost between people for an insured expense, allowing a $0 share', async () => {
+      await openEditForm();
+      await screen.findByRole('option', { name: 'Jane Smith' });
+      const select = screen.getByLabelText('Assign to People');
+      Array.from(select.options).forEach(option => { option.selected = !option.disabled; });
+      fireEvent.change(select);
+      save();
+
+      expect(await screen.findByText('Original Cost:')).toBeInTheDocument();
+      // Per person: original cost, then out-of-pocket
+      const shares = screen.getAllByPlaceholderText('0.00').filter(input => input.closest('.allocation-row'));
+      [60, 0, 200, 200].forEach((value, i) => fireEvent.change(shares[i], { target: { value: String(value) } }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save Allocation' }));
+      save();
+
+      await savedExpense();
+      expect(expenseApi.updateExpense.mock.calls[0][2]).toEqual([
+        { personId: 1, amount: 0, originalAmount: 60 },
+        { personId: 2, amount: 200, originalAmount: 200 }
+      ]);
+    });
+
+    it('drops the insurance details and original cost when the type is no longer medical', async () => {
+      peopleApi.getPeople.mockResolvedValue([]);
+      await openEditForm();
+      change('Type *', 'Tax - Donation');
+      save();
+
+      const update = await savedExpense();
+      expect(update).toMatchObject({ original_cost: null, posted_date: '2025-08-18' });
+      expect(update).not.toHaveProperty('insurance_eligible');
+    });
+
+    it('drops the posted date when the payment method is no longer a credit card', async () => {
+      await openEditForm();
+      await screen.findByRole('option', { name: 'Debit' });
+      change('Payment Method *', 'Debit');
+      save();
+
+      const update = await savedExpense();
+      expect(update.posted_date).toBeNull();
+      expect(update).not.toHaveProperty('payment_method_id');
+    });
+
+    it.each([
+      ['Amount *', '300', /original cost of \$260\.00/],
+      ['Date *', '2025-08-20', /posted on 2025-08-18/]
+    ])('explains why a %s change that contradicts a hidden value is not saved', async (label, value, message) => {
+      await openEditForm();
+      change(label, value);
+      save();
+
+      expect(screen.getByText(message)).toBeInTheDocument();
+      expect(expenseApi.updateExpense).not.toHaveBeenCalled();
+    });
+
+    it('does not allow saving when the stored expense could not be loaded', async () => {
+      await openEditForm(null);
+
+      expect(screen.getByText(/Could not load this expense/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
     });
   });
 });

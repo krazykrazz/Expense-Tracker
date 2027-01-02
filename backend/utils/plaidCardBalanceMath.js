@@ -9,15 +9,43 @@ const PAIR_DAYS = 5;
 
 const dayNumber = (dateStr) => Date.UTC(+dateStr.slice(0, 4), +dateStr.slice(5, 7) - 1, +dateStr.slice(8, 10)) / 86400000;
 
+/** How long a bank's available credit can plausibly take to catch up with a card payment (covers a long weekend). */
+const PAYMENT_LAG_DAYS = 5;
+
+/** Does some of these amounts add up to exactly `target` cents (above zero)? */
+function addsUpTo(amounts, target) {
+  if (target <= 0) return false;
+  let sums = new Set([0]);
+  for (const amount of amounts) {
+    sums = new Set([...sums, ...[...sums].map(sum => sum + cents(amount))]);
+  }
+  return sums.has(target);
+}
+
 /**
  * What the bank says is owed on one card account.
  * - `limit − available` when the bank sends both: includes pending charges (CIBC).
  * - otherwise `current`, which may leave out pending charges (Wealthsimple).
+ *
+ * After a card payment a bank can lower `current` before it frees up the available credit, which leaves
+ * `limit − available` too high by the payment. That is assumed only when what `limit − available` has on top of
+ * `current` and the pending charges is, to the cent, some of the recent payments; `availableLagging` then marks
+ * `current` as the figure used.
+ * @param {object} account
+ * @param {{pendingCharges?: number[], payments?: number[]}} [recent] amounts of the charges the bank reports as
+ *   pending and of the card payments made within PAYMENT_LAG_DAYS
  */
-function bankOwed(account) {
+function bankOwed(account, { pendingCharges = [], payments = [] } = {}) {
   if (account.currentBalance == null && account.availableBalance == null) return null;
   if (account.creditLimit != null && account.availableBalance != null) {
-    return { owed: round2(account.creditLimit - account.availableBalance), includesPending: true };
+    const fromAvailable = round2(account.creditLimit - account.availableBalance);
+    if (account.currentBalance != null) {
+      const pending = pendingCharges.reduce((sum, amount) => sum + cents(amount), 0);
+      if (addsUpTo(payments, cents(fromAvailable) - cents(account.currentBalance) - pending)) {
+        return { owed: round2(account.currentBalance), includesPending: false, availableLagging: true };
+      }
+    }
+    return { owed: fromAvailable, includesPending: true };
   }
   if (account.currentBalance == null) return null;
   return { owed: round2(account.currentBalance), includesPending: false };
@@ -116,5 +144,6 @@ function postedFromBalance(card) {
 }
 
 module.exports = {
-  PAIR_DAYS, dayNumber, bankOwed, pairUp, MAX_SETTLING_ROWS, LIKELY_PENDING_DAYS, uniqueSubset, postedFromBalance
+  PAIR_DAYS, PAYMENT_LAG_DAYS, dayNumber, bankOwed, pairUp, MAX_SETTLING_ROWS, LIKELY_PENDING_DAYS, uniqueSubset,
+  postedFromBalance
 };

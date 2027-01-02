@@ -2,19 +2,40 @@
  * Reusable context provider wrapper builders for testing.
  * Reduces boilerplate when rendering hooks/components that need context.
  */
-import React from 'react';
+import React, { useContext, useState } from 'react';
 import { ModalProvider } from '../contexts/ModalContext';
-import { FilterProvider } from '../contexts/FilterContext';
+import FilterContext, { FilterProvider } from '../contexts/FilterContext';
 import { ExpenseProvider } from '../contexts/ExpenseContext';
 import { SharedDataProvider } from '../contexts/SharedDataContext';
+import { queryKeys } from '../queries/keys';
+import { createQueryWrapper, createTestQueryClient } from './queryWrapper';
 
+/** FilterProvider with the named payment methods already loaded, for it to validate against. */
+const FilterLayer = ({ paymentMethods = [], children }) => {
+  const [Query] = useState(() => {
+    const client = createTestQueryClient();
+    client.setQueryData(queryKeys.paymentMethods.list(), paymentMethods.map((name) => ({ display_name: name })));
+    return createQueryWrapper(client);
+  });
+  return <Query><FilterProvider>{children}</FilterProvider></Query>;
+};
+
+/** SharedDataProvider on its own, for a given month. */
+export const SharedDataForMonth = ({ selectedYear, selectedMonth, children }) => {
+  const filters = useContext(FilterContext);
+  return (
+    <FilterContext.Provider value={{ ...filters, selectedYear, selectedMonth }}>
+      <SharedDataProvider>{children}</SharedDataProvider>
+    </FilterContext.Provider>
+  );
+};
 // ── Provider Registry ──
 
 const PROVIDERS = {
   modal: ModalProvider,
-  filter: FilterProvider,
+  filter: FilterLayer,
   expense: ExpenseProvider,
-  sharedData: SharedDataProvider,
+  sharedData: SharedDataForMonth,
 };
 
 // ── Basic Wrappers ──
@@ -23,27 +44,27 @@ export const createModalWrapper = (props = {}) =>
   ({ children }) => <ModalProvider {...props}>{children}</ModalProvider>;
 
 export const createFilterWrapper = (props = {}) =>
-  ({ children }) => <FilterProvider {...props}>{children}</FilterProvider>;
+  ({ children }) => <FilterLayer {...props}>{children}</FilterLayer>;
 
 export const createExpenseWrapper = (props = {}) =>
   ({ children }) => <ExpenseProvider {...props}>{children}</ExpenseProvider>;
 
 export const createSharedDataWrapper = (props = {}) =>
-  ({ children }) => <SharedDataProvider {...props}>{children}</SharedDataProvider>;
+  ({ children }) => <SharedDataForMonth {...props}>{children}</SharedDataForMonth>;
 
 // ── Composite Wrappers ──
 
 export const createFullContextWrapper = (props = {}) =>
   ({ children }) => (
-    <FilterProvider {...(props.filter || {})}>
-      <SharedDataProvider {...(props.sharedData || {})}>
+    <FilterLayer {...(props.filter || {})}>
+      <SharedDataProvider>
         <ExpenseProvider {...(props.expense || {})}>
           <ModalProvider {...(props.modal || {})}>
             {children}
           </ModalProvider>
         </ExpenseProvider>
       </SharedDataProvider>
-    </FilterProvider>
+    </FilterLayer>
   );
 
 export const createMinimalWrapper = (contexts = []) => {

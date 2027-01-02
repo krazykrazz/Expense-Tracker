@@ -13,7 +13,8 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, waitFor, fireEvent, cleanup, act } from '@testing-library/react';
+import { waitFor, fireEvent, cleanup, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import userEvent from '@testing-library/user-event';
 import * as fc from 'fast-check';
 import ExpenseForm from './ExpenseForm';

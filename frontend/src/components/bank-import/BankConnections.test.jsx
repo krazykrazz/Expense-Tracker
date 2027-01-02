@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import BankConnections from './BankConnections';
 import * as plaidApi from '../../services/plaidApi';
-import { getPaymentMethods } from '../../services/paymentMethodApi';
+import { getActivePaymentMethods } from '../../services/paymentMethodApi';
 import { getAllInvestments } from '../../services/investmentApi';
 import { usePlaidLink } from 'react-plaid-link';
 
@@ -13,6 +14,7 @@ vi.mock('react-plaid-link', () => ({
 }));
 
 vi.mock('../../services/plaidApi', () => ({
+  PLAID_SETTINGS_CHANGED_EVENT: 'plaid-settings-changed',
   createLinkToken: vi.fn(),
   connectBank: vi.fn(),
   reconnectBank: vi.fn(),
@@ -31,7 +33,7 @@ vi.mock('../../services/plaidApi', () => ({
 }));
 
 vi.mock('../../services/paymentMethodApi', () => ({
-  getPaymentMethods: vi.fn(),
+  getActivePaymentMethods: vi.fn(),
 }));
 
 vi.mock('../../services/investmentApi', () => ({
@@ -52,7 +54,7 @@ describe('BankConnections', () => {
     plaidApi.getBankConnections.mockResolvedValue({ items: [item] });
     plaidApi.getFileAccounts.mockResolvedValue({ accounts: [] });
     plaidApi.getAutoSyncSettings.mockResolvedValue({ enabled: true, intervalMinutes: 30, startHour: 6, endHour: 23 });
-    getPaymentMethods.mockResolvedValue([
+    getActivePaymentMethods.mockResolvedValue([
       { id: 1, display_name: 'Cash', type: 'cash' },
       { id: 2, display_name: 'Debit', type: 'debit' },
       { id: 4, display_name: 'Visa', type: 'credit_card' },
@@ -101,7 +103,7 @@ describe('BankConnections', () => {
   });
 
 it('offers no connections to map, and says why, when the payment methods cannot be loaded', async () => {
-    getPaymentMethods.mockRejectedValue(new Error('Unable to load payment methods: offline'));
+    getActivePaymentMethods.mockRejectedValue(new Error('Unable to load payment methods: offline'));
     render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load payment methods: offline');

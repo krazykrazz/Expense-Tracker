@@ -6,9 +6,18 @@
 import { API_ENDPOINTS } from '../config.js';
 import { createLogger } from '../utils/logger';
 import { apiGet, apiPost, apiPut, apiDelete, apiPatch, ApiError } from '../utils/apiClient';
-import { apiGetWithRetry } from '../utils/fetchWithRetry';
 
 const logger = createLogger('PaymentMethodApi');
+
+/**
+ * What a failed read throws. It keeps the HTTP status, which decides whether the query retries it, and passes a
+ * cancelled request through, since that isn't a failure.
+ */
+const readError = (error, what) => {
+  if (error.name === 'AbortError') return error;
+  logger.error(`Failed to load ${what}:`, error);
+  return new ApiError(`Unable to load ${what}: ${error.message}`, error.status);
+};
 
 /**
  * Get all payment methods
@@ -16,6 +25,7 @@ const logger = createLogger('PaymentMethodApi');
  * @param {string} options.type - Filter by payment method type
  * @param {boolean} options.activeOnly - Filter to active methods only
  * @param {boolean} options.withCounts - Include expense counts (default: true)
+ * @param {AbortSignal} options.signal - Cancels the request
  * @returns {Promise<Array>} Array of payment methods
  */
 export const getPaymentMethods = async (options = {}) => {
@@ -27,25 +37,24 @@ export const getPaymentMethods = async (options = {}) => {
     params.append('withCounts', options.withCounts !== false ? 'true' : 'false');
 
     const url = `${API_ENDPOINTS.PAYMENT_METHODS}?${params.toString()}`;
-    const data = await apiGetWithRetry(apiGet, url, 'fetch payment methods');
+    const data = await apiGet(url, 'fetch payment methods', { signal: options.signal });
     return data.paymentMethods || [];
   } catch (error) {
-    logger.error('Failed to fetch payment methods:', error);
-    throw new Error(`Unable to load payment methods: ${error.message}`);
+    throw readError(error, 'payment methods');
   }
 };
 
 /**
  * Get active payment methods for dropdown population
+ * @param {{signal?: AbortSignal}} [options]
  * @returns {Promise<Array>} Array of active payment methods
  */
-export const getActivePaymentMethods = async () => {
+export const getActivePaymentMethods = async ({ signal } = {}) => {
   try {
-    const data = await apiGetWithRetry(apiGet, API_ENDPOINTS.PAYMENT_METHOD_ACTIVE, 'fetch active payment methods');
+    const data = await apiGet(API_ENDPOINTS.PAYMENT_METHOD_ACTIVE, 'fetch active payment methods', { signal });
     return data.paymentMethods || [];
   } catch (error) {
-    logger.error('Failed to fetch active payment methods:', error);
-    throw new Error(`Unable to load active payment methods: ${error.message}`);
+    throw readError(error, 'active payment methods');
   }
 };
 
@@ -56,14 +65,13 @@ export const getActivePaymentMethods = async () => {
  */
 export const getPaymentMethod = async (id) => {
   try {
-    const data = await apiGetWithRetry(apiGet, API_ENDPOINTS.PAYMENT_METHOD_BY_ID(id), 'fetch payment method');
+    const data = await apiGet(API_ENDPOINTS.PAYMENT_METHOD_BY_ID(id), 'fetch payment method');
     return data.paymentMethod;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return null;
     }
-    logger.error('Failed to fetch payment method:', error);
-    throw new Error(`Unable to load payment method: ${error.message}`);
+    throw readError(error, 'payment method');
   }
 };
 
@@ -130,14 +138,14 @@ export const setPaymentMethodActive = async (id, isActive) => {
 
 /**
  * Get all display names (for validation)
+ * @param {{signal?: AbortSignal}} [options]
  * @returns {Promise<Array>} Array of display names
  */
-export const getDisplayNames = async () => {
+export const getDisplayNames = async ({ signal } = {}) => {
   try {
-    const data = await apiGetWithRetry(apiGet, API_ENDPOINTS.PAYMENT_METHOD_DISPLAY_NAMES, 'fetch display names');
+    const data = await apiGet(API_ENDPOINTS.PAYMENT_METHOD_DISPLAY_NAMES, 'fetch display names', { signal });
     return data.displayNames || [];
   } catch (error) {
-    logger.error('Failed to fetch display names:', error);
-    throw new Error(`Unable to load display names: ${error.message}`);
+    throw readError(error, 'display names');
   }
 };

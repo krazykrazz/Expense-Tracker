@@ -6,13 +6,13 @@
  * Feature: real-time-data-sync, Property 5
  * For any Sync_Event whose tabId does not match the current Tab_ID, the useDataSync hook
  * SHALL call exactly the refresh callback that corresponds to the event's entityType
- * (expense → refreshExpenses, budget → refreshBudgets, people → refreshPeople,
- * payment_method → refreshPaymentMethods) and no other refresh callbacks.
+ * (expense → refreshExpenses, budget → refreshBudgets, people → refreshPeople)
+ * and no other refresh callbacks.
  * Validates: Requirements 4.1, 4.2, 4.3, 4.4
  *
  * Property 6: Non-context entity types dispatch window events
  * Feature: real-time-data-sync, Property 6
- * For any Sync_Event with entityType in {loan, income, investment, fixed_expense} whose
+ * For any Sync_Event with entityType in {payment_method, loan, income, investment, fixed_expense} whose
  * tabId does not match the current Tab_ID, the useDataSync hook SHALL dispatch a syncEvent
  * CustomEvent on window with the correct entityType in its detail, and SHALL NOT call any
  * context refresh callback.
@@ -83,7 +83,6 @@ function buildCallbacks() {
     refreshExpenses: vi.fn(),
     refreshBudgets: vi.fn(),
     refreshPeople: vi.fn(),
-    refreshPaymentMethods: vi.fn(),
   };
 }
 
@@ -104,14 +103,12 @@ function advancePast500ms() {
 // ── Property 5: Context entity type routing ──────────────────────────────────
 
 describe('Property 5 — entity type to refresh mapping', () => {
-  const CONTEXT_ENTITY_TYPES = ['expense', 'budget', 'people', 'payment_method', 'invoice'];
+  const CONTEXT_ENTITY_TYPES = ['expense', 'budget', 'people', 'invoice'];
 
   const CALLBACK_MAP = {
     expense: 'refreshExpenses',
     budget: 'refreshBudgets',
-    people: 'refreshPeople',
-    payment_method: 'refreshPaymentMethods',
-    invoice: 'refreshExpenses', // invoice routes to expense refresh
+    people: 'refreshPeople',    invoice: 'refreshExpenses', // invoice routes to expense refresh
   };
 
   test('correct callback is called exactly once, no other callbacks called', () => {
@@ -155,7 +152,7 @@ describe('Property 5 — entity type to refresh mapping', () => {
 // ── Property 6: Window-event entity types ────────────────────────────────────
 
 describe('Property 6 — non-context entity types dispatch window events', () => {
-  const WINDOW_ENTITY_TYPES = ['loan', 'income', 'investment', 'fixed_expense', 'credit_card'];
+  const WINDOW_ENTITY_TYPES = ['payment_method', 'loan', 'income', 'investment', 'fixed_expense', 'credit_card'];
 
   test('dispatches syncEvent on window with correct entityType, no callbacks called', () => {
     fc.assert(
@@ -184,7 +181,6 @@ describe('Property 6 — non-context entity types dispatch window events', () =>
           expect(callbacks.refreshExpenses).not.toHaveBeenCalled();
           expect(callbacks.refreshBudgets).not.toHaveBeenCalled();
           expect(callbacks.refreshPeople).not.toHaveBeenCalled();
-          expect(callbacks.refreshPaymentMethods).not.toHaveBeenCalled();
 
           window.removeEventListener('syncEvent', listener);
           unmount();

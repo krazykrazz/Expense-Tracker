@@ -9,7 +9,8 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 
 // Mock config
 vi.mock('../../config', () => ({
@@ -158,7 +159,6 @@ const defaultProps = {
   year: 2026,
   month: 2,
   onUpdate: vi.fn(),
-  onPaymentMethodsUpdate: vi.fn(),
   initialTab: null
 };
 
@@ -815,7 +815,7 @@ describe('FinancialOverviewModal', () => {
       const requests = () => [paymentMethodApi.getPaymentMethods, paymentMethodApi.getPaymentMethod, creditCardApi.getCurrentCycleStatus]
         .map((request) => request.mock.calls.length);
       const remoteChange = connectDataSync();
-      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />);
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
 
       fireEvent.click(await screen.findByTitle('Log payment for Maple Card'));
       expect(requests()).toEqual([1, 1, 1]);

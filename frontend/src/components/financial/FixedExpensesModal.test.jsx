@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import { connectDataSync } from '../../test-utils/dataSync';
 import FixedExpensesModal from './FixedExpensesModal';
 import * as fixedExpenseApi from '../../services/fixedExpenseApi';
@@ -95,8 +96,8 @@ describe('FixedExpensesModal', () => {
     });
 
     describe('of payment methods', () => {
-      const openEditForm = async () => {
-        render(<FixedExpensesModal {...defaultProps} />);
+      const openEditForm = async (client) => {
+        render(<FixedExpensesModal {...defaultProps} />, { client });
         await screen.findByText('Rent');
         fireEvent.click(screen.getAllByTitle('Edit')[0]);
         return screen.findByDisplayValue('Debit');
@@ -104,7 +105,7 @@ describe('FixedExpensesModal', () => {
 
       it('offers a method added elsewhere without touching an edit in progress', async () => {
         const remoteChange = connectDataSync();
-        const select = await openEditForm();
+        const select = await openEditForm(remoteChange.client);
         fireEvent.change(screen.getByDisplayValue('Rent'), { target: { value: 'Rent and parking' } });
         fireEvent.change(select, { target: { value: 'Cheque' } });
         expect(paymentMethodApi.getActivePaymentMethods).toHaveBeenCalledTimes(1);
@@ -120,7 +121,7 @@ describe('FixedExpensesModal', () => {
 
       it('keeps the loaded methods when a background reload fails', async () => {
         const remoteChange = connectDataSync();
-        const select = await openEditForm();
+        const select = await openEditForm(remoteChange.client);
 
         paymentMethodApi.getActivePaymentMethods.mockRejectedValue(new Error('offline'));
         await remoteChange('payment_method');

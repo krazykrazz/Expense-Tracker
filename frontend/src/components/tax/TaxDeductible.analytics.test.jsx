@@ -16,7 +16,8 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import TaxDeductible from './TaxDeductible';
 import * as peopleApi from '../../services/peopleApi';
 import * as expenseApi from '../../services/expenseApi';

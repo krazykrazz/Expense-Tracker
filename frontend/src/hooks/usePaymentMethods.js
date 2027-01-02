@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { getActivePaymentMethods, getPaymentMethod } from '../services/paymentMethodApi';
+import { useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { NONE_LOADED, paymentMethodQuery, useActivePaymentMethods } from '../queries/paymentMethods';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('usePaymentMethods');
@@ -66,69 +67,23 @@ const saveLastPaymentMethodId = (paymentMethodId) => {
 };
 
 /**
- * usePaymentMethods - Custom hook for payment method fetching, inactive method
- * handling, and last-used method memory via localStorage.
+ * The payment methods a form offers, plus the last-used method remembered in localStorage.
  *
- * Extracted from ExpenseForm.jsx and TaxDeductible.jsx.
+ * A method the form already holds stays available when it isn't active: the one saved on the expense being edited, or
+ * the chosen one when it is deactivated elsewhere while the form is open.
  *
  * @param {Object} [options]
- * @param {number|null} [options.expensePaymentMethodId=null] - Payment method ID of expense being edited (for inactive method handling)
+ * @param {number|null} [options.expensePaymentMethodId=null] - Method saved on the expense being edited
+ * @param {number|null} [options.selectedPaymentMethodId=null] - Method chosen in the form
  * @returns {Object}
  */
-function usePaymentMethods({ expensePaymentMethodId = null } = {}) {
-  const [paymentMethods, setPaymentMethods] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [inactivePaymentMethod, setInactivePaymentMethod] = useState(null);
-  const isMountedRef = useRef(true);
+function usePaymentMethods({ expensePaymentMethodId = null, selectedPaymentMethodId = null } = {}) {
+  const { data, isPending, isLoadingError } = useActivePaymentMethods();
+  const paymentMethods = data ?? NONE_LOADED;
 
-  useEffect(() => {
-    isMountedRef.current = true;
-
-    const fetchPaymentMethods = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-
-        const methods = await getActivePaymentMethods();
-
-        if (!isMountedRef.current) return;
-
-        setPaymentMethods(methods || []);
-
-        // If an expensePaymentMethodId is provided and it's not in the active list,
-        // fetch it separately so it can be shown in the dropdown (disabled)
-        if (expensePaymentMethodId) {
-          const isActive = (methods || []).some(m => m.id === expensePaymentMethodId);
-          if (!isActive) {
-            try {
-              const inactiveMethod = await getPaymentMethod(expensePaymentMethodId);
-              if (isMountedRef.current && inactiveMethod) {
-                setInactivePaymentMethod(inactiveMethod);
-              }
-            } catch (err) {
-              logger.error('Failed to fetch inactive payment method:', err);
-            }
-          }
-        }
-      } catch (err) {
-        if (isMountedRef.current) {
-          logger.error('Failed to fetch payment methods:', err);
-          setError('Failed to load payment methods');
-        }
-      } finally {
-        if (isMountedRef.current) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchPaymentMethods();
-
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, [expensePaymentMethodId]);
+  const isInactive = (id) => Boolean(data && id) && !data.some(method => method.id === id);
+  const inactiveId = [selectedPaymentMethodId, expensePaymentMethodId].find(isInactive) ?? null;
+  const inactive = useQuery({ ...paymentMethodQuery(inactiveId), enabled: inactiveId !== null });
 
   /**
    * Get the last used payment method ID from localStorage.
@@ -152,9 +107,11 @@ function usePaymentMethods({ expensePaymentMethodId = null } = {}) {
 
   return {
     paymentMethods,
-    loading,
-    error,
-    inactivePaymentMethod,
+    // Looking up a method deactivated while the form is open must not take the field away from the user
+    loading: isPending || (inactiveId !== null && inactiveId === expensePaymentMethodId && inactive.isPending),
+    // A failed background refresh keeps the methods already offered
+    error: isLoadingError ? 'Failed to load payment methods' : null,
+    inactivePaymentMethod: (inactiveId !== null && inactive.data) || null,
     getLastUsedId,
     saveLastUsed,
     defaultPaymentMethodId: DEFAULT_PAYMENT_METHOD_ID,

@@ -15,10 +15,13 @@ import './SplitExpenseForm.css';
  *   onBack: Function, onExpensesAdded: (expenses: object[]) => void}} props
  */
 const SplitExpenseForm = ({ initial, onBack, onExpensesAdded }) => {
-  const { paymentMethods, loading: methodsLoading, error: methodsError, getLastUsedId, saveLastUsed, defaultPaymentMethodId } = usePaymentMethods();
   const { places } = usePlaceAutocomplete();
 
   const [shared, setShared] = useState({ date: initial.date, place: initial.place, payment_method_id: initial.payment_method_id });
+  const {
+    paymentMethods, loading: methodsLoading, error: methodsError, inactivePaymentMethod, getLastUsedId, saveLastUsed,
+    defaultPaymentMethodId
+  } = usePaymentMethods({ selectedPaymentMethodId: Number(shared.payment_method_id) || null });
   const [total, setTotal] = useState(initial.amount);
   const split = useSplitParts(initial.type, total);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -94,6 +97,9 @@ const SplitExpenseForm = ({ initial, onBack, onExpensesAdded }) => {
                   {paymentMethods.map(method => (
                     <option key={method.id} value={method.id}>{method.display_name}</option>
                   ))}
+                  {inactivePaymentMethod && (
+                    <option value={inactivePaymentMethod.id}>{inactivePaymentMethod.display_name} (inactive)</option>
+                  )}
                 </select>
               )}
             </div>

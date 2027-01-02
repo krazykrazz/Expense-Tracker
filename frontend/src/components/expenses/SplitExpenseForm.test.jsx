@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 
 vi.mock('../../services/expenseApi', () => ({
   createSplitExpenses: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('./ExpenseForm', () => ({
 }));
 
 import { createSplitExpenses } from '../../services/expenseApi';
+import { getPaymentMethod } from '../../services/paymentMethodApi';
 import SplitExpenseForm from './SplitExpenseForm';
 import NewExpense from './NewExpense';
 
@@ -46,6 +48,14 @@ describe('SplitExpenseForm', () => {
     expect(screen.getByLabelText('Place')).toHaveValue('Costco');
     expect(screen.getByLabelText('Category 1 *')).toHaveValue('Groceries');
     await waitFor(() => expect(screen.getByLabelText('Payment Method *')).toHaveValue('4'));
+  });
+
+  it('keeps the method chosen in the expense form when it is no longer active', async () => {
+    getPaymentMethod.mockResolvedValueOnce({ id: 8, display_name: 'Old Card', type: 'credit_card', is_active: 0 });
+    await renderSplit({ initial: { ...initial, payment_method_id: 8 } });
+
+    await screen.findByRole('option', { name: 'Old Card (inactive)' });
+    expect(screen.getByLabelText('Payment Method *')).toHaveDisplayValue('Old Card (inactive)');
   });
 
   it('saves only when the parts add up to the receipt total, and says what is left', async () => {

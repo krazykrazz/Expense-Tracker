@@ -9,7 +9,8 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import ExpenseList from './ExpenseList';
 
 // Mock fetch globally

@@ -59,7 +59,6 @@ const defaultCallbacks = {
   refreshExpenses: vi.fn(),
   refreshBudgets: vi.fn(),
   refreshPeople: vi.fn(),
-  refreshPaymentMethods: vi.fn(),
 };
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -281,12 +280,11 @@ describe('useDataSync visibility behavior', () => {
     expect(result.current.connectionStatus).toBe('connected');
   });
 
-  test('on visibility reconnect, all four context refresh callbacks are invoked and all window events dispatched', () => {
+  test('on visibility reconnect, all three context refresh callbacks are invoked and all window events dispatched', () => {
     const callbacks = {
       refreshExpenses: vi.fn(),
       refreshBudgets: vi.fn(),
       refreshPeople: vi.fn(),
-      refreshPaymentMethods: vi.fn(),
     };
     const syncEvents = [];
     const syncListener = (e) => syncEvents.push(e.detail.entityType);
@@ -299,7 +297,6 @@ describe('useDataSync visibility behavior', () => {
     callbacks.refreshExpenses.mockClear();
     callbacks.refreshBudgets.mockClear();
     callbacks.refreshPeople.mockClear();
-    callbacks.refreshPaymentMethods.mockClear();
 
     act(() => { simulateHide(); });
     act(() => { simulateShow(); });
@@ -308,7 +305,6 @@ describe('useDataSync visibility behavior', () => {
     expect(callbacks.refreshExpenses).toHaveBeenCalledTimes(1);
     expect(callbacks.refreshBudgets).toHaveBeenCalledTimes(1);
     expect(callbacks.refreshPeople).toHaveBeenCalledTimes(1);
-    expect(callbacks.refreshPaymentMethods).toHaveBeenCalledTimes(1);
 
     expect(syncEvents).toHaveLength(11);
     for (const entityType of ['expense', 'budget', 'people', 'payment_method', 'invoice']) {
@@ -340,7 +336,6 @@ describe('useDataSync visibility behavior', () => {
       refreshExpenses: vi.fn(),
       refreshBudgets: vi.fn(),
       refreshPeople: vi.fn(),
-      refreshPaymentMethods: vi.fn(),
     };
     const syncEvents = [];
     const syncListener = (e) => syncEvents.push(e.detail.entityType);
@@ -352,7 +347,6 @@ describe('useDataSync visibility behavior', () => {
     expect(callbacks.refreshExpenses).not.toHaveBeenCalled();
     expect(callbacks.refreshBudgets).not.toHaveBeenCalled();
     expect(callbacks.refreshPeople).not.toHaveBeenCalled();
-    expect(callbacks.refreshPaymentMethods).not.toHaveBeenCalled();
     expect(syncEvents).toHaveLength(0);
 
     window.removeEventListener('syncEvent', syncListener);

@@ -141,7 +141,6 @@ const defaultModalProps = {
   year: 2026,
   month: 2,
   onUpdate: vi.fn(),
-  onPaymentMethodsUpdate: vi.fn(),
   initialTab: null,
   _testNetWorth: { totalInvestments: 0, totalDebt: 0 },
 };
@@ -434,7 +433,6 @@ describe('FinancialOverviewModal PBT', () => {
                 year={2026}
                 month={2}
                 onUpdate={vi.fn()}
-                onPaymentMethodsUpdate={vi.fn()}
                 initialTab={null}
                 _testNetWorth={{ totalInvestments, totalDebt }}
               />

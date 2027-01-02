@@ -15,8 +15,8 @@ export const createTestQueryClient = () => createQueryClient({ retry: false });
 export const createQueryWrapper = (client = createTestQueryClient()) =>
   ({ children }) => <QueryProvider client={client}>{children}</QueryProvider>;
 
-const withQuery = ({ wrapper: Inner, ...options } = {}) => {
-  latestClient = createTestQueryClient();
+const withQuery = ({ wrapper: Inner, client = createTestQueryClient(), ...options } = {}) => {
+  latestClient = client;
   const Query = createQueryWrapper(latestClient);
   const wrapper = Inner
     ? ({ children }) => <Query><Inner>{children}</Inner></Query>
@@ -24,6 +24,7 @@ const withQuery = ({ wrapper: Inner, ...options } = {}) => {
   return { ...options, wrapper };
 };
 
+/** Testing Library's render / renderHook. Pass `client` to share a cache, for example with connectDataSync. */
 export const render = (ui, options) => baseRender(ui, withQuery(options));
 
 export const renderHook = (hook, options) => baseRenderHook(hook, withQuery(options));

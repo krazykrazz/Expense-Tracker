@@ -1,12 +1,14 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { API_ENDPOINTS } from '../../config';
 import {
   getAllLoans, getCurrentLoanDebtTotal, createLoan, updateLoan, deleteLoan
 } from '../../services/loanApi';
 import { getFixedExpensesByLoan } from '../../services/fixedExpenseApi';
 import { getAllInvestments, createInvestment, updateInvestment, deleteInvestment } from '../../services/investmentApi';
-import { getPaymentMethods, getPaymentMethod, setPaymentMethodActive } from '../../services/paymentMethodApi';
-import { getCurrentCycleStatus } from '../../services/creditCardApi';
+import { NONE_LOADED, usePaymentMethodList, useSetPaymentMethodActive } from '../../queries/paymentMethods';
+import { refreshChangedData } from '../../queries/refreshChangedData';
+import { useCardSummaries } from '../../hooks/useCardSummaries';
 import { authAwareFetch } from '../../utils/fetchProvider';
 import { useSyncEvent, useSyncReload } from '../../hooks/useSyncEvent';
 import { useReloadTracker } from '../../hooks/useReloadTracker';
@@ -25,7 +27,6 @@ import InvestmentGroups from './InvestmentGroups';
 import FinancialOverviewSummary from './FinancialOverviewSummary';
 import { netWorthInvestmentTotal } from '../../utils/investmentGroups';
 import { composition, cardUtilization, formatShare } from '../../utils/financialOverview';
-import { statementDueNote } from '../../utils/statementDueNote';
 import StatementNote from './StatementNote';
 import { CompositionBar, MeterBar, utilizationTone } from './FinancialBars';
 import { validateName, validateAmount } from '../../utils/validation';
@@ -159,105 +160,44 @@ const FinancialTabs = ({ activeTab, counts, onSelect }) => {
 
 const TYPE_LABELS = { debit: 'Debit', cheque: 'Cheque', cash: 'Cash' };
 
-const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onViewDetails, onAddNew }) => {
+const PaymentMethodsSection = ({ paymentMethods, onViewDetails, onAddNew }) => {
   const [activeTab, setActiveTab] = useState('active');
   const bankLinks = useBankAccountLinks();
   const balanceChecks = useCardBalanceChecks(paymentMethods);
-  const [cardData, setCardData] = useState([]);
-  const [cardLoading, setCardLoading] = useState(true);
   const [payingCardId, setPayingCardId] = useState(null);
-  const [reactivating, setReactivating] = useState(null);
-  const [reactivateError, setReactivateError] = useState(null);
+  const client = useQueryClient();
+  const setActive = useSetPaymentMethodActive();
+  const reactivatingId = setActive.isPending ? setActive.variables.id : null;
 
-  const allMethods = (paymentMethods || []).filter(m => activeTab === 'active' ? m.is_active : !m.is_active);
-  const creditCards = allMethods.filter(m => m.type === 'credit_card');
-  // Stable key for credit card IDs to prevent infinite re-fetch loops
-  const creditCardKey = creditCards.map(c => c.id).sort().join(',');
-  const otherMethods = allMethods.filter(m => m.type !== 'credit_card');
+  const isCard = (method) => method.type === 'credit_card';
+  const { isLoading: cardsLoading, summaries } = useCardSummaries(paymentMethods.filter(m => m.is_active && isCard(m)));
+
+  const allMethods = paymentMethods.filter(m => activeTab === 'active' ? m.is_active : !m.is_active);
+  const creditCards = allMethods.filter(isCard).map(card => ({
+    id: card.id,
+    name: card.display_name,
+    currentBalance: card.current_balance,
+    creditLimit: card.credit_limit,
+    ...summaries.get(card.id)
+  }));
+  const otherMethods = allMethods.filter(m => !isCard(m));
   const totalCount = allMethods.length;
+  const payingCard = payingCardId ? creditCards.find(c => c.id === payingCardId) : null;
 
-  // Filter cardData to only include cards that match the current tab's credit cards,
-  // preventing stale data from a previous tab's fetch from being rendered
-  const creditCardIds = useMemo(() => new Set(creditCards.map(c => c.id)), [creditCardKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const filteredCardData = useMemo(() => cardData.filter(c => creditCardIds.has(c.id)), [cardData, creditCardIds]);
-
-  const fetchCardData = useCallback(async (opts = {}) => {
-    const { onStale } = opts;
-    if (creditCards.length === 0) { setCardData([]); setCardLoading(false); return; }
-    setCardLoading(true);
-    const results = await Promise.all(
-      creditCards.map(async (card) => {
-        let statementBalance = null;
-        let statementNote = null;
-        let cycleBalance = null;
-        // Skip balance fetches for inactive cards — they may not have billing_cycle_day
-        // configured, which causes validation errors on getCurrentCycleStatus
-        if (activeTab === 'active') {
-          const [cycleStatus, method] = await Promise.all([
-            getCurrentCycleStatus(card.id).catch(() => null),
-            getPaymentMethod(card.id).catch(() => null)
-          ]);
-          // Use same logic as CreditCardDetailView: prefer actual balance, fall back to calculated balance
-          // Both use calculateCycleBalance which includes previous cycle carry-forward
-          if (cycleStatus?.hasActualBalance) {
-            statementBalance = cycleStatus.actualBalance;
-          } else if (cycleStatus?.calculatedBalance != null) {
-            statementBalance = cycleStatus.calculatedBalance;
-          }
-          // Cycle: what this cycle will add to what is owed (the backend works it out from the projected balance at
-          // the cycle end less what is still due on the last statement)
-          cycleBalance = method?.current_cycle?.cycle_balance ?? null;
-          statementNote = statementDueNote({
-            statementAmount: statementBalance,
-            remaining: method?.statement_balance,
-            cycleStartDate: method?.current_cycle?.start_date,
-            paymentDueDay: method?.payment_due_day
-          });
-        }
-        return { id: card.id, name: card.display_name, currentBalance: card.current_balance, creditLimit: card.credit_limit, statementBalance, statementNote, cycleBalance };
-      })
-    );
-    // Skip state update if this fetch was superseded by a newer one
-    if (onStale && onStale()) return;
-    setCardData(results);
-    setCardLoading(false);
-  }, [creditCardKey, activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    let stale = false;
-    fetchCardData({ onStale: () => stale });
-    return () => { stale = true; };
-  }, [fetchCardData]);
-
-  useSyncEvent('credit_card', () => fetchCardData());
-
-  const payingCard = payingCardId ? filteredCardData.find(c => c.id === payingCardId) : null;
-
-  const handleReactivate = async (methodId) => {
-    setReactivating(methodId);
-    setReactivateError(null);
-    try {
-      await setPaymentMethodActive(methodId, true);
-      if (onPaymentRecorded) onPaymentRecorded();
-    } catch (error) {
-      logger.error('Failed to reactivate payment method:', error);
-      setReactivateError('Failed to reactivate payment method. Please try again.');
-    } finally {
-      setReactivating(null);
-    }
-  };
-
+  const handleReactivate = (methodId) => setActive.mutate({ id: methodId, isActive: true });
   const getTypeBadgeLabel = (type) => TYPE_LABELS[type] || (type ? type.charAt(0).toUpperCase() + type.slice(1) : 'Other');
 
   return (
     <div className="financial-section" data-testid="payment-methods-section">
-      {reactivateError && <div className="error-message" role="alert">{reactivateError}</div>}
+      {setActive.isError && (
+        <div className="error-message" role="alert">Failed to reactivate payment method. Please try again.</div>
+      )}
       <div className="financial-section-header">
         <div className="financial-section-header-left">
           <span className="financial-section-icon">💳</span>
           <h3 className="financial-section-title">Payment Methods ({totalCount})</h3>
         </div>
-        <button className="financial-section-add-button" onClick={onAddNew} disabled={loading}>+ Add</button>
+        <button className="financial-section-add-button" onClick={onAddNew}>+ Add</button>
       </div>
       
       <div className="payment-methods-tabs">
@@ -289,14 +229,13 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                     paymentMethodId={payingCard.id}
                     paymentMethodName={payingCard.name}
                     currentBalance={payingCard.currentBalance}
-                    onPaymentRecorded={async () => {
+                    onPaymentRecorded={() => {
                       setPayingCardId(null);
-                      await fetchCardData();
-                      if (onPaymentRecorded) onPaymentRecorded();
+                      refreshChangedData(client, 'credit_card');
                     }}
                     onCancel={() => setPayingCardId(null)}
                   />
-                ) : cardLoading ? (
+                ) : activeTab === 'active' && cardsLoading ? (
                   <div className="financial-cc-summary-loading">Loading...</div>
                 ) : (
                   <div className="financial-cc-summary-grid">
@@ -307,7 +246,7 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                       <span title="What this billing cycle adds to what you owe, projected to its end: starts at zero when the cycle opens and includes charges already logged for later dates in it. Anything still due on the last statement is not included">This cycle</span>
                       <span></span>
                     </div>
-                    {filteredCardData.map(card => {
+                    {creditCards.map(card => {
                       const balancePill = cardBalanceProps(balanceChecks.get(card.id));
                       const utilization = activeTab === 'active' ? cardUtilization(card.currentBalance, card.creditLimit) : null;
                       return (
@@ -362,10 +301,10 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                             <button
                               className="financial-cc-reactivate-btn"
                               onClick={() => handleReactivate(card.id)}
-                              disabled={reactivating === card.id}
+                              disabled={reactivatingId === card.id}
                               title={`Reactivate ${card.name}`}
                             >
-                              {reactivating === card.id ? 'Reactivating...' : 'Reactivate'}
+                              {reactivatingId === card.id ? 'Reactivating...' : 'Reactivate'}
                             </button>
                           )}
                         </span>
@@ -400,10 +339,10 @@ const PaymentMethodsSection = ({ paymentMethods, loading, onPaymentRecorded, onV
                       <button
                         className="other-payment-method-reactivate-btn"
                         onClick={() => handleReactivate(method.id)}
-                        disabled={reactivating === method.id}
+                        disabled={reactivatingId === method.id}
                         title={`Reactivate ${method.display_name}`}
                       >
-                        {reactivating === method.id ? 'Reactivating...' : 'Reactivate'}
+                        {reactivatingId === method.id ? 'Reactivating...' : 'Reactivate'}
                       </button>
                     )}
                   </div>
@@ -1146,7 +1085,6 @@ const FinancialOverviewModal = ({
   year,
   month,
   onUpdate,
-  onPaymentMethodsUpdate,
   initialTab,
   _testNetWorth,
 }) => {
@@ -1155,8 +1093,6 @@ const FinancialOverviewModal = ({
   const [totalPropertyValue, setTotalPropertyValue] = useState(_testNetWorth?.totalPropertyValue ?? 0);
   const [highlightLoanIds, setHighlightLoanIds] = useState([]);
   const [highlightInvestmentIds, setHighlightInvestmentIds] = useState([]);
-  const [creditCardMethods, setCreditCardMethods] = useState([]);
-  const [creditCardsLoaded, setCreditCardsLoaded] = useState(false);
   const [selectedCreditCard, setSelectedCreditCard] = useState(null);
   const [showPaymentMethodForm, setShowPaymentMethodForm] = useState(false);
   const [editingPaymentMethod, setEditingPaymentMethod] = useState(null);
@@ -1167,6 +1103,12 @@ const FinancialOverviewModal = ({
   const [openItem, setOpenItem] = useState(null);
   // Savings accounts set to show their balance (Bank Import → Connections): listed on the Overview, counted in net worth
   const trackedAccounts = useTrackedBankAccounts();
+  // Expenses added on this page change card balances without invalidating the list yet, so opening checks again
+  const methodsQuery = usePaymentMethodList({ enabled: isOpen, refetchOnMount: 'always' });
+  const paymentMethods = methodsQuery.data ?? NONE_LOADED;
+  const { refetch: refetchMethods } = methodsQuery;
+  // True after a failure too: the rest of the Overview is shown rather than waiting forever
+  const methodsSettled = methodsQuery.isFetched;
   const totalBankBalances = trackedAccounts.reduce((sum, account) => sum + (bankBalanceOf([account])?.total ?? 0), 0);
 
   // Each opening starts on the tab it was asked for (reminders and the expense form link to a section)
@@ -1198,25 +1140,12 @@ const FinancialOverviewModal = ({
     }
   }, [_testNetWorth]);
 
-  const fetchCreditCards = useCallback(async () => {
-    try {
-      const pmData = await getPaymentMethods();
-      setCreditCardMethods(pmData || []);
-      setCreditCardsLoaded(true);
-    } catch (err) {
-      // Show the rest of the Overview rather than wait forever
-      setCreditCardsLoaded(true);
-      logger.error('Error fetching payment methods in FinancialOverviewModal:', err);
-    }
-  }, []);
+  const refreshOverview = () => { fetchTotals(); refetchMethods(); };
 
-  const refreshOverview = useCallback(() => Promise.all([fetchTotals(), fetchCreditCards()]), [fetchTotals, fetchCreditCards]);
-
-  // Fetch reminder status and payment methods on open
+  // Fetch reminder status and totals on open
   useEffect(() => {
     if (!isOpen) return;
 
-    // The three requests are independent, so run them together: the card list shouldn't wait on loans/investments
     const fetchReminders = async () => {
       try {
         const response = await authAwareFetch(API_ENDPOINTS.REMINDER_STATUS(year, month));
@@ -1230,12 +1159,13 @@ const FinancialOverviewModal = ({
       }
     };
 
-    Promise.all([fetchReminders(), fetchTotals(), fetchCreditCards()]);
-  }, [isOpen, year, month, fetchTotals, fetchCreditCards]);
+    fetchReminders();
+    fetchTotals();
+  }, [isOpen, year, month, fetchTotals]);
 
   // Changes from other browser tabs: the header totals (and the Overview) follow on every tab, since the section
   // that would have reported them may not be mounted
-  useSyncEvent(['loan', 'investment', 'credit_card'], () => { if (isOpen) refreshOverview(); });
+  useSyncEvent(['loan', 'investment', 'credit_card'], () => { if (isOpen) fetchTotals(); });
 
   const selectTab = (tab) => {
     if (tab === activeTab) return;
@@ -1267,23 +1197,16 @@ const FinancialOverviewModal = ({
     }
   };
 
-  const handlePaymentMethodFormSave = async () => {
+  const handlePaymentMethodFormSave = () => {
     setShowPaymentMethodForm(false);
     setEditingPaymentMethod(null);
-    try {
-      const pmData = await getPaymentMethods();
-      setCreditCardMethods(pmData || []);
-    } catch (err) {
-      logger.error('Error refreshing payment methods:', err);
-    }
-    if (onPaymentMethodsUpdate) onPaymentMethodsUpdate();
     if (onUpdate) onUpdate();
   };
 
   if (!isOpen) return null;
 
   const tabCounts = {
-    'payment-methods': creditCardsLoaded ? creditCardMethods.filter(m => m.is_active).length : null,
+    'payment-methods': methodsSettled ? paymentMethods.filter(m => m.is_active).length : null,
     // Active items only, like the payment methods count; paid-off loans are counted in their own sub-tab
     loans: overviewLoans ? overviewLoans.filter(l => !l.is_paid_off).length : null,
     investments: overviewInvestments ? overviewInvestments.length : null,
@@ -1323,7 +1246,7 @@ const FinancialOverviewModal = ({
           aria-labelledby={`financial-tab-${activeTab}`}
         >
           {activeTab === 'overview' && (
-            overviewLoans === null || overviewInvestments === null || !creditCardsLoaded ? (
+            overviewLoans === null || overviewInvestments === null || !methodsSettled ? (
               overviewError ? (
                 <div className="financial-section-error" role="alert">
                   <div>Unable to load the overview.</div>
@@ -1334,7 +1257,7 @@ const FinancialOverviewModal = ({
               )
             ) : (
               <FinancialOverviewSummary
-                paymentMethods={creditCardMethods}
+                paymentMethods={paymentMethods}
                 loans={overviewLoans}
                 loansTotal={totalDebt}
                 investments={overviewInvestments}
@@ -1352,16 +1275,7 @@ const FinancialOverviewModal = ({
 
           {activeTab === 'payment-methods' && (
             <PaymentMethodsSection
-              paymentMethods={creditCardMethods}
-              loading={false}
-              onPaymentRecorded={async () => {
-                try {
-                  const pmData = await getPaymentMethods();
-                  setCreditCardMethods(pmData || []);
-                } catch (err) {
-                  logger.error('Error refreshing payment methods after payment:', err);
-                }
-              }}
+              paymentMethods={paymentMethods}
               onViewDetails={handleCreditCardViewDetails}
               onAddNew={() => { setEditingPaymentMethod(null); setShowPaymentMethodForm(true); }}
             />
@@ -1397,15 +1311,7 @@ const FinancialOverviewModal = ({
           paymentMethodId={selectedCreditCard}
           isOpen={selectedCreditCard !== null}
           onClose={() => setSelectedCreditCard(null)}
-          onUpdate={async () => {
-            try {
-              const pmData = await getPaymentMethods();
-              setCreditCardMethods(pmData || []);
-            } catch (err) {
-              logger.error('Error refreshing payment methods:', err);
-            }
-            if (onUpdate) onUpdate();
-          }}
+          onUpdate={onUpdate}
           onEdit={(creditCard) => {
             // Close detail view and open edit form
             setSelectedCreditCard(null);

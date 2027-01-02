@@ -95,7 +95,7 @@ describe('Payment methods across the app', () => {
     await startApp();
 
     expect(filterOptions().slice(1)).toEqual(['Cash', 'Maple Card', 'Old Debit']);
-    expect(count(server, LIST)).toBe(3);
+    expect(count(server, LIST)).toBe(1);
   });
 
   it('leaves the filter without methods when they cannot be loaded, and the rest of the page working', async () => {
@@ -119,14 +119,14 @@ describe('Payment methods across the app', () => {
     expect(filterOptions()).toContain('Petty cash');
   });
 
-  it('refuses a filter for a method renamed in another tab, although the list offers it', async () => {
+  it('filters by a method renamed in another tab', async () => {
     await startApp();
     server.methods = [{ ...CASH, display_name: 'Petty cash' }, CARD, OLD_DEBIT];
     await changeElsewhere('payment_method');
 
     fireEvent.change(screen.getByLabelText('Filter by payment method'), { target: { value: 'Petty cash' } });
 
-    expect(screen.getByLabelText('Filter by payment method')).toHaveValue('');
+    expect(screen.getByLabelText('Filter by payment method')).toHaveValue('Petty cash');
   });
 
   it('keeps the selected filter when another tab changes the methods', async () => {
@@ -152,10 +152,10 @@ describe('Payment methods across the app', () => {
 
     expect(screen.getByLabelText(/^Payment Method/)).toHaveValue('2');
     expect(screen.getByLabelText(/^Place/)).toHaveValue('Corner shop');
-    expect(count(server, ACTIVE)).toBe(1);
+    expect(count(server, ACTIVE)).toBe(2);
   });
 
-  it('updates the Financial screen but not the filter after a method is renamed there', async () => {
+  it('updates the Financial screen and the filter after a method is renamed there', async () => {
     await startApp();
     const section = await openFinancial();
     await settle();
@@ -169,8 +169,8 @@ describe('Payment methods across the app', () => {
 
     expect(await screen.findByTestId('payment-methods-section')).toHaveTextContent('Petty cash');
     await settle();
-    expect(filterOptions()).not.toContain('Petty cash');
-    expect(count(server, LIST) - before).toBe(2);
+    expect(filterOptions()).toContain('Petty cash');
+    expect(count(server, LIST) - before).toBe(1);
   });
 
   describe('card balances on the open Financial screen', () => {
@@ -192,17 +192,16 @@ describe('Payment methods across the app', () => {
       expect(count(server, LIST) - before).toBe(1);
     });
 
-    it('do not follow an expense added in another tab', async () => {
+    it('follow an expense added in another tab', async () => {
       await startApp();
       await openOverview();
       const before = count(server, LIST);
 
       server.methods = [CASH, { ...CARD, current_balance: 300 }, OLD_DEBIT];
       await changeElsewhere('expense');
-      await settle();
 
-      expect(screen.getByText('$120.00')).toBeInTheDocument();
-      expect(count(server, LIST) - before).toBe(0);
+      expect(await screen.findByText('$300.00')).toBeInTheDocument();
+      expect(count(server, LIST) - before).toBe(1);
     });
 
     it('are current when the screen is opened again', async () => {
@@ -227,12 +226,12 @@ describe('Payment methods across the app', () => {
       await settle();
     };
 
-    it('asks for the methods before login, which the server refuses', async () => {
+    it('waits for the login before asking for the methods', async () => {
       render(<App />);
       await screen.findByLabelText('Password');
       await settle();
 
-      expect(count(server, LIST)).toBe(1);
+      expect(count(server, LIST)).toBe(0);
     });
 
     it('shows the methods of the household that logs in next', async () => {
@@ -248,7 +247,7 @@ describe('Payment methods across the app', () => {
       await logIn();
 
       expect(filterOptions().slice(1)).toEqual(['Cash']);
-      expect(count(server, LIST) - before).toBe(2);
+      expect(count(server, LIST) - before).toBe(1);
     });
   });
 });

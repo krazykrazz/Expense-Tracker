@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useMemo, useCallback } from 'react
 import { CATEGORIES } from '../utils/constants';
 import { formatLocalDate } from '../utils/formatters';
 import { createLogger } from '../utils/logger';
+import { usePaymentMethodNames } from '../queries/paymentMethods';
 
 const logger = createLogger('FilterContext');
 
@@ -12,9 +13,10 @@ const FilterContext = createContext(null);
  * 
  * @param {Object} props
  * @param {React.ReactNode} props.children - Child components
- * @param {string[]} props.paymentMethods - Available payment methods for validation
  */
-export function FilterProvider({ children, paymentMethods = [] }) {
+export function FilterProvider({ children }) {
+  const paymentMethods = usePaymentMethodNames();
+
   // Filter state
   const [searchText, setSearchText] = useState('');
   const [filterType, setFilterType] = useState('');
@@ -71,7 +73,7 @@ export function FilterProvider({ children, paymentMethods = [] }) {
     setFilterType(type);
   }, []);
 
-  // Handler: filterMethod change with validation
+  // Handler: filterMethod change with validation (any method is accepted until the methods have loaded)
   const handleFilterMethodChange = useCallback((method) => {
     if (method && paymentMethods.length > 0 && !paymentMethods.includes(method)) {
       logger.warn(`Invalid payment method selected: ${method}. Resetting to empty.`);

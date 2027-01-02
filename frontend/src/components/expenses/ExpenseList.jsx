@@ -1,7 +1,7 @@
 import { useState, useEffect, memo, useMemo, useCallback } from 'react';
 import { getCategories } from '../../services/categoriesApi';
 import { getPeople } from '../../services/peopleApi';
-import { getPaymentMethods } from '../../services/paymentMethodApi';
+import { NONE_LOADED, usePaymentMethodList } from '../../queries/paymentMethods';
 import { deleteExpense as deleteExpenseApi } from '../../services/expenseApi';
 import { createLogger } from '../../utils/logger';
 import InvoiceIndicator from '../tax/InvoiceIndicator';
@@ -284,8 +284,8 @@ const ExpenseList = memo(({
   const [showEditModal, setShowEditModal] = useState(false);
   const [expenseToEdit, setExpenseToEdit] = useState(null);
   const [categories, setCategories] = useState([]);
-  // Payment methods state - fetched from API (includes inactive for historical filtering)
-  const [paymentMethods, setPaymentMethods] = useState([]);
+  // Includes inactive methods, which past expenses may use
+  const paymentMethods = usePaymentMethodList().data ?? NONE_LOADED;
   // Local filters for monthly view only (don't trigger global view)
   const [localFilterType, setLocalFilterType] = useState('');
   const [localFilterMethod, setLocalFilterMethod] = useState(''); // Smart method filter with encoded values (type: or method:)
@@ -397,25 +397,8 @@ const ExpenseList = memo(({
       }
     };
 
-    // Fetch all payment methods (including inactive) for filtering historical data
-    const fetchPaymentMethodsData = async () => {
-      try {
-        // Fetch all payment methods, not just active ones, for historical filtering
-        const methods = await getPaymentMethods();
-        if (isMounted) {
-          setPaymentMethods(methods || []);
-        }
-      } catch (err) {
-        if (isMounted) {
-          logger.error('Error fetching payment methods:', err);
-          setPaymentMethods([]);
-        }
-      }
-    };
-
     fetchCategoriesData();
     fetchPeopleData();
-    fetchPaymentMethodsData();
 
     return () => {
       isMounted = false;

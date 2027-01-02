@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import {
   createExpenseApiMock,
   createPaymentMethodApiMock,
@@ -104,6 +105,7 @@ describe('ExpenseForm - Edit Mode with Backend Data Formats', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
     
     global.fetch.mockImplementation((url) => {
       if (url.includes('/api/categories')) {
@@ -140,6 +142,20 @@ describe('ExpenseForm - Edit Mode with Backend Data Formats', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('keeps the posted date when the expense was paid with a credit card that is now inactive', async () => {
+    paymentMethodApi.getPaymentMethod.mockResolvedValue({ id: 9, display_name: 'Old Card', type: 'credit_card', is_active: 0 });
+    expenseApi.updateExpense.mockResolvedValue({ id: 124 });
+    render(<ExpenseForm expense={{
+      id: 124, date: '2025-01-10', posted_date: '2025-01-13', place: 'Corner Shop', amount: 20, type: 'Groceries', payment_method_id: 9
+    }} />);
+    await screen.findByRole('option', { name: 'Old Card (inactive)' });
+
+    fireEvent.click(screen.getByRole('button', { name: /update expense/i }));
+
+    await waitFor(() => expect(expenseApi.updateExpense).toHaveBeenCalled());
+    expect(expenseApi.updateExpense.mock.calls[0][1]).toMatchObject({ payment_method_id: 9, posted_date: '2025-01-13' });
   });
 
   /**

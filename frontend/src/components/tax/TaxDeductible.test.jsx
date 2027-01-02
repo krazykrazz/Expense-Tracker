@@ -9,7 +9,8 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 import TaxDeductible from './TaxDeductible';
 import * as peopleApi from '../../services/peopleApi';
 import * as expenseApi from '../../services/expenseApi';
@@ -415,8 +416,8 @@ describe('TaxDeductible', () => {
       const editButton = screen.getByRole('button', { name: /Edit/i });
       fireEvent.click(editButton);
 
-      // The edit modal should be triggered (we can verify the handler was called)
-      // Note: Full modal testing would require more setup
+      // This expense was paid with a method that is no longer active
+      expect(await screen.findByLabelText('Payment Method *')).toHaveDisplayValue('Credit Card');
     });
   });
 

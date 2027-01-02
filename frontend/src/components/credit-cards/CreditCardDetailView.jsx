@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { getCreditCardDetail, deletePayment, deleteBillingCycle } from '../../services/creditCardApi';
-import { setPaymentMethodActive } from '../../services/paymentMethodApi';
+import { useSetPaymentMethodActive } from '../../queries/paymentMethods';
+import { refreshChangedData } from '../../queries/refreshChangedData';
 import { formatCAD as formatCurrency } from '../../utils/formatters';
 import { createLogger } from '../../utils/logger';
 import BillingCyclePdfViewer from './BillingCyclePdfViewer';
@@ -45,6 +47,9 @@ const CreditCardDetailView = ({
   initialAction = null,
   reminderData = null
 }) => {
+  const client = useQueryClient();
+  const setActive = useSetPaymentMethodActive();
+
   // State
   const [paymentMethod, setPaymentMethod] = useState(null);
   const [payments, setPayments] = useState([]);
@@ -175,11 +180,16 @@ const CreditCardDetailView = ({
     }
   }, [isOpen, loading, paymentMethod, initialAction, reminderData, currentCycleStatus]);
 
+  const announceCardChange = () => {
+    refreshChangedData(client, 'credit_card');
+    onUpdate();
+  };
+
   // Handle payment recorded
   const handlePaymentRecorded = async (result) => {
     setShowPaymentForm(false);
     await fetchData();
-    onUpdate();
+    announceCardChange();
   };
 
   // Handle billing cycle form submitted
@@ -187,7 +197,7 @@ const CreditCardDetailView = ({
     setShowBillingCycleForm(false);
     setEditingBillingCycle(null);
     await fetchData();
-    onUpdate();
+    announceCardChange();
   };
 
   // Handle edit billing cycle
@@ -236,7 +246,7 @@ const CreditCardDetailView = ({
       }
       setDeleteConfirm(null);
       await fetchData();
-      onUpdate();
+      announceCardChange();
     } catch (err) {
       logger.error('Failed to delete:', err);
       // Close the dialog so the error banner behind it is visible
@@ -255,7 +265,7 @@ const CreditCardDetailView = ({
   // Confirm deactivation
   const confirmDeactivate = async () => {
     try {
-      await setPaymentMethodActive(paymentMethodId, false);
+      await setActive.mutateAsync({ id: paymentMethodId, isActive: false });
       setDeactivateConfirm(false);
       // Close detail view and refresh parent
       handleClose();

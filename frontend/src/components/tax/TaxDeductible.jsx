@@ -1451,6 +1451,10 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
                     onChange={handleEditChange}
                     required
                   >
+                    {/* The expense's own method may be inactive or renamed; without it the first option would show instead */}
+                    {editFormData.method && !paymentMethods.some((method) => method.display_name === editFormData.method) && (
+                      <option value={editFormData.method}>{editFormData.method}</option>
+                    )}
                     {paymentMethods.map((method) => (
                       <option key={method.id} value={method.display_name}>{method.display_name}</option>
                     ))}

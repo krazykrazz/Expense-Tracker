@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render } from '../../test-utils/queryWrapper';
 vi.mock('../../contexts/ModalContext', () => ({
   ModalProvider: ({ children }) => children,
   useModalContext: () => ({ openFinancialOverview: vi.fn() }),

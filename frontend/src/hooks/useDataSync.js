@@ -77,10 +77,12 @@ export function normalizeEntityType(entityType) {
 }
 
 /** Entity types that call context refresh callbacks */
-const CONTEXT_ENTITY_TYPES = new Set(['expense', 'budget', 'people', 'payment_method', 'invoice']);
+const CONTEXT_ENTITY_TYPES = new Set(['expense', 'budget', 'people', 'invoice']);
 
-/** Entity types with no shared context: each screen that shows them reloads them itself */
-const SCREEN_ENTITY_TYPES = new Set(['loan', 'income', 'investment', 'fixed_expense', 'credit_card', 'plaid']);
+/** Entity types with no shared context: queries refresh, or each screen that shows them reloads them itself */
+const SCREEN_ENTITY_TYPES = new Set([
+  'payment_method', 'loan', 'income', 'investment', 'fixed_expense', 'credit_card', 'plaid'
+]);
 
 /** Every routing key that stands for data; all of them are refreshed when a hidden tab returns */
 const DATA_ENTITY_TYPES = [...CONTEXT_ENTITY_TYPES, ...SCREEN_ENTITY_TYPES];
@@ -100,7 +102,6 @@ const SETTINGS_ENTITY_TYPE = 'settings';
  * @param {Function} props.refreshExpenses
  * @param {Function} props.refreshBudgets
  * @param {Function} props.refreshPeople
- * @param {Function} props.refreshPaymentMethods
  * @param {Function} [props.onReconnect] - Optional callback fired on SSE reconnection (not initial connect)
  * @param {Function} [props.getAccessToken] - Optional function returning current JWT access token
  * @param {boolean} [props.isPasswordRequired] - Whether Password_Gate is active
@@ -110,7 +111,6 @@ export function useDataSync({
   refreshExpenses,
   refreshBudgets,
   refreshPeople,
-  refreshPaymentMethods,
   onReconnect,
   getAccessToken,
   isPasswordRequired,
@@ -137,7 +137,6 @@ export function useDataSync({
   const refreshExpensesRef = useRef(refreshExpenses);
   const refreshBudgetsRef = useRef(refreshBudgets);
   const refreshPeopleRef = useRef(refreshPeople);
-  const refreshPaymentMethodsRef = useRef(refreshPaymentMethods);
   const onReconnectRef = useRef(onReconnect);
 
   // Auth refs — avoid reconnecting SSE when auth callbacks change identity
@@ -148,7 +147,6 @@ export function useDataSync({
   refreshExpensesRef.current = refreshExpenses;
   refreshBudgetsRef.current = refreshBudgets;
   refreshPeopleRef.current = refreshPeople;
-  refreshPaymentMethodsRef.current = refreshPaymentMethods;
   onReconnectRef.current = onReconnect;
   getAccessTokenRef.current = getAccessToken;
   isPasswordRequiredRef.current = isPasswordRequired;
@@ -201,9 +199,6 @@ export function useDataSync({
           break;
         case 'people':
           refreshPeopleRef.current?.();
-          break;
-        case 'payment_method':
-          refreshPaymentMethodsRef.current?.();
           break;
       }
       if (entityType === SETTINGS_ENTITY_TYPE) {
@@ -276,7 +271,6 @@ export function useDataSync({
           refreshExpensesRef.current?.();
           refreshBudgetsRef.current?.();
           refreshPeopleRef.current?.();
-          refreshPaymentMethodsRef.current?.();
           DATA_ENTITY_TYPES.forEach(announceChange);
           window.dispatchEvent(new CustomEvent(PLAID_SETTINGS_CHANGED_EVENT));
           onReconnectRef.current?.();

@@ -36,7 +36,6 @@ const callbacks = {
   refreshExpenses: vi.fn(),
   refreshBudgets: vi.fn(),
   refreshPeople: vi.fn(),
-  refreshPaymentMethods: vi.fn(),
 };
 const gated = { ...callbacks, isPasswordRequired: true, getAccessToken: () => 'secret-access-token' };
 

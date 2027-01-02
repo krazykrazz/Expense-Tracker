@@ -55,6 +55,11 @@ Past false positives on THIS repo:
   `isOpen && loan` effect (`setEditingPayment(null)`, `setShowPaymentForm(false)`).
 
 Past confirmed-true patterns on THIS repo:
+- A `sendServerError` catch always forces 500, even for `fail()` or SQLite constraint errors.
+  Migrating to central middleware can silently change statuses and disclosure. Characterize both
+  typed and unexpected failures through `server.js`; preserve the old policy explicitly for
+  parity-only slices. Also check that each service method a route calls actually exists:
+  `loanBalanceService.getBalanceForMonth` was missing even though its controller had found/not-found branches.
 - Dead error-message branches left in catch blocks after feature-gate removal.
   When a `throw` is removed from a service, the matching `if (error.message === '...')`
   in the controller becomes unreachable. Always audit controller catch blocks

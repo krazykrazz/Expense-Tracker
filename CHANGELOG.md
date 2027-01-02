@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.5] - 2027-01-02
+
+### Fixed
+
+- Seasonal analysis, recurring patterns and anomaly alerts now include expenses dated today
+- Card balances on an open Financial Overview now update when an expense is added, changed or deleted in another tab or device
+- Editing an expense paid with an inactive payment method now shows and keeps that method, also on the Income Tax screen, and a credit card charge keeps its posted date
+- Merchant analytics "Last 3 Months" no longer drops the first few days of the window at some month ends
+- Mortgage payoff dates and the default payment schedule no longer slip into the following month when today is at the end of a month
+- A payment method renamed, added or deactivated on the Financial screen or in another tab now shows up in the filter and every open form at once, and filtering by its new name works
+- A monthly pattern last seen at the end of a long month is now expected at the end of the next month, not early in the one after
+- Seasonal analysis no longer leaves out the earliest month when viewed on the 29th, 30th or 31st
+
 ## [2.0.4] - 2027-01-02
 
 ### Fixed

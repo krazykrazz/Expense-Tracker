@@ -1,5 +1,23 @@
 [
   {
+    "version": "2.0.5",
+    "date": "January 2, 2027",
+    "added": [],
+    "changed": [],
+    "fixed": [
+      "Seasonal analysis, recurring patterns and anomaly alerts now include expenses dated today",
+      "Card balances on an open Financial Overview now update when an expense is added, changed or deleted in another tab or device",
+      "Editing an expense paid with an inactive payment method now shows and keeps that method, also on the Income Tax screen, and a credit card charge keeps its posted date",
+      "Merchant analytics \"Last 3 Months\" no longer drops the first few days of the window at some month ends",
+      "Mortgage payoff dates and the default payment schedule no longer slip into the following month when today is at the end of a month",
+      "A payment method renamed, added or deactivated on the Financial screen or in another tab now shows up in the filter and every open form at once, and filtering by its new name works",
+      "A monthly pattern last seen at the end of a long month is now expected at the end of the next month, not early in the one after",
+      "Seasonal analysis no longer leaves out the earliest month when viewed on the 29th, 30th or 31st"
+    ],
+    "security": [],
+    "removed": []
+  },
+  {
     "version": "2.0.4",
     "date": "January 2, 2027",
     "added": [],
@@ -138,17 +156,6 @@
     "fixed": [
       "Release notes in the app now include security fixes"
     ],
-    "security": [],
-    "removed": []
-  },
-  {
-    "version": "1.40.1",
-    "date": "December 12, 2026",
-    "added": [],
-    "changed": [
-      "Fixes: recording a statement on a new billing cycle without a PDF; a rejected statement edit no longer deletes the attached PDF; clearer error messages for invalid billing cycle and timezone input; the backup folder setting no longer creates folders outside the data directory; faster handling of unusual upload file names; dependency security updates"
-    ],
-    "fixed": [],
     "security": [],
     "removed": []
   }

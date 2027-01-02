@@ -5,6 +5,9 @@ const activityLogService = require('./activityLogService');
 const periodSummaryService = require('./periodSummaryService');
 const { parseYearMonth } = require('../utils/validators');
 const { loadWithCarryForward, copyRows, previousMonth, logMonthCopy } = require('../utils/monthlyRows');
+const { fail } = require('../utils/httpError');
+
+const budgetNotFound = () => fail('Budget not found', 404, { code: 'BUDGET_NOT_FOUND' });
 
 class BudgetService {
   // Budgetable categories (excludes tax-deductible categories)
@@ -18,7 +21,8 @@ class BudgetService {
   validateCategory(category) {
     const normalized = normalizeCategory(category);
     if (!BudgetService.BUDGETABLE_CATEGORIES.includes(normalized)) {
-      throw new Error(`Budget can only be set for ${BudgetService.BUDGETABLE_CATEGORIES.join(', ')} categories`);
+      throw fail(`Budget can only be set for ${BudgetService.BUDGETABLE_CATEGORIES.join(', ')} categories`, 400,
+        { code: 'INVALID_CATEGORY' });
     }
     return normalized;
   }
@@ -31,7 +35,10 @@ class BudgetService {
   validateAmount(limit) {
     const amount = parseFloat(limit);
     if (isNaN(amount) || amount <= 0) {
-      throw new Error('Budget limit must be a positive number greater than zero');
+      throw fail('Budget limit must be a positive number greater than zero', 400, {
+        code: 'INVALID_BUDGET_AMOUNT',
+        details: { field: 'limit', constraint: 'must be > 0' }
+      });
     }
   }
 
@@ -88,7 +95,7 @@ class BudgetService {
     } catch (err) {
       // Handle duplicate budget error
       if (err.message && err.message.includes('UNIQUE constraint failed')) {
-        throw new Error('A budget already exists for this category and month');
+        throw fail('A budget already exists for this category and month', 409, { code: 'DUPLICATE_BUDGET' });
       }
       throw err;
     }
@@ -110,7 +117,7 @@ class BudgetService {
     const updated = await budgetRepository.updateLimit(id, parseFloat(limit));
     
     if (!updated) {
-      throw new Error('Budget not found');
+      throw budgetNotFound();
     }
 
     // Build change description
@@ -147,13 +154,13 @@ class BudgetService {
     const budget = await budgetRepository.findById(id);
     
     if (!budget) {
-      throw new Error('Budget not found');
+      throw budgetNotFound();
     }
     
     const deleted = await budgetRepository.delete(id);
     
     if (!deleted) {
-      throw new Error('Budget not found');
+      throw budgetNotFound();
     }
 
     // Log activity event
@@ -297,7 +304,7 @@ class BudgetService {
     const budget = await budgetRepository.findById(budgetId);
     
     if (!budget) {
-      throw new Error('Budget not found');
+      throw budgetNotFound();
     }
 
     // Get spent amount for this category and month
@@ -465,9 +472,7 @@ class BudgetService {
 
     // Validate source month has budgets
     if (sourceBudgets.length === 0) {
-      const error = new Error('No budgets found in source month');
-      error.code = 'NO_BUDGETS_TO_COPY';
-      throw error;
+      throw fail('No budgets found in source month', 400, { code: 'NO_BUDGETS_TO_COPY' });
     }
 
     // Check for existing budgets in target month
@@ -475,9 +480,7 @@ class BudgetService {
 
     // If target has budgets and overwrite is false, throw conflict error
     if (existingBudgets.length > 0 && !overwrite) {
-      const error = new Error('Target month already has budgets. Set overwrite=true to replace.');
-      error.code = 'COPY_CONFLICT';
-      throw error;
+      throw fail('Target month already has budgets. Set overwrite=true to replace.', 409, { code: 'COPY_CONFLICT' });
     }
 
     const result = await copyRows({
@@ -517,7 +520,7 @@ class BudgetService {
 
     // Validate period
     if (![3, 6, 12].includes(period)) {
-      throw new Error('Period must be 3, 6, or 12 months');
+      throw fail('Period must be 3, 6, or 12 months', 400, { code: 'INVALID_REQUEST' });
     }
 
     // Calculate start date

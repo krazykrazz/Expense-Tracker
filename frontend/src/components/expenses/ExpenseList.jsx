@@ -71,7 +71,7 @@ export const needsReview = (expense, hasInvoice) => {
  * 
  * Requirements: 1.1
  */
-export const generateGroupedMethodOptions = (paymentMethods) => {
+export const generateGroupedMethodOptions = (paymentMethods, selectedValue = '') => {
   if (!paymentMethods || paymentMethods.length === 0) {
     return [];
   }
@@ -113,10 +113,11 @@ export const generateGroupedMethodOptions = (paymentMethods) => {
       const singleMethodMatchesType = methods.length === 1 && 
         methods[0].display_name.toLowerCase() === typeLabels[type].toLowerCase();
       
-      if (hasMultipleMethods || !singleMethodMatchesType) {
+      if (hasMultipleMethods || !singleMethodMatchesType || selectedValue === `type:${type}`) {
         // Show type header when:
         // 1. Multiple methods of this type exist (e.g., multiple credit cards)
         // 2. Single method name differs from type label
+        // 3. The list is filtered by this type: without its option the dropdown would say "All Methods"
         options.push({
           value: `type:${type}`,
           label: typeLabels[type],
@@ -677,8 +678,8 @@ const ExpenseList = memo(({
 
   // Generate grouped options for the smart method filter (Requirement 1.1)
   const groupedMethodOptions = useMemo(() => {
-    return generateGroupedMethodOptions(paymentMethods);
-  }, [paymentMethods]);
+    return generateGroupedMethodOptions(paymentMethods, localFilterMethod);
+  }, [paymentMethods, localFilterMethod]);
 
   // Calculate total active filter count (Requirements 3.1, 3.2, 3.3)
   const totalFilterCount = useMemo(() => {

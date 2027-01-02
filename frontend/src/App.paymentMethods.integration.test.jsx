@@ -172,6 +172,20 @@ describe('Payment methods across the app', () => {
       expect(filter.selectedOptions[0]).toHaveTextContent('Petty cash');
       expect(shownPlaces()).toEqual(['Corner shop']);
     });
+
+    it('still shows a filter on a type whose only method is renamed to the name of the type', async () => {
+      server.methods = [{ ...CASH, display_name: 'Petty cash' }, CARD, OLD_DEBIT];
+      const { container } = render(<App />);
+      await screen.findByText('Corner shop');
+      const filter = container.querySelector('.smart-method-filter');
+      await waitFor(() => expect(filter.querySelector('option[value="type:cash"]')).toBeInTheDocument());
+      fireEvent.change(filter, { target: { value: 'type:cash' } });
+      server.methods = [CASH, CARD, OLD_DEBIT];
+      await changeElsewhere('payment_method');
+
+      expect(filter).toHaveValue('type:cash');
+      expect(shownPlaces()).toEqual(['Corner shop']);
+    });
   });
 
   it('keeps the selected filter when another tab changes the methods', async () => {

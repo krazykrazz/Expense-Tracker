@@ -80,7 +80,7 @@ const saveLastPaymentMethodId = (paymentMethodId) => {
  */
 function usePaymentMethods({ expensePaymentMethodId = null, selectedPaymentMethodId = null } = {}) {
   const client = useQueryClient();
-  const { data, isPending, isFetching, isLoadingError } = useActivePaymentMethods();
+  const { data, isPending, isFetching, isError, isLoadingError } = useActivePaymentMethods();
   const paymentMethods = data ?? NONE_LOADED;
 
   const isInactive = (id) => Boolean(data && id) && !data.some(method => method.id === id);
@@ -115,8 +115,8 @@ function usePaymentMethods({ expensePaymentMethodId = null, selectedPaymentMetho
     paymentMethods,
     // Looking up a method deactivated while the form is open must not take the field away from the user
     loading: isPending || (inactiveId !== null && inactiveId === expensePaymentMethodId && inactive.isPending && !inactivePaymentMethod),
-    // The methods of an earlier form can be out of date until they are checked again: don't pick a default from them
-    refreshing: isFetching,
+    // The methods of an earlier form can be out of date: a default may only come from a list that was just confirmed
+    canPickDefault: Boolean(data) && !isFetching && !isError,
     // A failed background refresh keeps the methods already offered
     error: isLoadingError ? 'Failed to load payment methods' : null,
     inactivePaymentMethod,

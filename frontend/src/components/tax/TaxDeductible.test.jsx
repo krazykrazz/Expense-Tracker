@@ -9,12 +9,12 @@ vi.mock('../../utils/fetchProvider', async () => {
   };
 });
 
-import { screen, fireEvent, waitFor } from '@testing-library/react';
-import { render } from '../../test-utils/queryWrapper';
+import { screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { announceSync, render } from '../../test-utils/queryWrapper';
 import TaxDeductible from './TaxDeductible';
 import * as peopleApi from '../../services/peopleApi';
 import * as expenseApi from '../../services/expenseApi';
-import { getPaymentMethod } from '../../services/paymentMethodApi';
+import { getActivePaymentMethods, getPaymentMethod } from '../../services/paymentMethodApi';
 
 // Mock the APIs
 vi.mock('../../services/peopleApi');
@@ -460,6 +460,21 @@ describe('TaxDeductible', () => {
         fireEvent.change(await openEdit(), { target: { value: '2' } });
 
         expect(await save()).toMatchObject({ payment_method_id: 2, posted_date: null });
+      });
+
+      it('keeps the name and posted date of a newly chosen card that is deactivated before the save', async () => {
+        const cash = { id: 1, display_name: 'Cash', type: 'cash', is_active: 1 };
+        getActivePaymentMethods.mockResolvedValueOnce([cash, { id: 3, display_name: 'Maple Card', type: 'credit_card', is_active: 1 }]);
+        const method = await openEdit();
+        fireEvent.change(method, { target: { value: '3' } });
+
+        getActivePaymentMethods.mockResolvedValueOnce([cash]);
+        getPaymentMethod.mockRejectedValue(new Error('offline'));
+        act(() => { announceSync('payment_method'); });
+        await waitFor(() => expect(getPaymentMethod).toHaveBeenCalledWith(3));
+
+        expect(method).toHaveDisplayValue('Maple Card');
+        expect(await save()).toMatchObject({ payment_method_id: 3, posted_date: '2025-03-07' });
       });
 
       it('drops a posted date that the new expense date has passed', async () => {

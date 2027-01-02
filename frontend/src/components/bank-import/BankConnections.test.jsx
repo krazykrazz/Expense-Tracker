@@ -441,6 +441,21 @@ it('offers no connections to map, and says why, when the payment methods cannot 
       expect(importButton).toBeEnabled();
     });
 
+    it('keeps an open import when the last card is deactivated elsewhere', async () => {
+      getActivePaymentMethods.mockResolvedValue([{ id: 4, display_name: 'Visa', type: 'credit_card' }]);
+      const remoteChange = connectDataSync();
+      render(<BankConnections status={sandbox} onStatusChange={vi.fn()} />, { client: remoteChange.client });
+      const choice = await screen.findByLabelText('Card to import a bank file into');
+      fireEvent.change(choice, { target: { value: '4' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Import file' }));
+
+      getActivePaymentMethods.mockResolvedValue([]);
+      await remoteChange('payment_method');
+      await waitFor(() => expect(within(choice).queryByRole('option', { name: 'Visa' })).not.toBeInTheDocument());
+
+      expect(screen.getByTestId('bank-file-import')).toHaveTextContent('Import a file into Visa');
+    });
+
     it('does not offer a card that a Plaid account already imports into', async () => {
       plaidApi.getBankConnections.mockResolvedValue({ items: [{ ...item, accounts: [{ ...item.accounts[0], type: 'credit', paymentMethodId: 4 }] }] });
 

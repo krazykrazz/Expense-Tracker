@@ -57,13 +57,15 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
 
   const { paymentMethods, inactivePaymentMethod } = usePaymentMethods({
     expensePaymentMethodId: expenseToEdit?.payment_method_id,
-    selectedPaymentMethodId: editFormData.payment_method_id
+    selectedPaymentMethodId: editFormData.newMethod?.id
   });
   // Expenses from before methods had ids only carry a name
   const savedMethodId = expenseToEdit?.payment_method_id
     ?? paymentMethods.find((method) => method.display_name === expenseToEdit?.method)?.id ?? null;
-  const editMethodId = editFormData.payment_method_id ?? savedMethodId;
-  const editMethod = [...paymentMethods, inactivePaymentMethod].find((method) => method?.id === editMethodId);
+  const editMethodId = editFormData.newMethod?.id ?? savedMethodId;
+  const offeredMethod = [...paymentMethods, inactivePaymentMethod].find((method) => method?.id === editMethodId);
+  // A newly chosen method is remembered whole: it can be deactivated, and impossible to look up, before the save
+  const editMethod = offeredMethod ?? editFormData.newMethod;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editMessage, setEditMessage] = useState({ text: '', type: '' });
@@ -216,7 +218,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
       notes: expense.notes || '',
       amount: expense.amount.toString(),
       type: expense.type,
-      payment_method_id: null
+      newMethod: null
     });
     
     // Load people assignments for medical expenses
@@ -245,7 +247,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
     const { name, value } = e.target;
     setEditFormData(prev => ({
       ...prev,
-      [name]: name === 'payment_method_id' ? Number(value) || null : value
+      [name]: name === 'newMethod' ? paymentMethods.find((method) => method.id === Number(value)) ?? null : value
     }));
     
     // Clear people selection when changing away from medical expenses
@@ -1460,12 +1462,12 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
                   <label htmlFor="edit-method">Payment Method *</label>
                   <select
                     id="edit-method"
-                    name="payment_method_id"
+                    name="newMethod"
                     value={editMethodId ?? ''}
                     onChange={handleEditChange}
                   >
                     {/* Without an option for the expense's own method, the first one would show instead */}
-                    {!editMethod && <option value={editMethodId ?? ''}>{expenseToEdit?.method}</option>}
+                    {!offeredMethod && <option value={editMethodId ?? ''}>{editMethod?.display_name ?? expenseToEdit?.method}</option>}
                     {paymentMethods.map((method) => (
                       <option key={method.id} value={method.id}>{method.display_name}</option>
                     ))}

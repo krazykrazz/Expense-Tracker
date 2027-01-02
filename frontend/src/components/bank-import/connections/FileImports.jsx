@@ -19,7 +19,8 @@ const FileImports = ({ paymentMethods, mappedPaymentMethodIds, fileAccounts, onI
   const chosen = newChoices.find(method => String(method.id) === chosenId);
   const methodOf = (id) => paymentMethods.find(method => method.id === id);
 
-  if (newChoices.length === 0 && fileAccounts.length === 0) return null;
+  // An open import keeps its file and dates even when its card was the last one offered
+  if (newChoices.length === 0 && fileAccounts.length === 0 && !importing) return null;
 
   return (
     <section className="bank-connection" data-testid="file-imports">

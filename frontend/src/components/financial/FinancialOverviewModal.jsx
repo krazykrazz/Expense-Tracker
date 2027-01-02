@@ -1206,6 +1206,8 @@ const FinancialOverviewModal = ({
 
   if (!isOpen) return null;
 
+  const overviewLoading = overviewLoans === null || overviewInvestments === null || !methodsSettled;
+
   const tabCounts = {
     'payment-methods': methodsSettled ? paymentMethods.filter(m => m.is_active).length : null,
     // Active items only, like the payment methods count; paid-off loans are counted in their own sub-tab
@@ -1247,7 +1249,7 @@ const FinancialOverviewModal = ({
           aria-labelledby={`financial-tab-${activeTab}`}
         >
           {activeTab === 'overview' && (
-            overviewLoans === null || overviewInvestments === null || !methodsSettled ? (
+            overviewLoading ? (
               overviewError ? (
                 <div className="financial-section-error" role="alert">
                   <div>Unable to load the overview.</div>
@@ -1274,7 +1276,7 @@ const FinancialOverviewModal = ({
             )
           )}
 
-          {methodsQuery.isError && (activeTab === 'payment-methods' || (activeTab === 'overview' && !overviewError)) && (
+          {methodsQuery.isError && (activeTab === 'payment-methods' || (activeTab === 'overview' && !(overviewLoading && overviewError))) && (
             <div className="financial-section-error" role="alert">
               <div>Unable to load the latest payment methods. Card balances may be out of date.</div>
               <button type="button" className="financial-error-retry-button" onClick={() => refetchMethods()}>Retry</button>

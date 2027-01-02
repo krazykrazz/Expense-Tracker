@@ -93,7 +93,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
   const {
     paymentMethods,
     loading: paymentMethodsLoading,
-    refreshing: paymentMethodsRefreshing,
+    canPickDefault: canPickDefaultMethod,
     error: paymentMethodsError,
     inactivePaymentMethod,
     getLastUsedId,
@@ -374,7 +374,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
 
   // Set initial payment method when hook data loads (not editing mode)
   useEffect(() => {
-    if (paymentMethodsRefreshing || isEditing || formData.payment_method_id) return;
+    if (!canPickDefaultMethod || isEditing || formData.payment_method_id) return;
     
     if (paymentMethods.length > 0) {
       const lastUsedId = getLastUsedId(paymentMethods);
@@ -386,7 +386,7 @@ const ExpenseForm = ({ onExpenseAdded, onClose, onSplit, people: propPeople, exp
         setFormData(prev => ({ ...prev, payment_method_id: defaultMethod.id }));
       }
     }
-  }, [paymentMethods, paymentMethodsRefreshing, isEditing, getLastUsedId, defaultPaymentMethodId]);
+  }, [paymentMethods, canPickDefaultMethod, isEditing, getLastUsedId, defaultPaymentMethodId]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;

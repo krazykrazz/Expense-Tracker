@@ -190,6 +190,21 @@ describe('ExpenseForm - Edit Mode with Backend Data Formats', () => {
     localStorage.clear();
   });
 
+  it('leaves the choice to the user when the methods of the previous form could not be checked again', async () => {
+    const { client } = connectDataSync();
+    client.setQueryData(queryKeys.paymentMethods.active(), [{ id: 1, display_name: 'Cash', type: 'cash' }]);
+    await client.invalidateQueries({ queryKey: queryKeys.paymentMethods.all });
+    paymentMethodApi.getActivePaymentMethods.mockRejectedValue(new Error('offline'));
+
+    render(<ExpenseForm />, { client });
+    await waitFor(() => expect(client.getQueryState(queryKeys.paymentMethods.active()).status).toBe('error'));
+
+    const method = screen.getByLabelText(/^Payment Method/);
+    expect(method).toHaveValue('');
+    fireEvent.change(method, { target: { value: '1' } });
+    expect(method).toHaveValue('1');
+  });
+
   /**
    * Test: ExpenseForm handles backend people format (id field)
    * Backend now returns people with 'id' field for frontend compatibility

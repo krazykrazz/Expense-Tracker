@@ -20,18 +20,19 @@ const SplitExpenseForm = ({ initial, onBack, onExpensesAdded }) => {
   const [shared, setShared] = useState({ date: initial.date, place: initial.place, payment_method_id: initial.payment_method_id });
   const {
     paymentMethods, loading: methodsLoading, error: methodsError, inactivePaymentMethod, getLastUsedId, saveLastUsed,
-    defaultPaymentMethodId
+    canPickDefault, defaultPaymentMethodId
   } = usePaymentMethods({ selectedPaymentMethodId: Number(shared.payment_method_id) || null });
   const [total, setTotal] = useState(initial.amount);
   const split = useSplitParts(initial.type, total);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // Until a method is chosen, the one used last (or Cash, else the first) stands in
-  let paymentMethodId = Number(shared.payment_method_id) || null;
-  if (!paymentMethodId && paymentMethods.length > 0) {
+  const paymentMethodId = Number(shared.payment_method_id) || null;
+  // Start from the method used last (or Cash, else the first), kept in state so a later refresh can't change it
+  if (!paymentMethodId && canPickDefault && paymentMethods.length > 0) {
     const fallback = paymentMethods.find(method => method.id === defaultPaymentMethodId) || paymentMethods[0];
-    paymentMethodId = getLastUsedId(paymentMethods) || fallback.id;
+    const startingId = getLastUsedId(paymentMethods) || fallback.id;
+    setShared(prev => ({ ...prev, payment_method_id: startingId }));
   }
 
   const canSave = Boolean(shared.date && paymentMethodId) && split.isComplete;

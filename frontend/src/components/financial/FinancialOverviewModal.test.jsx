@@ -881,6 +881,33 @@ describe('FinancialOverviewModal', () => {
       await waitFor(() => expect(screen.queryByText(/may be out of date/)).not.toBeInTheDocument());
     });
 
+    it('says so on the Overview when neither the totals nor the methods could be refreshed', async () => {
+      render(<FinancialOverviewModal {...defaultProps} />);
+      await screen.findByRole('tab', { name: /Payment Methods [1-9]/ });
+      await screen.findByText('Net Worth');
+
+      fireEvent.click(screen.getByRole('tab', { name: /^Loans/ }));
+      loanApi.getAllLoans.mockRejectedValue(new Error('offline'));
+      paymentMethodApi.getPaymentMethods.mockRejectedValue(new Error('offline'));
+      fireEvent.click(screen.getByRole('tab', { name: /^Overview/ }));
+
+      expect(await screen.findByText(/may be out of date/)).toBeInTheDocument();
+    });
+
+    it('shows no statement balance, rather than an old one, when it could not be refreshed', async () => {
+      paymentMethodApi.getPaymentMethods.mockResolvedValue([{ id: 5, type: 'credit_card', display_name: 'Maple Card', is_active: true, current_balance: 120 }]);
+      creditCardApi.getCurrentCycleStatus.mockResolvedValue({ hasActualBalance: true, actualBalance: 87.65 });
+      const remoteChange = connectDataSync();
+      render(<FinancialOverviewModal {...defaultProps} initialTab="payment-methods" />, { client: remoteChange.client });
+      await screen.findByText(/87\.65/);
+
+      creditCardApi.getCurrentCycleStatus.mockRejectedValue(new Error('offline'));
+      await remoteChange('payment_method');
+
+      await waitFor(() => expect(screen.queryByText(/87\.65/)).not.toBeInTheDocument());
+      expect(screen.getByTitle('View details for Maple Card')).toBeInTheDocument();
+    });
+
     it('should disable Reactivate button while reactivation is in progress', async () => {
       const inactiveMethod = { id: 3, type: 'debit', display_name: 'Old Debit', is_active: false };
       

@@ -15,6 +15,9 @@ const statementBalanceOf = (cycleStatus) => (
   (cycleStatus?.hasActualBalance ? cycleStatus.actualBalance : cycleStatus?.calculatedBalance) ?? null
 );
 
+// A failed refresh keeps the old data; the row must show that as unknown rather than as today's figure
+const loadedData = (query) => (query.isError ? undefined : query.data);
+
 /**
  * What each active card's row shows beyond the payment method list: the last statement and what this cycle adds.
  * A value that can't be loaded is null, so one failing card doesn't hide the others.
@@ -32,8 +35,8 @@ export function useCardSummaries(activeCards) {
   return {
     isLoading: [...methods, ...cycles].some((query) => !query.isFetched),
     summaries: new Map(activeCards.map(({ id }, index) => {
-      const method = methods[index].data;
-      const statementBalance = statementBalanceOf(cycles[index].data);
+      const method = loadedData(methods[index]);
+      const statementBalance = statementBalanceOf(loadedData(cycles[index]));
       return [id, {
         statementBalance,
         statementNote: statementDueNote({

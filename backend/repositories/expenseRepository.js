@@ -364,7 +364,7 @@ class ExpenseRepository {
       // First, get all expenses with invoice counts and insurance fields
       const expenseSql = `
         SELECT 
-          e.id, e.date, e.posted_date, e.place, e.amount, e.notes, e.type, e.method, e.payment_method_id, e.week,
+          e.id, e.date, e.place, e.amount, e.notes, e.type, e.method, e.week,
           e.insurance_eligible, e.claim_status, e.original_cost,
           (SELECT COUNT(*) FROM expense_invoices WHERE expense_id = e.id) as invoice_count
         FROM expenses e
@@ -433,13 +433,11 @@ class ExpenseRepository {
             const expense = {
               id: row.id,
               date: row.date,
-              posted_date: row.posted_date,
               place: row.place,
               amount: row.amount,
               notes: row.notes,
               type: row.type,
               method: row.method,
-              payment_method_id: row.payment_method_id,
               week: row.week,
               hasInvoice: invoices.length > 0,
               invoiceCount: invoices.length,

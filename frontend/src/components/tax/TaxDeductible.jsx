@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import './TaxDeductible.css';
 import { formatAmount, formatLocalDate, getMonthNameShort } from '../../utils/formatters';
 import { getCategories } from '../../services/categoriesApi';
@@ -13,6 +13,7 @@ import useYoYComparison from '../../hooks/useYoYComparison';
 import PersonAllocationModal from './PersonAllocationModal';
 import InvoiceIndicator from './InvoiceIndicator';
 import InvoiceList from './InvoiceList';
+import { buildExpenseUpdate, findHiddenValueConflict, storedMethodName, toEditFormData } from './taxExpenseEdit';
 import InsuranceStatusIndicator from '../expenses/InsuranceStatusIndicator';
 import QuickStatusUpdate from '../expenses/QuickStatusUpdate';
 import { TAX_RATES } from '../../utils/taxRatesConfig';
@@ -53,7 +54,10 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
   // Edit modal state
   const [showEditModal, setShowEditModal] = useState(false);
   const [expenseToEdit, setExpenseToEdit] = useState(null);
+  const [storedExpenseLoaded, setStoredExpenseLoaded] = useState(false);
   const [editFormData, setEditFormData] = useState({});
+  // Changes with every Edit click and cancel, so a load or save that finishes late can't touch a newer form
+  const editSession = useRef(0);
 
   const { paymentMethods, inactivePaymentMethod } = usePaymentMethods({
     expensePaymentMethodId: expenseToEdit?.payment_method_id,
@@ -63,9 +67,9 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
   const savedMethodId = expenseToEdit?.payment_method_id
     ?? paymentMethods.find((method) => method.display_name === expenseToEdit?.method)?.id ?? null;
   const editMethodId = editFormData.newMethod?.id ?? savedMethodId;
-  const offeredMethod = [...paymentMethods, inactivePaymentMethod].find((method) => method?.id === editMethodId);
+  const findOfferedMethod = (id) => [...paymentMethods, inactivePaymentMethod].find((method) => method?.id === id);
   // A newly chosen method is remembered whole: it can be deactivated, and impossible to look up, before the save
-  const editMethod = offeredMethod ?? editFormData.newMethod;
+  const editMethod = findOfferedMethod(editMethodId) ?? editFormData.newMethod;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editMessage, setEditMessage] = useState({ text: '', type: '' });
@@ -210,37 +214,26 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
 
   // Edit modal handlers
   const handleEditClick = useCallback(async (expense) => {
-    setExpenseToEdit(expense);
-    const dateValue = expense.date.includes('T') ? expense.date.split('T')[0] : expense.date;
-    setEditFormData({
-      date: dateValue,
-      place: expense.place || '',
-      notes: expense.notes || '',
-      amount: expense.amount.toString(),
-      type: expense.type,
-      newMethod: null
-    });
-    
-    // Load people assignments for medical expenses
-    if (expense.type === 'Tax - Medical') {
-      try {
-        const expenseWithPeople = await getExpenseWithPeople(expense.id);
-        if (expenseWithPeople.people && expenseWithPeople.people.length > 0) {
-          // Backend now returns 'id' directly, no mapping needed
-          setSelectedPeople(expenseWithPeople.people);
-        } else {
-          setSelectedPeople([]);
-        }
-      } catch (error) {
-        logger.error('Failed to load people for expense:', error);
-        setSelectedPeople([]);
-      }
-    } else {
-      setSelectedPeople([]);
+    const session = ++editSession.current;
+    // A form still open behind this click could otherwise be saved as part of the new session
+    setShowEditModal(false);
+    // The stored record and its people: the tax report rows don't carry every field a save has to send back
+    let stored = null;
+    try {
+      stored = await getExpenseWithPeople(expense.id);
+    } catch (error) {
+      logger.error('Failed to load expense for editing:', error);
     }
-    
+    if (editSession.current !== session) return;
+
+    setExpenseToEdit(stored || expense);
+    setStoredExpenseLoaded(Boolean(stored));
+    setEditFormData(toEditFormData(stored || expense));
+    setSelectedPeople(stored?.people || []);
+    setEditMessage(stored
+      ? { text: '', type: '' }
+      : { text: 'Could not load this expense, so it can\'t be saved. Close and try again.', type: 'error' });
     setShowEditModal(true);
-    setEditMessage({ text: '', type: '' });
   }, []);
 
   const handleEditChange = (e) => {
@@ -270,54 +263,55 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
   };
 
   const isEditingMedicalExpense = editFormData.type === 'Tax - Medical';
+  const pendingUpdate = showEditModal && storedExpenseLoaded
+    ? buildExpenseUpdate(expenseToEdit, editFormData, editMethodId === savedMethodId ? null : editMethod)
+    : null;
+  const insuredOriginalCost = pendingUpdate?.insurance_eligible
+    ? pendingUpdate.original_cost ?? pendingUpdate.amount
+    : null;
 
   const handleEditSubmit = async (e) => {
     e.preventDefault();
+    if (!pendingUpdate) return;
     setEditMessage({ text: '', type: '' });
 
-    // For medical expenses with multiple people, show allocation modal if amounts not set
-    if (isEditingMedicalExpense && selectedPeople.length > 1 && !selectedPeople[0].amount) {
+    const conflict = findHiddenValueConflict(pendingUpdate);
+    if (conflict) {
+      setEditMessage({ text: conflict, type: 'error' });
+      return;
+    }
+
+    // For medical expenses with multiple people, show allocation modal if amounts not set. A share can be $0.
+    if (isEditingMedicalExpense && selectedPeople.length > 1 && selectedPeople.some(p => p.amount == null)) {
       setShowPersonAllocation(true);
       return;
     }
 
+    const session = editSession.current;
     setIsSubmitting(true);
 
     try {
-      const dateValue = editFormData.date.includes('T') ? editFormData.date.split('T')[0] : editFormData.date;
-      
       // Prepare people allocations for medical expenses
       let peopleAllocations = null;
       if (isEditingMedicalExpense && selectedPeople.length > 0) {
         if (selectedPeople.length === 1) {
           peopleAllocations = [{
             personId: selectedPeople[0].id,
-            amount: parseFloat(editFormData.amount)
+            amount: parseFloat(editFormData.amount),
+            ...(insuredOriginalCost !== null && { originalAmount: insuredOriginalCost })
           }];
         } else {
           peopleAllocations = selectedPeople.map(person => ({
             personId: person.id,
-            amount: person.amount
+            amount: person.amount,
+            ...(person.originalAmount != null && { originalAmount: person.originalAmount })
           }));
         }
       } else if (isEditingMedicalExpense) {
         peopleAllocations = [];
       }
 
-      // This form doesn't show the posted date: keep it unless the edit makes it invalid
-      const keepsPostedDate = Boolean(expenseToEdit.posted_date) && expenseToEdit.posted_date >= dateValue
-        && (editMethodId === savedMethodId || editMethod?.type === 'credit_card');
-
-      await updateExpense(expenseToEdit.id, {
-        date: dateValue,
-        place: editFormData.place,
-        notes: editFormData.notes,
-        amount: parseFloat(editFormData.amount),
-        type: editFormData.type,
-        payment_method_id: editMethodId,
-        method: expenseToEdit.method,
-        posted_date: keepsPostedDate ? expenseToEdit.posted_date : null
-      }, peopleAllocations);
+      await updateExpense(expenseToEdit.id, pendingUpdate, peopleAllocations);
       
       // Refresh the data
       await fetchTaxDeductibleData();
@@ -325,11 +319,13 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
       // Dispatch event to notify other components
       window.dispatchEvent(new CustomEvent('expensesUpdated'));
       
+      if (editSession.current !== session) return;
       setShowEditModal(false);
       setExpenseToEdit(null);
       setSelectedPeople([]);
     } catch (error) {
       logger.error('Error updating expense:', error);
+      if (editSession.current !== session) return;
       setEditMessage({ text: error.message, type: 'error' });
     } finally {
       setIsSubmitting(false);
@@ -337,6 +333,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
   };
 
   const handleCancelEdit = () => {
+    editSession.current += 1;
     setShowEditModal(false);
     setExpenseToEdit(null);
     setEditFormData({});
@@ -1466,8 +1463,15 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
                     value={editMethodId ?? ''}
                     onChange={handleEditChange}
                   >
-                    {/* Without an option for the expense's own method, the first one would show instead */}
-                    {!offeredMethod && <option value={editMethodId ?? ''}>{editMethod?.display_name ?? expenseToEdit?.method}</option>}
+                    {/* Without an option for the selected method, the first one would show instead */}
+                    {!findOfferedMethod(savedMethodId) && (
+                      <option value={savedMethodId ?? ''}>
+                        {storedMethodName(expenseToEdit)}{expenseToEdit.payment_method_is_active === 0 && ' (inactive)'}
+                      </option>
+                    )}
+                    {editMethodId !== savedMethodId && !findOfferedMethod(editMethodId) && (
+                      <option value={editMethodId}>{editMethod.display_name}</option>
+                    )}
                     {paymentMethods.map((method) => (
                       <option key={method.id} value={method.id}>{method.display_name}</option>
                     ))}
@@ -1550,7 +1554,7 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
                 <button 
                   type="submit"
                   className="save-button" 
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || !storedExpenseLoaded}
                 >
                   {isSubmitting ? 'Saving...' : 'Save Changes'}
                 </button>
@@ -1565,6 +1569,8 @@ const TaxDeductible = ({ year, refreshTrigger }) => {
         isOpen={showPersonAllocation}
         expense={{ amount: parseFloat(editFormData.amount) || 0 }}
         selectedPeople={selectedPeople}
+        insuranceEligible={insuredOriginalCost !== null}
+        originalCost={insuredOriginalCost}
         onSave={handleEditPersonAllocation}
         onCancel={() => setShowPersonAllocation(false)}
       />

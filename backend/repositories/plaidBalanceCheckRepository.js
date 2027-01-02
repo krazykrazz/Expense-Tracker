@@ -101,6 +101,22 @@ class PlaidBalanceCheckRepository {
   }
 
   /**
+   * What can explain a bank's available credit lagging its balance: the charges it reports as pending, and the
+   * credits on the account since `fromDate` (`recorded`: already recorded as a card payment). Bank file rows are
+   * left out, as the bank's balances come from Plaid.
+   */
+  async findPaymentLagRows(plaidAccountId, fromDate) {
+    return dbHelper.queryAll(
+      `SELECT pt.amount, pt.date, pt.name, pt.merchant_name AS merchantName, pt.pfc_detailed AS pfcDetailed,
+              EXISTS (SELECT 1 FROM plaid_card_payment_links l WHERE l.plaid_transaction_id = pt.id) AS recorded
+       FROM plaid_transactions pt
+       WHERE pt.plaid_account_id = ? AND pt.removed_at IS NULL AND pt.transaction_id NOT LIKE '${FILE_ID_PREFIX}%'
+         AND ((pt.pending = 1 AND pt.amount > 0) OR (pt.amount < 0 AND pt.date >= ?))`,
+      [plaidAccountId, fromDate]
+    );
+  }
+
+  /**
    * Charges Plaid sent as posted since `fromDate` and linked to an expense, for the card balance check: a bank
    * that doesn't tell Plaid which charges are pending (Wealthsimple) may still have some pending.
    */

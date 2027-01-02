@@ -1,0 +1,1 @@
+{ "type": "fixed", "summary": "Right after a card payment, a linked card's bank balance no longer shows the amount from before the payment while the bank's available credit catches up" }

@@ -445,6 +445,80 @@ describe('plaidCardBalanceService', () => {
     expect(await get("SELECT pending FROM plaid_transactions WHERE transaction_id = 't-haircut'")).toEqual({ pending: 1 });
   });
 
+  test('available credit that has not caught up with a card payment: the bank\'s balance is used', async () => {
+    const shop = await addExpense('2026-10-20', 1000);
+    await stage('t-shop', { amount: 1000, date: '2026-10-20', status: 'added', expenseId: shop });
+    await addPayment('2026-11-02', 300);
+    await stage('t-payment', { amount: -300, date: '2026-11-02', name: 'PAYMENT THANK YOU' });
+    await setBank({ current: 700, available: 4000, limit: 5000 });
+
+    const card = await cardCheck();
+
+    expect(card).toMatchObject({
+      status: 'match',
+      bank: { owed: 700, includesPending: false, availableLagging: true },
+      causes: [],
+      limit: { utilization: 14 }
+    });
+  });
+
+  test('a lagging payment alongside a pending charge: the charge is "settling" and nothing is auto-settled', async () => {
+    const shop = await addExpense('2026-10-20', 1000);
+    await stage('t-shop', { amount: 1000, date: '2026-10-20', status: 'added', expenseId: shop });
+    const dinner = await addExpense('2026-11-02', 60);
+    await stage('t-dinner', { amount: 60, date: '2026-11-02', status: 'added', pending: 1, expenseId: dinner });
+    // Two payments lagging, one of them not recorded in the tracker yet
+    await addPayment('2026-11-01', 200);
+    await stage('t-recorded', { amount: -200, date: '2026-11-01', name: 'PAYMENT THANK YOU' });
+    await stage('t-payment', { amount: -100, date: '2026-11-02', name: 'PAYMENT THANK YOU' });
+    // A pending fixed expense is in neither the tracker's balance nor the bank's, so it isn't a cause
+    const fixedId = await run(
+      "INSERT INTO fixed_expenses (year, month, name, amount, payment_method_id) VALUES (2026, 11, 'Streaming', 20, ?)",
+      [CREDIT_CARD]
+    );
+    const streaming = await stage('t-streaming', { amount: 20, date: '2026-11-02', status: 'matched', pending: 1 });
+    await run("INSERT INTO plaid_fixed_expense_links (plaid_transaction_id, fixed_expense_id, landed_date) VALUES (?, ?, '2026-11-02')", [streaming, fixedId]);
+    await setBank({ current: 700, available: 3920, limit: 5000 });
+
+    const card = await cardCheck();
+
+    expect(card).toMatchObject({ bank: { owed: 700, availableLagging: true }, tracker: 860, difference: -160, unexplained: 0 });
+    expect(card.causes.map(c => [c.type, c.effect])).toEqual([['bank_only', -100], ['settling', -60]]);
+    expect(await plaidCardBalanceService.settleFromBalance(itemId)).toEqual([]);
+    expect(await get("SELECT pending FROM plaid_transactions WHERE transaction_id = 't-dinner'")).toEqual({ pending: 1 });
+  });
+
+  test.each([
+    ['the gap is the pending charges', { pending: 300, paymentDate: '2026-11-02', available: 4000 }, 1000],
+    ['the gap is not explained to the cent', { paymentDate: '2026-11-02', available: 3999.99 }, 1000.01],
+    ['the payment is too old to still be lagging', { paymentDate: '2026-10-20', available: 4000 }, 1000]
+  ])('a payment does not replace limit − available when %s', async (_, { pending, paymentDate, available }, owed) => {
+    if (pending) await stage('t-pending', { amount: pending, date: '2026-11-02', pending: 1 });
+    await stage('t-payment', { amount: -300, date: paymentDate, name: 'PAYMENT THANK YOU' });
+    await setBank({ current: 700, available, limit: 5000 });
+
+    const { bank } = await cardCheck();
+
+    expect(bank).toMatchObject({ owed, includesPending: true });
+    expect(bank.availableLagging).toBeUndefined();
+  });
+
+  test('a refund is not a card payment, and two bank accounts on one card are left as they are', async () => {
+    await stage('t-refund', { amount: -300, date: '2026-11-02', name: 'SHOP REFUND' });
+    await setBank({ current: 700, available: 4000, limit: 5000 });
+    expect((await cardCheck()).bank.owed).toBe(1000);
+
+    await addPayment('2026-11-02', 300);
+    expect((await cardCheck()).bank.owed).toBe(700);
+
+    await run(
+      `INSERT INTO plaid_accounts (plaid_item_id, account_id, name, mask, type, payment_method_id, current_balance, available_balance, credit_limit)
+       VALUES (?, 'acc-second', 'Visa', '1111', 'credit', ?, 0, 1000, 1000)`,
+      [itemId, CREDIT_CARD]
+    );
+    expect((await cardCheck()).bank.owed).toBe(1000);
+  });
+
   test('balances received on sync are stored, and kept when a page omits them', async () => {
     const plaidRepository = require('../repositories/plaidRepository');
     await plaidRepository.upsertAccount(itemId, {
